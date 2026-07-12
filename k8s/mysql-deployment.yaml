@@ -1,0 +1,75 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: gugum-mysql-secret
+  namespace: gugum
+type: Opaque
+stringData:
+  MYSQL_ROOT_PASSWORD: root
+  MYSQL_DATABASE: family_service
+  MYSQL_USER: family
+  MYSQL_PASSWORD: family
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gugum-mysql-pvc
+  namespace: gugum
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gugum-mysql
+  namespace: gugum
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gugum-mysql
+  template:
+    metadata:
+      labels:
+        app: gugum-mysql
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3306
+          envFrom:
+            - secretRef:
+                name: gugum-mysql-secret
+          volumeMounts:
+            - mountPath: /var/lib/mysql
+              name: mysql-data
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+      volumes:
+        - name: mysql-data
+          persistentVolumeClaim:
+            claimName: gugum-mysql-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gugum-mysql
+  namespace: gugum
+spec:
+  selector:
+    app: gugum-mysql
+  ports:
+    - protocol: TCP
+      port: 3306
+      targetPort: 3306

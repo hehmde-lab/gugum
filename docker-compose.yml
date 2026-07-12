@@ -2,7 +2,7 @@ version: "3.9"
 services:
   mysql:
     image: mysql:8.0
-    container_name: family-mysql
+    container_name: gugum-mysql
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: root
@@ -11,8 +11,31 @@ services:
       MYSQL_PASSWORD: family
     ports:
       - "3306:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
     volumes:
       - mysql_data:/var/lib/mysql
+
+  backend:
+    build:
+      context: ./backend
+    container_name: gugum-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: k8s
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/family_service?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_DRIVER_CLASS_NAME: com.mysql.cj.jdbc.Driver
+      SPRING_DATASOURCE_USERNAME: family
+      SPRING_DATASOURCE_PASSWORD: family
+      SERVER_PORT: 8080
+    ports:
+      - "8080:8080"
 
 volumes:
   mysql_data:
