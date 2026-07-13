@@ -70,3 +70,5 @@ For browser access, add `127.0.0.1 gugum.local` and `127.0.0.1 media.gugum.local
 Use `http://gugum.local:8080/api/memories` (without Markdown link syntax). This endpoint requires a bearer token, so a direct browser visit returns `401 Unauthorized` after ingress is working.
 
 The API issues signed media URLs on `http://media.gugum.local:8080`; this host is intentionally separate so browser uploads go directly to MinIO while media stays private.
+
+For Vite development, MinIO also permits the frontend origin `http://localhost:5173`. If the frontend is later served through Gugum ingress, it uses `http://gugum.local:8080` instead.

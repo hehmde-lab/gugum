@@ -63,7 +63,11 @@ public class MinioMediaStorage implements MediaStorage {
     }
 
     private static MinioClient client(String endpoint, String accessKey, String secretKey) {
-        return MinioClient.builder().endpoint(endpoint).credentials(accessKey, secretKey).build();
+        return MinioClient.builder()
+                .endpoint(endpoint)
+                .credentials(accessKey, secretKey)
+                .region("us-east-1")
+                .build();
     }
 
     public static class MediaStorageException extends RuntimeException {

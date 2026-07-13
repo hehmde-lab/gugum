@@ -14,7 +14,7 @@ Memories are metadata records in MySQL. Images and videos are private MinIO obje
 ## Current scaffold
 The repository currently contains:
 - a Spring Boot 3.4 backend on Java 21 with Flyway-managed MySQL schema migrations
-- a React, TypeScript, and Vite frontend starter; it does not yet implement login or memory flows
+- a React, TypeScript, and Vite frontend with login, memory browsing, owner-only memory creation, and direct signed media uploads
 - persisted `OWNER` and `MEMBER` accounts, BCrypt password hashing, and signed bearer-token authentication
 - a protected memory API for creating/listing memory metadata and managing image/video upload completion
 - a MinIO adapter that issues signed upload/download URLs and validates completed uploads
