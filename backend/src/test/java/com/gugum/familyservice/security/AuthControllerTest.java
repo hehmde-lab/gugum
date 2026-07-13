@@ -38,7 +38,7 @@ class AuthControllerTest {
                 .andReturn().getResponse().getContentAsString();
 
         JsonNode token = objectMapper.readTree(response).get("accessToken");
-        mockMvc.perform(post("/api/memories")
+        mockMvc.perform(post("/api/collections/1/memories")
                         .header("Authorization", "Bearer " + token.asText())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"A protected memory\",\"description\":\"Only an owner may create this.\"}"))

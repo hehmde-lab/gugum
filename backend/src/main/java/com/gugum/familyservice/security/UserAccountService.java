@@ -21,6 +21,10 @@ public class UserAccountService {
         return users.save(new AppUser(normalizedEmail, passwordEncoder.encode(password), UserRole.MEMBER));
     }
 
+    public java.util.List<AppUser> listUsers() {
+        return users.findAllByOrderByEmailAsc();
+    }
+
     public AppUser createOwnerIfMissing(String email, String password) {
         String normalizedEmail = AppUserDetailsService.normalizeEmail(email);
         return users.findByEmailIgnoreCase(normalizedEmail)

@@ -14,10 +14,11 @@ Memories are metadata records in MySQL. Images and videos are private MinIO obje
 ## Current scaffold
 The repository currently contains:
 - a Spring Boot 3.4 backend on Java 21 with Flyway-managed MySQL schema migrations
-- a React, TypeScript, and Vite frontend with login, memory browsing, owner-only memory creation, and direct signed media uploads
+- a React, TypeScript, and Vite frontend with login, collection browsing, access management, direct signed media uploads, and downloads
 - persisted `OWNER` and `MEMBER` accounts, BCrypt password hashing, and signed bearer-token authentication
-- a protected memory API for creating/listing memory metadata and managing image/video upload completion
-- a MinIO adapter that issues signed upload/download URLs and validates completed uploads
+- collection-based memory APIs: the global **Family memories** collection is available to everyone; users own private collections and grant `VIEW` or `CONTRIBUTE` access by email or role
+- a protected memory API for creating/listing memory metadata and managing image/video upload completion within a collection
+- a MinIO adapter that issues signed view/download URLs and validates completed uploads
 - Kubernetes manifests for backend, MySQL, MinIO, persistent media storage, ingress, and local Kind setup
 
 ## Deployment context
@@ -27,7 +28,6 @@ The repository currently contains:
 - MinIO owns its data directory; no FTP, SMB, NFS, or other process may modify MinIO object files directly.
 - For local Kind, mount a PC media directory into the Kind node at `/var/lib/gugum/minio`, label that node `gugum.io/media-storage=true`, and expose ingress on host ports 8080/8443.
 - Local browser hosts are `gugum.local` for the API and `media.gugum.local` for signed MinIO URLs. The media ingress is private-by-default: only signed URLs grant object access.
-- Keep deployment decisions compatible with containerized, self-hosted environments.
 - Keep deployment decisions compatible with containerized, self-hosted environments.
 
 ## Working conventions

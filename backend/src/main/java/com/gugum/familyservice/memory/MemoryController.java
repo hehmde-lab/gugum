@@ -14,9 +14,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.PathVariable;
+import com.gugum.familyservice.collection.RequestActor;
 
 @RestController
-@RequestMapping("/api/memories")
+@RequestMapping("/api/collections/{collectionId}/memories")
 public class MemoryController {
 
     private final MemoryService memoryService;
@@ -27,29 +28,34 @@ public class MemoryController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public MemoryResponse createMemory(@Valid @RequestBody MemoryRequest request, Authentication authentication) {
-        return memoryService.create(request.title(), request.description(), authentication.getName());
+    public MemoryResponse createMemory(@PathVariable Long collectionId, @Valid @RequestBody MemoryRequest request,
+            Authentication authentication) {
+        return memoryService.create(collectionId, request.title(), request.description(), RequestActor.from(authentication));
     }
 
     @GetMapping
-    public List<MemoryResponse> listMemories() {
-        return memoryService.list();
+    public List<MemoryResponse> listMemories(@PathVariable Long collectionId, Authentication authentication) {
+        return memoryService.list(collectionId, RequestActor.from(authentication));
     }
 
     @PostMapping("/{memoryId}/assets")
     @ResponseStatus(HttpStatus.CREATED)
-    public UploadUrlResponse initiateUpload(@PathVariable Long memoryId, @Valid @RequestBody UploadRequest request) {
-        return memoryService.initiateUpload(memoryId, request.filename(), request.contentType(), request.sizeBytes());
+    public UploadUrlResponse initiateUpload(@PathVariable Long collectionId, @PathVariable Long memoryId,
+            @Valid @RequestBody UploadRequest request, Authentication authentication) {
+        return memoryService.initiateUpload(collectionId, memoryId, request.filename(), request.contentType(), request.sizeBytes(),
+                RequestActor.from(authentication));
     }
 
     @PostMapping("/{memoryId}/assets/{assetId}/complete")
-    public MemoryAssetResponse completeUpload(@PathVariable Long memoryId, @PathVariable String assetId) {
-        return memoryService.completeUpload(memoryId, assetId);
+    public MemoryAssetResponse completeUpload(@PathVariable Long collectionId, @PathVariable Long memoryId,
+            @PathVariable String assetId, Authentication authentication) {
+        return memoryService.completeUpload(collectionId, memoryId, assetId, RequestActor.from(authentication));
     }
 
     @GetMapping("/{memoryId}/assets/{assetId}/download-url")
-    public DownloadUrlResponse downloadUrl(@PathVariable Long memoryId, @PathVariable String assetId) {
-        return memoryService.downloadUrl(memoryId, assetId);
+    public DownloadUrlResponse downloadUrl(@PathVariable Long collectionId, @PathVariable Long memoryId,
+            @PathVariable String assetId, Authentication authentication) {
+        return memoryService.downloadUrl(collectionId, memoryId, assetId, RequestActor.from(authentication));
     }
 }
 
@@ -63,7 +69,7 @@ record MemoryResponse(Long id, String title, String description, String createdB
                       List<MemoryAssetResponse> assets) { }
 
 record MemoryAssetResponse(String id, String filename, String contentType, long sizeBytes,
-                           MemoryAssetStatus status, String downloadUrl) { }
+                           MemoryAssetStatus status, String viewUrl, String downloadUrl) { }
 
 record UploadUrlResponse(String assetId, String uploadUrl, String method, Instant expiresAt) { }
 

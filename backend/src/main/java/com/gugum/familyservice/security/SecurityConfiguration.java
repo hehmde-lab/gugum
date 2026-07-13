@@ -35,8 +35,7 @@ public class SecurityConfiguration {
                 }))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/api/health", "/actuator/health/**", "/api/auth/login").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/users", "/api/memories/**").hasRole("OWNER")
-                        .requestMatchers(HttpMethod.GET, "/api/memories/**").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/users").hasRole("OWNER")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();

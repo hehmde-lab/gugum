@@ -26,13 +26,13 @@ class MemoryControllerTest {
     @Test
     @WithMockUser(username = "owner@gugum.local", roles = "OWNER")
     void ownerCanCreateAndListMemories() throws Exception {
-        mockMvc.perform(post("/api/memories")
+        mockMvc.perform(post("/api/collections/1/memories")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"Summer trip\",\"description\":\"Great memories from the lake.\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.title").value("Summer trip"));
 
-        mockMvc.perform(get("/api/memories"))
+        mockMvc.perform(get("/api/collections/1/memories"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].title", is("Summer trip")));
     }

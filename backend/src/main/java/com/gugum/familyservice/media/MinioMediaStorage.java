@@ -5,6 +5,7 @@ import io.minio.MinioClient;
 import io.minio.StatObjectArgs;
 import io.minio.http.Method;
 import java.util.concurrent.TimeUnit;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -35,7 +36,14 @@ public class MinioMediaStorage implements MediaStorage {
     }
 
     @Override
-    public String createDownloadUrl(String objectKey) {
+    public String createDownloadUrl(String objectKey, String filename) {
+        String safeFilename = filename.replaceAll("[\\r\\n\\\"]", "_");
+        return presigned(Method.GET, objectKey,
+                Map.of("response-content-disposition", "attachment; filename=\"" + safeFilename + "\""));
+    }
+
+    @Override
+    public String createViewUrl(String objectKey) {
         return presigned(Method.GET, objectKey);
     }
 
@@ -50,11 +58,16 @@ public class MinioMediaStorage implements MediaStorage {
     }
 
     private String presigned(Method method, String objectKey) {
+        return presigned(method, objectKey, Map.of());
+    }
+
+    private String presigned(Method method, String objectKey, Map<String, String> extraQueryParams) {
         try {
             return publicUrlClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
                     .method(method)
                     .bucket(bucket)
                     .object(objectKey)
+                    .extraQueryParams(extraQueryParams)
                     .expiry(URL_EXPIRY_SECONDS, TimeUnit.SECONDS)
                     .build());
         } catch (Exception exception) {

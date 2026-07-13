@@ -67,7 +67,7 @@ For browser access, add `127.0.0.1 gugum.local` and `127.0.0.1 media.gugum.local
 
 `curl --resolve gugum.local:8080:127.0.0.1 http://gugum.local:8080/api/health`
 
-Use `http://gugum.local:8080/api/memories` (without Markdown link syntax). This endpoint requires a bearer token, so a direct browser visit returns `401 Unauthorized` after ingress is working.
+Use `http://gugum.local:8080/api/collections` (without Markdown link syntax). This endpoint requires a bearer token, so a direct browser visit returns `401 Unauthorized` after ingress is working. Memory endpoints are nested under `/api/collections/{collectionId}/memories`.
 
 The API issues signed media URLs on `http://media.gugum.local:8080`; this host is intentionally separate so browser uploads go directly to MinIO while media stays private.
 

@@ -4,12 +4,38 @@ export type Session = {
   role: 'OWNER' | 'MEMBER';
 };
 
+export type User = {
+  id: number;
+  email: string;
+  role: 'OWNER' | 'MEMBER';
+};
+
+export type CollectionAccess = {
+  id: number;
+  userEmail: string | null;
+  role: 'OWNER' | 'MEMBER' | null;
+  permission: 'VIEW' | 'CONTRIBUTE';
+};
+
+export type Collection = {
+  id: number;
+  name: string;
+  description: string | null;
+  global: boolean;
+  createdByEmail: string;
+  createdAt: string;
+  canManage: boolean;
+  canContribute: boolean;
+  accessList: CollectionAccess[];
+};
+
 export type Asset = {
   id: string;
   filename: string;
   contentType: string;
   sizeBytes: number;
   status: 'PENDING_UPLOAD' | 'READY';
+  viewUrl: string | null;
   downloadUrl: string | null;
 };
 
@@ -22,25 +48,17 @@ export type Memory = {
   assets: Asset[];
 };
 
-type UploadUrl = {
-  assetId: string;
-  uploadUrl: string;
-};
+type UploadUrl = { assetId: string; uploadUrl: string };
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? '';
 
 async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
   const headers = new Headers(init.headers);
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-  if (init.body && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
   const response = await fetch(`${apiBaseUrl}${path}`, { ...init, headers });
   if (!response.ok) {
-    await response.json().catch(() => null);
     const messages: Record<number, string> = {
       401: 'Потрібно увійти до облікового запису.',
       403: 'У вас немає дозволу на цю дію.',
@@ -55,46 +73,45 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
 
 export const api = {
   login(email: string, password: string) {
-    return request<Session>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, password }),
-    });
+    return request<Session>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
   },
-
-  listMemories(token: string) {
-    return request<Memory[]>('/api/memories', {}, token);
+  listUsers(token: string) {
+    return request<User[]>('/api/users', {}, token);
   },
-
-  createMemory(token: string, title: string, description: string) {
-    return request<Memory>('/api/memories', {
-      method: 'POST',
-      body: JSON.stringify({ title, description }),
+  listCollections(token: string) {
+    return request<Collection[]>('/api/collections', {}, token);
+  },
+  createCollection(token: string, name: string, description: string) {
+    return request<Collection>('/api/collections', { method: 'POST', body: JSON.stringify({ name, description }) }, token);
+  },
+  grantUserAccess(token: string, collectionId: number, email: string, permission: CollectionAccess['permission']) {
+    return request<CollectionAccess>(`/api/collections/${collectionId}/access/users`, {
+      method: 'POST', body: JSON.stringify({ email, permission }),
     }, token);
   },
-
-  createUpload(token: string, memoryId: number, file: File) {
-    return request<UploadUrl>(`/api/memories/${memoryId}/assets`, {
-      method: 'POST',
-      body: JSON.stringify({
-        filename: file.name,
-        contentType: file.type,
-        sizeBytes: file.size,
-      }),
+  grantRoleAccess(token: string, collectionId: number, role: 'OWNER' | 'MEMBER', permission: CollectionAccess['permission']) {
+    return request<CollectionAccess>(`/api/collections/${collectionId}/access/roles`, {
+      method: 'POST', body: JSON.stringify({ role, permission }),
     }, token);
   },
-
+  listMemories(token: string, collectionId: number) {
+    return request<Memory[]>(`/api/collections/${collectionId}/memories`, {}, token);
+  },
+  createMemory(token: string, collectionId: number, title: string, description: string) {
+    return request<Memory>(`/api/collections/${collectionId}/memories`, {
+      method: 'POST', body: JSON.stringify({ title, description }),
+    }, token);
+  },
+  createUpload(token: string, collectionId: number, memoryId: number, file: File) {
+    return request<UploadUrl>(`/api/collections/${collectionId}/memories/${memoryId}/assets`, {
+      method: 'POST', body: JSON.stringify({ filename: file.name, contentType: file.type, sizeBytes: file.size }),
+    }, token);
+  },
   async uploadFile(uploadUrl: string, file: File) {
-    const response = await fetch(uploadUrl, {
-      method: 'PUT',
-      headers: { 'Content-Type': file.type },
-      body: file,
-    });
-    if (!response.ok) {
-      throw new Error('Не вдалося завантажити медіафайл. Спробуйте ще раз.');
-    }
+    const response = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
+    if (!response.ok) throw new Error('Не вдалося завантажити медіафайл. Спробуйте ще раз.');
   },
-
-  completeUpload(token: string, memoryId: number, assetId: string) {
-    return request(`/api/memories/${memoryId}/assets/${assetId}/complete`, { method: 'POST' }, token);
+  completeUpload(token: string, collectionId: number, memoryId: number, assetId: string) {
+    return request(`/api/collections/${collectionId}/memories/${memoryId}/assets/${assetId}/complete`, { method: 'POST' }, token);
   },
 };
