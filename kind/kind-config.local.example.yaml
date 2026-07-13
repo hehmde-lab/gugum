@@ -1,0 +1,15 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: 8080
+        protocol: TCP
+      - containerPort: 443
+        hostPort: 8443
+        protocol: TCP
+    extraMounts:
+      # Replace this with the absolute Windows path to this repository's local-storage/minio directory.
+      - hostPath: C:/replace/with/absolute/path/to/gugum/local-storage/minio
+        containerPath: /var/lib/gugum/minio

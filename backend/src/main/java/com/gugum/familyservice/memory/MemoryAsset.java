@@ -1,0 +1,75 @@
+package com.gugum.familyservice.memory;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.UUID;
+
+@Entity
+@Table(name = "memory_assets")
+public class MemoryAsset {
+
+    @Id
+    @Column(length = 36)
+    private String id;
+
+    @Column(nullable = false)
+    private Long memoryId;
+
+    @Column(nullable = false, unique = true, length = 512)
+    private String objectKey;
+
+    @Column(nullable = false, length = 512)
+    private String originalFilename;
+
+    @Column(nullable = false, length = 255)
+    private String contentType;
+
+    @Column(nullable = false)
+    private long expectedSizeBytes;
+
+    private Long uploadedSizeBytes;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 32)
+    private MemoryAssetStatus status;
+
+    @Column(nullable = false)
+    private Instant createdAt;
+
+    protected MemoryAsset() {
+    }
+
+    public MemoryAsset(Long memoryId, String originalFilename, String contentType, long expectedSizeBytes) {
+        this.id = UUID.randomUUID().toString();
+        this.memoryId = memoryId;
+        this.objectKey = "families/single/memories/" + memoryId + "/" + id;
+        this.originalFilename = originalFilename;
+        this.contentType = contentType;
+        this.expectedSizeBytes = expectedSizeBytes;
+        this.status = MemoryAssetStatus.PENDING_UPLOAD;
+        this.createdAt = Instant.now();
+    }
+
+    public void markReady(long uploadedSizeBytes, String uploadedContentType) {
+        this.uploadedSizeBytes = uploadedSizeBytes;
+        if (uploadedContentType != null && !uploadedContentType.isBlank()) {
+            this.contentType = uploadedContentType;
+        }
+        this.status = MemoryAssetStatus.READY;
+    }
+
+    public String getId() { return id; }
+    public Long getMemoryId() { return memoryId; }
+    public String getObjectKey() { return objectKey; }
+    public String getOriginalFilename() { return originalFilename; }
+    public String getContentType() { return contentType; }
+    public long getExpectedSizeBytes() { return expectedSizeBytes; }
+    public Long getUploadedSizeBytes() { return uploadedSizeBytes; }
+    public MemoryAssetStatus getStatus() { return status; }
+    public Instant getCreatedAt() { return createdAt; }
+}

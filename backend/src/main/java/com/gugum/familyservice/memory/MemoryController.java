@@ -1,14 +1,19 @@
 package com.gugum.familyservice.memory;
 
 import java.util.List;
+import java.time.Instant;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.PathVariable;
 
 @RestController
 @RequestMapping("/api/memories")
@@ -22,22 +27,44 @@ public class MemoryController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public MemoryResponse createMemory(@RequestBody MemoryRequest request,
-                                       @RequestHeader(value = "X-User-Role", defaultValue = "MEMBER") String userRole) {
-        return memoryService.create(request.title(), request.content(), userRole);
+    public MemoryResponse createMemory(@Valid @RequestBody MemoryRequest request, Authentication authentication) {
+        return memoryService.create(request.title(), request.description(), authentication.getName());
     }
 
     @GetMapping
-    public List<MemoryResponse> listMemories(@RequestHeader(value = "X-User-Role", defaultValue = "MEMBER") String userRole) {
-        return memoryService.list(userRole);
+    public List<MemoryResponse> listMemories() {
+        return memoryService.list();
+    }
+
+    @PostMapping("/{memoryId}/assets")
+    @ResponseStatus(HttpStatus.CREATED)
+    public UploadUrlResponse initiateUpload(@PathVariable Long memoryId, @Valid @RequestBody UploadRequest request) {
+        return memoryService.initiateUpload(memoryId, request.filename(), request.contentType(), request.sizeBytes());
+    }
+
+    @PostMapping("/{memoryId}/assets/{assetId}/complete")
+    public MemoryAssetResponse completeUpload(@PathVariable Long memoryId, @PathVariable String assetId) {
+        return memoryService.completeUpload(memoryId, assetId);
+    }
+
+    @GetMapping("/{memoryId}/assets/{assetId}/download-url")
+    public DownloadUrlResponse downloadUrl(@PathVariable Long memoryId, @PathVariable String assetId) {
+        return memoryService.downloadUrl(memoryId, assetId);
     }
 }
 
-record MemoryRequest(String title, String content) {
+record MemoryRequest(@NotBlank @Size(max = 255) String title, @NotBlank @Size(max = 4000) String description) {
 }
 
-record MemoryResponse(Long id, String title, String content, String createdByRole) {
-    static MemoryResponse from(Memory memory) {
-        return new MemoryResponse(memory.getId(), memory.getTitle(), memory.getContent(), memory.getCreatedByRole());
-    }
-}
+record UploadRequest(@NotBlank @Size(max = 512) String filename, @NotBlank @Size(max = 255) String contentType,
+                     @jakarta.validation.constraints.Positive long sizeBytes) { }
+
+record MemoryResponse(Long id, String title, String description, String createdByEmail, Instant createdAt,
+                      List<MemoryAssetResponse> assets) { }
+
+record MemoryAssetResponse(String id, String filename, String contentType, long sizeBytes,
+                           MemoryAssetStatus status, String downloadUrl) { }
+
+record UploadUrlResponse(String assetId, String uploadUrl, String method, Instant expiresAt) { }
+
+record DownloadUrlResponse(String downloadUrl, Instant expiresAt) { }

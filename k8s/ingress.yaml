@@ -5,6 +5,7 @@ metadata:
   namespace: gugum
   annotations:
     nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
 spec:
   ingressClassName: nginx
   rules:
@@ -18,3 +19,13 @@ spec:
                 name: gugum-backend
                 port:
                   number: 80
+    - host: media.gugum.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gugum-minio
+                port:
+                  number: 9000

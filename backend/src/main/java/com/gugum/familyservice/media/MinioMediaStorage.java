@@ -1,0 +1,74 @@
+package com.gugum.familyservice.media;
+
+import io.minio.GetPresignedObjectUrlArgs;
+import io.minio.MinioClient;
+import io.minio.StatObjectArgs;
+import io.minio.http.Method;
+import java.util.concurrent.TimeUnit;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+@Service
+public class MinioMediaStorage implements MediaStorage {
+    private static final int URL_EXPIRY_SECONDS = 15 * 60;
+
+    private final MinioClient internalClient;
+    private final MinioClient publicUrlClient;
+    private final String bucket;
+
+    public MinioMediaStorage(@Value("${app.media.s3.endpoint}") String endpoint,
+            @Value("${app.media.s3.public-endpoint}") String publicEndpoint,
+            @Value("${app.media.s3.access-key}") String accessKey,
+            @Value("${app.media.s3.secret-key}") String secretKey,
+            @Value("${app.media.s3.bucket}") String bucket) {
+        if (accessKey.isBlank() || secretKey.isBlank()) {
+            throw new IllegalStateException("GUGUM_MEDIA_ACCESS_KEY and GUGUM_MEDIA_SECRET_KEY must be configured");
+        }
+        this.internalClient = client(endpoint, accessKey, secretKey);
+        this.publicUrlClient = client(publicEndpoint, accessKey, secretKey);
+        this.bucket = bucket;
+    }
+
+    @Override
+    public String createUploadUrl(String objectKey) {
+        return presigned(Method.PUT, objectKey);
+    }
+
+    @Override
+    public String createDownloadUrl(String objectKey) {
+        return presigned(Method.GET, objectKey);
+    }
+
+    @Override
+    public StoredObject stat(String objectKey) {
+        try {
+            var object = internalClient.statObject(StatObjectArgs.builder().bucket(bucket).object(objectKey).build());
+            return new StoredObject(object.size(), object.contentType());
+        } catch (Exception exception) {
+            throw new MediaStorageException("Unable to read uploaded media", exception);
+        }
+    }
+
+    private String presigned(Method method, String objectKey) {
+        try {
+            return publicUrlClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
+                    .method(method)
+                    .bucket(bucket)
+                    .object(objectKey)
+                    .expiry(URL_EXPIRY_SECONDS, TimeUnit.SECONDS)
+                    .build());
+        } catch (Exception exception) {
+            throw new MediaStorageException("Unable to create media access URL", exception);
+        }
+    }
+
+    private static MinioClient client(String endpoint, String accessKey, String secretKey) {
+        return MinioClient.builder().endpoint(endpoint).credentials(accessKey, secretKey).build();
+    }
+
+    public static class MediaStorageException extends RuntimeException {
+        public MediaStorageException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+}

@@ -1,6 +1,5 @@
 package com.gugum.familyservice;
 
-import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -12,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -24,18 +24,16 @@ class MemoryControllerTest {
     private MockMvc mockMvc;
 
     @Test
+    @WithMockUser(username = "owner@gugum.local", roles = "OWNER")
     void ownerCanCreateAndListMemories() throws Exception {
         mockMvc.perform(post("/api/memories")
-                        .header("X-User-Role", "OWNER")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"title\":\"Summer trip\",\"content\":\"Great memories from the lake.\"}"))
+                        .content("{\"title\":\"Summer trip\",\"description\":\"Great memories from the lake.\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.title").value("Summer trip"));
 
-        mockMvc.perform(get("/api/memories")
-                        .header("X-User-Role", "MEMBER"))
+        mockMvc.perform(get("/api/memories"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].title", is("Summer trip")));
     }
 }

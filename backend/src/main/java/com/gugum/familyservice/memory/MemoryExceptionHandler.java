@@ -5,13 +5,26 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import com.gugum.familyservice.media.MinioMediaStorage.MediaStorageException;
 
 @RestControllerAdvice
 public class MemoryExceptionHandler {
 
-    @ExceptionHandler(IllegalArgumentException.class)
-    @ResponseStatus(HttpStatus.FORBIDDEN)
-    public Map<String, String> handleIllegalArgument(IllegalArgumentException exception) {
+    @ExceptionHandler({MemoryService.MemoryNotFoundException.class, MemoryService.MemoryAssetNotFoundException.class})
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public Map<String, String> handleNotFound(RuntimeException exception) {
+        return Map.of("error", "Memory or media asset was not found");
+    }
+
+    @ExceptionHandler(MemoryService.InvalidAssetStateException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public Map<String, String> handleInvalidAssetState(RuntimeException exception) {
         return Map.of("error", exception.getMessage());
+    }
+
+    @ExceptionHandler(MediaStorageException.class)
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public Map<String, String> handleStorageFailure(RuntimeException exception) {
+        return Map.of("error", "Media storage is temporarily unavailable");
     }
 }

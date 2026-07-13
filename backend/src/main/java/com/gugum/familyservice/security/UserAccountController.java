@@ -1,0 +1,32 @@
+package com.gugum.familyservice.security;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/users")
+public class UserAccountController {
+    private final UserAccountService accounts;
+
+    public UserAccountController(UserAccountService accounts) {
+        this.accounts = accounts;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public UserResponse createMember(@Valid @RequestBody CreateMemberRequest request) {
+        AppUser user = accounts.createMember(request.email(), request.password());
+        return new UserResponse(user.getId(), user.getEmail(), user.getRole().name());
+    }
+
+    record CreateMemberRequest(@Email @NotBlank String email, @NotBlank @Size(min = 12, max = 128) String password) { }
+    record UserResponse(Long id, String email, String role) { }
+}

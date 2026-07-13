@@ -5,18 +5,29 @@ This repository hosts Gugum, a modular family web service with:
 - a React frontend for family-facing workflows
 - a Java and Spring backend for APIs and business rules
 - a MySQL database for shared family data
+- MinIO object storage for family media, backed by node-local persistent storage
 
-The first product focus is family memory storage. The initial version will support a single family experience and will require an authorization system with role-based access from the beginning.
+The first product focus is family memory storage. The initial version supports one family and requires role-based authorization from the beginning.
+
+Memories are metadata records in MySQL. Images and videos are private MinIO objects; clients upload and download them through short-lived, signed URLs issued by the backend.
 
 ## Current scaffold
-The repo currently contains a minimal monorepo layout with:
-- a backend starter using Java 21 and Spring Boot
-- a frontend starter using React, TypeScript, and Vite
-- a simple health endpoint and a starter UI
+The repository currently contains:
+- a Spring Boot 3.4 backend on Java 21 with Flyway-managed MySQL schema migrations
+- a React, TypeScript, and Vite frontend starter; it does not yet implement login or memory flows
+- persisted `OWNER` and `MEMBER` accounts, BCrypt password hashing, and signed bearer-token authentication
+- a protected memory API for creating/listing memory metadata and managing image/video upload completion
+- a MinIO adapter that issues signed upload/download URLs and validates completed uploads
+- Kubernetes manifests for backend, MySQL, MinIO, persistent media storage, ingress, and local Kind setup
 
 ## Deployment context
 - The service is intended to run on a home server, initially a local PC and later likely a Raspberry Pi 5.
 - All services are expected to run as Kubernetes containers.
+- Family images and videos are stored in MinIO, not MySQL. On the Raspberry Pi, mount the attached USB 3 SSD/HDD at `/var/lib/gugum/minio` before deploying MinIO.
+- MinIO owns its data directory; no FTP, SMB, NFS, or other process may modify MinIO object files directly.
+- For local Kind, mount a PC media directory into the Kind node at `/var/lib/gugum/minio`, label that node `gugum.io/media-storage=true`, and expose ingress on host ports 8080/8443.
+- Local browser hosts are `gugum.local` for the API and `media.gugum.local` for signed MinIO URLs. The media ingress is private-by-default: only signed URLs grant object access.
+- Keep deployment decisions compatible with containerized, self-hosted environments.
 - Keep deployment decisions compatible with containerized, self-hosted environments.
 
 ## Working conventions
@@ -25,8 +36,12 @@ The repo currently contains a minimal monorepo layout with:
 - Use clear naming and descriptive package structure.
 - Add tests for new APIs and important business logic.
 - Keep environment specific values in configuration files or environment variables.
-- When the data model grows, introduce structured migrations rather than ad-hoc SQL changes.
+- Use Flyway migrations for every persistent schema change; do not rely on Hibernate schema updates.
+- Do not store media bytes in MySQL. Persist object keys, media metadata, upload status, and ownership/audit metadata only.
+- Generate object keys server-side. Do not expose permanent storage credentials or make the media bucket public.
+- Keep signed URLs short-lived and authorize the API request before issuing them.
 - Design for a single-family first release, while keeping extension points for multi-family support later.
+- Use dedicated, bucket-scoped MinIO credentials for the backend before production; the current root-credential setup is tracked in `docs/backlog.md`.
 - Update this file when the repository direction changes.
 
 ## Suggested agent roles

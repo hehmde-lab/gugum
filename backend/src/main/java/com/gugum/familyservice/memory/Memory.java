@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.Instant;
 
 @Entity
 @Table(name = "memories")
@@ -18,19 +19,27 @@ public class Memory {
     @Column(nullable = false)
     private String title;
 
-    @Column(nullable = false, length = 4000)
-    private String content;
+    @Column(name = "content", nullable = false, length = 4000)
+    private String description;
 
     @Column(nullable = false)
-    private String createdByRole = "OWNER";
+    private String createdByEmail;
+
+    @Column(nullable = false, length = 20)
+    private String createdByRole;
+
+    @Column(nullable = false)
+    private Instant createdAt;
 
     protected Memory() {
     }
 
-    public Memory(String title, String content, String createdByRole) {
+    public Memory(String title, String description, String createdByEmail) {
         this.title = title;
-        this.content = content;
-        this.createdByRole = createdByRole;
+        this.description = description;
+        this.createdByEmail = createdByEmail;
+        this.createdByRole = "OWNER";
+        this.createdAt = Instant.now();
     }
 
     public Long getId() {
@@ -41,11 +50,15 @@ public class Memory {
         return title;
     }
 
-    public String getContent() {
-        return content;
+    public String getDescription() {
+        return description;
     }
 
-    public String getCreatedByRole() {
-        return createdByRole;
+    public String getCreatedByEmail() {
+        return createdByEmail;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
     }
 }
