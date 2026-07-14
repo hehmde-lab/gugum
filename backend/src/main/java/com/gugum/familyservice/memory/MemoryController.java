@@ -4,12 +4,14 @@ import java.util.List;
 import java.time.Instant;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -39,6 +41,12 @@ public class MemoryController {
         return memoryService.list(collectionId, RequestActor.from(authentication));
     }
 
+    @PatchMapping("/{memoryId}")
+    public MemoryResponse updateMemory(@PathVariable Long collectionId, @PathVariable Long memoryId,
+            @Valid @RequestBody UpdateMemoryRequest request, Authentication authentication) {
+        return memoryService.update(collectionId, memoryId, request.title(), request.description(), RequestActor.from(authentication));
+    }
+
     @PostMapping("/{memoryId}/assets")
     @ResponseStatus(HttpStatus.CREATED)
     public UploadUrlResponse initiateUpload(@PathVariable Long collectionId, @PathVariable Long memoryId,
@@ -66,7 +74,10 @@ public class MemoryController {
     }
 }
 
-record MemoryRequest(@NotBlank @Size(max = 255) String title, @NotBlank @Size(max = 4000) String description, Long albumId) {
+record MemoryRequest(@NotBlank @Size(max = 255) String title, @Size(max = 4000) String description, @NotNull Long albumId) {
+}
+
+record UpdateMemoryRequest(@NotBlank @Size(max = 255) String title, @Size(max = 4000) String description) {
 }
 
 record UploadRequest(@NotBlank @Size(max = 512) String filename, @NotBlank @Size(max = 255) String contentType,

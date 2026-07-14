@@ -10,18 +10,6 @@ stringData:
   MYSQL_USER: family
   MYSQL_PASSWORD: family
 ---
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: gugum-mysql-pvc
-  namespace: gugum
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 5Gi
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:

@@ -43,6 +43,15 @@ public class MemoryService {
                 .toList();
     }
 
+    @Transactional
+    public MemoryResponse update(Long collectionId, Long memoryId, String title, String description, RequestActor actor) {
+        collectionAccess.requireContribute(collectionId, actor);
+        Memory memory = memoryInCollection(collectionId, memoryId);
+        memory.updateDetails(title, description);
+        Memory updated = memoryRepository.save(memory);
+        return toResponse(updated, assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memoryId));
+    }
+
     public UploadUrlResponse initiateUpload(Long collectionId, Long memoryId, String filename, String contentType, long sizeBytes,
             RequestActor actor) {
         collectionAccess.requireContribute(collectionId, actor);

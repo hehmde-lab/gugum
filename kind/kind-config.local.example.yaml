@@ -13,3 +13,6 @@ nodes:
       # Replace this with the absolute Windows path to this repository's local-storage/minio directory.
       - hostPath: C:/replace/with/absolute/path/to/gugum/local-storage/minio
         containerPath: /var/lib/gugum/minio
+      # Replace this with the absolute Windows path to this repository's local-storage/mysql directory.
+      - hostPath: C:/replace/with/absolute/path/to/gugum/local-storage/mysql
+        containerPath: /var/lib/gugum/mysql

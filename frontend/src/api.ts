@@ -44,7 +44,7 @@ export type Memory = {
   id: number;
   albumId: number | null;
   title: string;
-  description: string;
+  description: string | null;
   createdByEmail: string;
   createdAt: string;
   assets: Asset[];
@@ -110,9 +110,14 @@ export const api = {
   listMemories(token: string, collectionId: number) {
     return request<Memory[]>(`/api/collections/${collectionId}/memories`, {}, token);
   },
-  createMemory(token: string, collectionId: number, title: string, description: string, albumId?: number) {
+  createMemory(token: string, collectionId: number, title: string, description: string | undefined, albumId: number) {
     return request<Memory>(`/api/collections/${collectionId}/memories`, {
       method: 'POST', body: JSON.stringify({ title, description, albumId }),
+    }, token);
+  },
+  updateMemory(token: string, collectionId: number, memoryId: number, title: string, description: string | undefined) {
+    return request<Memory>(`/api/collections/${collectionId}/memories/${memoryId}`, {
+      method: 'PATCH', body: JSON.stringify({ title, description }),
     }, token);
   },
   deleteMemory(token: string, collectionId: number, memoryId: number) {

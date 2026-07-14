@@ -28,7 +28,7 @@ The repository currently contains:
 - a React, TypeScript, and Vite frontend with login, collection browsing, access management, direct signed media uploads, and downloads
 - persisted `OWNER` and `MEMBER` accounts, BCrypt password hashing, and signed bearer-token authentication
 - collection-based memory APIs: the global **Family memories** collection is available to everyone; users own private collections and grant `VIEW` or `CONTRIBUTE` access by email or role
-- albums that group independent memories within a collection; the UI creates a new album only through the multi-file memory-package flow
+- albums that group independent memories within a collection; every memory belongs to an album, selected from existing albums or created while adding the memory/package
 - a protected memory API for creating/listing/deleting memory metadata and managing image/video upload completion within a collection
 - a MinIO adapter that issues signed view/download URLs and validates completed uploads
 - Kubernetes manifests for backend, MySQL, MinIO, persistent media storage, ingress, and local Kind setup
@@ -46,15 +46,17 @@ The repository currently contains:
 - Keep backend and frontend concerns separated.
 - Keep every user-facing frontend string in Ukrainian.
 - Keep browsing views uncluttered: use focused floating dialogs for creation and collection-access forms rather than permanently expanded forms.
+- Design every UI change with a visual language that fits its product context; make it contemporary, distinctive, and creative while preserving clarity and usability. Create and use custom-generated icons or raster images when they materially improve that experience.
 - Prefer small, focused modules over large mixed components.
 - Use clear naming and descriptive package structure.
 - Add tests for new APIs and important business logic.
+- When testing local backend changes manually, always rebuild and restart the backend first so the running service contains the current code.
 - Keep environment specific values in configuration files or environment variables.
 - Use Flyway migrations for every persistent schema change; do not rely on Hibernate schema updates.
 - Do not store media bytes in MySQL. Persist object keys, media metadata, upload status, and ownership/audit metadata only.
 - Generate object keys server-side. Do not expose permanent storage credentials or make the media bucket public.
 - Keep signed URLs short-lived and authorize the API request before issuing them.
-- Multi-file additions create separate memories. The enabled-by-default package switch controls whether a newly created album groups them; the **All memories** grid must render assets individually, not as a package card.
+- Every memory addition must select an existing album or create a new one. Multi-file additions create separate memories in that album; the **All memories** grid must render assets individually, not as a package card.
 - Design for a single-family first release, while keeping extension points for multi-family support later.
 - Use dedicated, bucket-scoped MinIO credentials for the backend before production; the current root-credential setup is tracked in `docs/backlog.md`.
 - Update this file when the repository direction changes.

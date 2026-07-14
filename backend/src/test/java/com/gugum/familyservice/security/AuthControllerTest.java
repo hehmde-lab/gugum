@@ -38,10 +38,18 @@ class AuthControllerTest {
                 .andReturn().getResponse().getContentAsString();
 
         JsonNode token = objectMapper.readTree(response).get("accessToken");
+        String albumResponse = mockMvc.perform(post("/api/collections/1/albums")
+                        .header("Authorization", "Bearer " + token.asText())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Protected album\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long albumId = objectMapper.readTree(albumResponse).get("id").asLong();
+
         mockMvc.perform(post("/api/collections/1/memories")
                         .header("Authorization", "Bearer " + token.asText())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"title\":\"A protected memory\",\"description\":\"Only an owner may create this.\"}"))
+                        .content("{\"title\":\"A protected memory\",\"description\":\"Only an owner may create this.\",\"albumId\":" + albumId + "}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.createdByEmail").value("owner@gugum.test"));
     }

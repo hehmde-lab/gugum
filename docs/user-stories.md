@@ -48,12 +48,26 @@ As a family member, I can organize memories in albums within a collection, so re
 
 Acceptance criteria:
 
-- An album belongs to one collection; a memory belongs to zero or one album in that collection. Album access always inherits the collection’s access rules.
-- An album is created only while a user with `CONTRIBUTE` access adds a package of two or more media files. The add-memory dialog shows an enabled-by-default switch to create an album for that package; no separate **New album** action is shown.
-- Each media file in the package becomes its own memory. When the album switch is enabled, the entered title and description name and describe the album, while each individual memory title combines the package title with its file name.
-- The collection view shows an album grid before the memory views. Its **All memories** item returns to the unfiltered collection view.
+- An album belongs to one collection; every memory belongs to exactly one album in that collection. Album access always inherits the collection’s access rules.
+- A user with `CONTRIBUTE` access must select an existing album or create a new album while adding a memory, including a text-only memory or a package of multiple media files.
+- Each media file in the package becomes its own memory in the selected or newly created album. Each individual memory uses the entered memory title; its original filename appears only in the focused viewer beside the download action.
+- The collection view shows an album grid before the memory views. It displays at most six albums at once, ordered from the largest number of memories to the smallest, with previous/next controls for more albums. The separate **All albums** action returns to the unfiltered collection view; it is active by default and visibly marks every displayed album as selected.
 - An album cover uses the first available image as one large primary preview. A compact strip of the next available media previews appears below it; videos use a video preview and an album without media uses a neutral placeholder.
-- Opening an album filters the latest and all-memory views to that album. In **All memories**, every media file is rendered as an individual tile, including files that belong to an album; users can return to the unfiltered collection view.
+- No individual album is selected when a collection opens: the active **All albums** action visibly selects every displayed album. Opening an album switches to its filtered **All memories** grid, changes the **All memories** tab label to the album name, and clearly marks the selected album. The **Latest** update list always shows recent memories from every album. In **All memories**, every media file is rendered as an individual grid item, including files that belong to an album; users can return to the unfiltered collection view. Album names are shown in the focused memory viewer only, not on individual memory previews.
+
+## US-07: View a memory in focus
+
+As a family member, I can open a memory in a focused viewer, so I can enjoy its media and details without cluttering the browse view.
+
+Acceptance criteria:
+
+- The **Latest** tab shows up to five recent memories as a vertical update list with media preview, title, creation date, creator, and a short description when provided.
+- The **All memories** tab has a viewport-fitting memory-preview grid showing up to twelve items at a time, limited to media preview, title, and creation date. A slim right-hand vertical slider pages through the grid, and a horizontal finger swipe or mouse drag anywhere in the grid changes the page.
+- Selecting a preview opens a large viewer that stays within the viewport, with a blurred version of the selected media behind it.
+- The viewer shows the memory description when provided, creator, attached media, and relevant download and deletion actions.
+- A contributor can update the memory name and optional description directly in the viewer; changes save when a field loses focus, and a view-only user cannot edit them.
+- The viewer uses only left/right navigation controls for neighbouring memories and shows blurred previews of those memories beside the current media.
+- The viewer closes with its visible close control, `Escape`, or a click outside it.
 
 ## US-04: Focused creation and access dialogs
 
@@ -62,7 +76,18 @@ As a family member, I can open a focused dialog to add a memory, create a collec
 Acceptance criteria:
 
 - The collection sidebar contains a compact **New collection** action; its form opens in a floating dialog and the newly created collection becomes selected after success.
-- A contributor opens the **Add memory** dialog from the selected collection. The dialog clearly states the target collection and contains the title, description, and media-picker fields; after selecting multiple files it also shows the package-album switch.
+- A contributor opens the **Add memory** dialog from the selected collection. The dialog clearly states the target collection and contains an existing/new album choice, title, optional description, and media-picker fields.
 - A collection manager opens the compact **Manage access** action positioned beside the collection-overview count; it opens a dialog to grant a user-by-email or role `VIEW`/`CONTRIBUTE` access.
 - Dialogs visually separate an action from the browse view with a dimmed background, have a visible close control, close with `Escape` or a click outside, and use explicit cancel/complete actions.
 - Forms and their validation errors remain inside the relevant dialog. The collection page does not contain permanently expanded create or access forms, and the overview header does not repeat the active “Latest”/“All memories” tab label.
+
+## US-08: Act on several memories
+
+As a contributor, I can choose several moments in the **All memories** grid and remove them together, so I can correct a group of unwanted moments efficiently.
+
+Acceptance criteria:
+
+- Each memory preview has a small selection circle in its upper-right corner for contributors; viewers cannot select or change memories.
+- A compact action panel above the memory grid shows the number of selected memories and lets the contributor clear the selection or delete it.
+- Bulk deletion requires one explicit confirmation, clearly explaining that every selected memory and its attached media will be permanently removed.
+- The backend still authorizes and deletes every memory through its existing `CONTRIBUTE`-protected deletion path.

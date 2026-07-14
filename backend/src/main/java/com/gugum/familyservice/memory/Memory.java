@@ -19,12 +19,13 @@ public class Memory {
     @Column(nullable = false)
     private Long collectionId;
 
+    @Column(nullable = false)
     private Long albumId;
 
     @Column(nullable = false)
     private String title;
 
-    @Column(name = "content", nullable = false, length = 4000)
+    @Column(name = "content", length = 4000)
     private String description;
 
     @Column(nullable = false)
@@ -59,6 +60,11 @@ public class Memory {
 
     public String getDescription() {
         return description;
+    }
+
+    public void updateDetails(String title, String description) {
+        this.title = title;
+        this.description = description;
     }
 
     public String getCreatedByEmail() {

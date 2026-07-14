@@ -71,16 +71,16 @@ The application currently has Kubernetes manifests for the backend, MySQL, MinIO
 ```text
 collection 1 ── * album
 collection 1 ── * memory
-album      1 ── * memory (each memory has zero or one album)
+album      1 ── * memory (each memory has exactly one album)
 memory     1 ── * memory_asset
 ```
 
 - `albums` holds collection, name, optional description, creator, and time. An album always inherits its collection permissions.
-- `memories` holds collection, optional album, title, required description, creator email/role, and time.
+- `memories` holds collection, required album, title, optional description, creator email/role, and time.
 - `memory_assets` holds the object key, original filename, declared and uploaded media details, status, and time. Its server-generated key is `families/single/memories/{memoryId}/{assetId}`.
 - Asset status is either `PENDING_UPLOAD` or `READY`.
 
-Flyway migrations currently progress from `V1` through `V5`: initial memories; users/audit fields; assets; collections/grants; albums and `memories.album_id`.
+Flyway migrations currently progress from `V1` through `V7`: initial memories; users/audit fields; assets; collections/grants; albums and `memories.album_id`; required album assignment with a legacy album for existing memories; and optional memory descriptions.
 
 ## Media upload, viewing, and deletion lifecycle
 
@@ -100,13 +100,11 @@ The S3 client uses `us-east-1` as an S3 request-signing region. This is a protoc
 
 - The authenticated session is stored in browser `localStorage`. A `401` clears it and returns the user to login with a Ukrainian explanation.
 - The collection sidebar shows only accessible collections. The access dialog shows current grants and blocks redundant additions before submission; the backend enforces the same rules.
-- The main page has **Latest** (a list of up to five memories) and **All memories** (a media grid) views. In the grid every individual asset is a tile, including assets in albums. Image/video filtering applies per asset.
-- Album cards show a large primary preview and a strip of the next previews. Selecting an album filters both memory views; **All memories** clears the album filter.
-- There is no standalone “New album” action in the UI. When a contributor selects more than one media file in the new-memory dialog, an enabled-by-default switch offers to create an album for the package.
-  - With that switch enabled, the entered title and description create the album; each file becomes a separate memory titled `{package title} — {file name}` and currently receives the same required description.
-  - With it disabled, the files still become separate memories, optionally in the currently selected album, but no new album is created.
-  - A single file creates one memory; a no-file submission creates a text-only memory.
-- Contributors see deletion actions; viewers do not. Individual asset deletion, retrying a failed download, and upload retry/cancel are not implemented yet.
+- The main page has **Latest** (up to five memories) and **All memories** views. **Latest** is a vertical update list with media preview, title, timestamp, creator, and a short description when one is provided. **All memories** has a viewport-fitting grid showing up to twelve memory previews at once, limited to media, title, and date; a slim right-hand vertical slider pages through the grid without making the page long. A horizontal finger swipe or mouse drag anywhere in the grid changes the page. Each individual asset remains a grid item, including assets in albums, and image/video filtering applies per asset. Selecting a preview opens a focused media viewer with a blurred media background. The viewer contains the description when provided, creator, attached-media selection, signed download action, and, for contributors, deletion action; left/right controls move through neighbouring memories and expose their blurred previews.
+- Album cards show a large primary preview and a strip of the next previews. The album grid shows at most six albums at once, ordered by descending memory count, and has previous/next controls. The separate **All albums** action is active by default and visibly marks every displayed album; selecting an album opens its filtered **All memories** grid and visibly marks that album instead. **Latest** always shows updates from every album, and **All memories** clears the album filter. Album names appear in the focused memory viewer, not on individual memory previews.
+- Every new memory must belong to an album. The new-memory dialog explicitly lets a contributor select an existing album or create a new one by name; this applies equally to one memory, a multi-file package, and a text-only memory. A new package album receives every created memory, while each file remains an individual memory with the entered memory title. Its original filename appears only in the focused viewer beside the download action.
+- Contributors can edit a focused memory's title and optional description inline; changes save when a field loses focus. They can also see deletion actions; viewers cannot. Individual asset deletion, retrying a failed download, and upload retry/cancel are not implemented yet.
+- In the **All memories** grid, contributors can mark one or more memories with the small circle in the card's upper-right corner. Compact icon controls beside **Manage access** show the selection, let them clear it, and delete all selected memories after one explicit confirmation. The existing per-memory authorization and deletion lifecycle applies to every selected memory.
 
 ## HTTP API summary
 
@@ -124,8 +122,9 @@ All endpoints except health and login require `Authorization: Bearer <token>`.
 | `POST` | `/api/collections/{id}/access/roles` | Manage | Grant role permission. |
 | `DELETE` | `/api/collections/{id}/access/{grantId}` | Manage | Revoke an explicit grant. |
 | `GET` | `/api/collections/{id}/albums` | `VIEW` | List albums. |
-| `POST` | `/api/collections/{id}/albums` | `CONTRIBUTE` | Create an album. The UI calls this only as part of multi-file package creation; the endpoint remains available. |
-| `GET`, `POST` | `/api/collections/{id}/memories` | `VIEW` / `CONTRIBUTE` | List memories / create metadata. POST accepts optional `albumId`. |
+| `POST` | `/api/collections/{id}/albums` | `CONTRIBUTE` | Create an album while adding a memory or package. |
+| `GET`, `POST` | `/api/collections/{id}/memories` | `VIEW` / `CONTRIBUTE` | List memories / create metadata. POST requires an `albumId` from the same collection. |
+| `PATCH` | `/api/collections/{id}/memories/{memoryId}` | `CONTRIBUTE` | Update a memory's title and optional description. |
 | `DELETE` | `/api/collections/{id}/memories/{memoryId}` | `CONTRIBUTE` | Remove memory and its assets. |
 | `POST` | `/api/collections/{id}/memories/{memoryId}/assets` | `CONTRIBUTE` | Create pending asset and signed upload URL. |
 | `POST` | `/api/collections/{id}/memories/{memoryId}/assets/{assetId}/complete` | `CONTRIBUTE` | Validate object and mark asset ready. |
@@ -176,8 +175,8 @@ Read [k8s/README.md](../k8s/README.md) before changing deployment files. Its com
 
 - Kubernetes namespace: `gugum`.
 - Backend service is `gugum-backend`; MySQL service is `gugum-mysql`; MinIO service is `gugum-minio`.
-- MinIO uses a single `ReadWriteOnce` host-path PV named `gugum-minio-data`, selected by node label `gugum.io/media-storage=true`. The PV is `Retain` to avoid accidental data deletion.
-- On a Raspberry Pi, mount the USB 3 SSD/HDD at `/var/lib/gugum/minio` before deploying and label that Pi node. Back up this disk separately from MySQL.
+- MySQL uses a single `ReadWriteOnce` host-path PV named `gugum-mysql-data`, selected by node label `gugum.io/mysql-storage=true`. MinIO uses an independent `ReadWriteOnce` host-path PV named `gugum-minio-data`, selected by `gugum.io/media-storage=true`. Both PVs use `Retain` to avoid accidental deletion when their claims are removed.
+- On a Raspberry Pi, mount persistent storage at `/var/lib/gugum/mysql` and `/var/lib/gugum/minio` before deploying and label the hosting node for both volumes. Back up the MySQL database and MinIO media separately.
 - For Kind, the cluster must be created with the configured host-directory mount and ingress port mappings. Host `8080` maps to ingress port `80`; `8443` maps to `443`. This mapping belongs to the Kind cluster configuration and cannot be added to an existing cluster.
 - Local hosts are `gugum.local` for the API and `media.gugum.local` for signed MinIO requests. Add both to the hosts file as `127.0.0.1`.
 - MinIO CORS allows `http://localhost:5173` and `http://gugum.local:8080`. If the browser origin changes, update CORS and the signed public endpoint together.
@@ -187,12 +186,11 @@ Read [k8s/README.md](../k8s/README.md) before changing deployment files. Its com
 
 The following are deliberately incomplete and should be considered before expanding adjacent functionality:
 
-- Memory descriptions are still required by the API and UI.
 - There is no reconciliation, retry, cancellation, or expiry cleanup for `PENDING_UPLOAD` assets.
 - A contributor cannot delete a single asset from a memory; only the whole memory can be deleted.
 - The frontend has no retry for an expired/failed signed download URL even though the backend endpoint exists.
 - MinIO root credentials are still used by the backend. Replace them with a least-privilege `gugum-media` service account before a real deployment.
 - There is no frontend Kubernetes deployment, no refresh-token/session renewal, no pagination, no automated backup/restore, and no multi-family partitioning.
-- Album creation/movement/deletion is minimal: creation exists at API level, while the UI intentionally creates new albums only from a multi-file package. Do not reintroduce a standalone UI action unless product requirements change.
+- Album movement/deletion is minimal. Albums are created while adding a memory or package; moving existing memories and deleting albums are not implemented.
 
 When implementing a feature, keep the authorization check at the service boundary, add tests for new business/API paths, add a Flyway migration for schema changes, update the relevant user story and this document if the architecture or product contract changes, and add deferred work to `docs/backlog.md`.

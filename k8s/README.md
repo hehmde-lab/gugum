@@ -1,6 +1,6 @@
 # Kubernetes local run guide
 
-Gugum runs MinIO as a single-node object store. Its `/data` directory is a persistent node-local volume: mount a USB SSD/HDD at that location on the Raspberry Pi, and mount a PC directory into the Kind node for local testing. MinIO is the only process that may read or write the files in that directory.
+Gugum stores MySQL data and MinIO media in separate, persistent node-local volumes. Mount a PC directory into the Kind node for local testing, or persistent USB SSD/HDD storage on the Raspberry Pi. MySQL owns its database directory and MinIO is the only process that may read or write its media directory.
 
 ## Prerequisites
 
@@ -8,24 +8,45 @@ Gugum runs MinIO as a single-node object store. Its `/data` directory is a persi
 - kind
 - kubectl
 
-## Local Kind setup with PC-backed media storage
+## Local Kind setup with PC-backed database and media storage
 
-Kind nodes are Docker containers, so the PC media directory and local host ports must be mapped when the cluster is created. This cannot be added to an existing Kind cluster. The provided configuration maps host ports 8080/8443 to the ingress controller's 80/443 ports, avoiding a common conflict with Docker Desktop or other local services on port 80.
+Kind nodes are Docker containers, so the PC database/media directories and local host ports must be mapped when the cluster is created. This cannot be added to an existing Kind cluster. The provided configuration maps host ports 8080/8443 to the ingress controller's 80/443 ports, avoiding a common conflict with Docker Desktop or other local services on port 80.
 
-1. Create the storage directory:
-   `New-Item -ItemType Directory -Force .\local-storage\minio`
-2. Copy [the Kind configuration example](../kind/kind-config.local.example.yaml) to `kind/kind-config.local.yaml`, then replace its placeholder `hostPath` with this repository's absolute `local-storage/minio` path, such as `C:/prog/gugum/gugum/local-storage/minio`.
+1. Create the storage directories:
+   `New-Item -ItemType Directory -Force .\local-storage\mysql, .\local-storage\minio`
+2. Copy [the Kind configuration example](../kind/kind-config.local.example.yaml) to `kind/kind-config.local.yaml`, then replace both placeholder `hostPath` values with this repository's absolute `local-storage/mysql` and `local-storage/minio` paths, such as `C:/prog/gugum/gugum/local-storage/mysql` and `C:/prog/gugum/gugum/local-storage/minio`.
 3. In Docker Desktop, ensure the drive containing that directory is enabled under **Settings → Resources → File Sharing**.
 4. Create a new cluster:
    `kind create cluster --name gugum --config kind/kind-config.local.yaml`
-5. Label the Kind node that owns the mounted directory:
-   `kubectl label node gugum-control-plane gugum.io/media-storage=true`
+5. Label the Kind node that owns the mounted directories:
+   `kubectl label node gugum-control-plane gugum.io/mysql-storage=true gugum.io/media-storage=true`
 6. Install the NGINX ingress controller for Kind:
    `kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.15.1/deploy/static/provider/kind/deploy.yaml`
 7. Wait for its controller pod to be ready:
    `kubectl wait --namespace ingress-nginx --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=300s`
 
-The local MinIO data then remains in `local-storage/minio` across pod and cluster restarts. It is ignored by Git.
+The local MySQL data and MinIO media then remain in `local-storage/mysql` and `local-storage/minio` across pod and cluster restarts, and even after recreating the Kind cluster. Both directories are ignored by Git. `Retain` prevents Kubernetes from automatically deleting either volume's contents if its PVC is removed; it is not a replacement for backups.
+
+## Safe MySQL backup and restore
+
+On Windows, do not pipe `mysqldump` output through PowerShell directly into `mysql`: PowerShell can change the SQL file's encoding and replace Ukrainian characters. Create the dump inside the MySQL pod and use `kubectl cp`, which preserves its bytes exactly.
+
+```powershell
+$pod = kubectl get pod -n gugum -l app=gugum-mysql -o jsonpath='{.items[0].metadata.name}'
+kubectl exec -n gugum pod/$pod -- sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --databases family_service --single-transaction --routines --events > /tmp/family_service.sql'
+kubectl cp "gugum/${pod}:/tmp/family_service.sql" .\family_service.sql -c mysql
+```
+
+To restore, pause the backend to prevent concurrent writes, copy the SQL file directly into the MySQL pod, import it there, then start the backend again:
+
+```powershell
+$pod = kubectl get pod -n gugum -l app=gugum-mysql -o jsonpath='{.items[0].metadata.name}'
+kubectl scale -n gugum deployment/gugum-backend --replicas=0
+kubectl cp .\family_service.sql "gugum/${pod}:/tmp/family_service.sql" -c mysql
+kubectl exec -n gugum pod/$pod -- sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" < /tmp/family_service.sql'
+kubectl scale -n gugum deployment/gugum-backend --replicas=1
+kubectl rollout status -n gugum deployment/gugum-backend --timeout=180s
+```
 
 ## Secrets and deployment
 
@@ -55,11 +76,11 @@ Then visit `http://localhost:9001`. The S3 API remains internal at `http://gugum
 
 ## Raspberry Pi deployment
 
-Attach a USB 3 SSD/HDD and mount it persistently on the Pi at `/var/lib/gugum/minio` before deploying the manifests. Then label the Pi node:
+Attach persistent USB 3 SSD/HDD storage and mount it at `/var/lib/gugum/mysql` and `/var/lib/gugum/minio` before deploying the manifests. Use separate directories; do not place MySQL files inside the MinIO directory. Then label the Pi node:
 
-`kubectl label node <pi-node-name> gugum.io/media-storage=true`
+`kubectl label node <pi-node-name> gugum.io/mysql-storage=true gugum.io/media-storage=true`
 
-The `gugum-minio-data` PersistentVolume has a 100 GiB requested capacity; change both values in `minio-storage.yaml` to match the intended disk allocation. It uses `Retain`, so deleting the claim does not delete media files. Back up this disk separately from MySQL.
+The `gugum-mysql-data` PersistentVolume requests 5 GiB and `gugum-minio-data` requests 100 GiB; change the matching PV and PVC values in `mysql-storage.yaml` and `minio-storage.yaml` to match the intended allocation. Both use `Retain`, so deleting a claim does not delete its underlying files. Back up MySQL with consistent logical or physical database backups and back up MinIO media separately.
 
 ## Accessing the backend
 
