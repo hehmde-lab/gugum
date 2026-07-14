@@ -1,5 +1,16 @@
 # AGENTS.md
 
+## Required orientation for a new chat
+
+Before making a non-trivial change, read these documents in order:
+
+1. [Current architecture and product handoff](docs/architecture.md) — implemented architecture, API, media lifecycle, local/Kubernetes topology, and known gaps.
+2. [User stories](docs/user-stories.md) — accepted product and UI behaviour.
+3. [Backlog](docs/backlog.md) — intentionally deferred work.
+4. [Kubernetes guide](k8s/README.md) — when changing or diagnosing deployment.
+
+`docs/architecture.md` and this file are the entry points for future agents. Keep both current when a change modifies product behaviour, API contracts, storage, security, or deployment.
+
 ## Project overview
 This repository hosts Gugum, a modular family web service with:
 - a React frontend for family-facing workflows
@@ -17,7 +28,8 @@ The repository currently contains:
 - a React, TypeScript, and Vite frontend with login, collection browsing, access management, direct signed media uploads, and downloads
 - persisted `OWNER` and `MEMBER` accounts, BCrypt password hashing, and signed bearer-token authentication
 - collection-based memory APIs: the global **Family memories** collection is available to everyone; users own private collections and grant `VIEW` or `CONTRIBUTE` access by email or role
-- a protected memory API for creating/listing memory metadata and managing image/video upload completion within a collection
+- albums that group independent memories within a collection; the UI creates a new album only through the multi-file memory-package flow
+- a protected memory API for creating/listing/deleting memory metadata and managing image/video upload completion within a collection
 - a MinIO adapter that issues signed view/download URLs and validates completed uploads
 - Kubernetes manifests for backend, MySQL, MinIO, persistent media storage, ingress, and local Kind setup
 
@@ -32,6 +44,8 @@ The repository currently contains:
 
 ## Working conventions
 - Keep backend and frontend concerns separated.
+- Keep every user-facing frontend string in Ukrainian.
+- Keep browsing views uncluttered: use focused floating dialogs for creation and collection-access forms rather than permanently expanded forms.
 - Prefer small, focused modules over large mixed components.
 - Use clear naming and descriptive package structure.
 - Add tests for new APIs and important business logic.
@@ -40,6 +54,7 @@ The repository currently contains:
 - Do not store media bytes in MySQL. Persist object keys, media metadata, upload status, and ownership/audit metadata only.
 - Generate object keys server-side. Do not expose permanent storage credentials or make the media bucket public.
 - Keep signed URLs short-lived and authorize the API request before issuing them.
+- Multi-file additions create separate memories. The enabled-by-default package switch controls whether a newly created album groups them; the **All memories** grid must render assets individually, not as a package card.
 - Design for a single-family first release, while keeping extension points for multi-family support later.
 - Use dedicated, bucket-scoped MinIO credentials for the backend before production; the current root-credential setup is tracked in `docs/backlog.md`.
 - Update this file when the repository direction changes.

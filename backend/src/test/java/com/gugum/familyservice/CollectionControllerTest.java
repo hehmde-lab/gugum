@@ -3,6 +3,7 @@ package com.gugum.familyservice;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -43,15 +44,27 @@ class CollectionControllerTest {
                 .andReturn().getResponse().getContentAsString();
         long collectionId = objectMapper.readTree(response).get("id").asLong();
 
-        mockMvc.perform(post("/api/collections/{collectionId}/access/users", collectionId)
+        String grantResponse = mockMvc.perform(post("/api/collections/{collectionId}/access/users", collectionId)
                         .with(user("owner@gugum.test").roles("OWNER"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"member@gugum.test\",\"permission\":\"CONTRIBUTE\"}"))
-                .andExpect(status().isCreated());
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long grantId = objectMapper.readTree(grantResponse).get("id").asLong();
+
+        mockMvc.perform(post("/api/collections/{collectionId}/access/users", collectionId)
+                        .with(user("owner@gugum.test").roles("OWNER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"member@gugum.test\",\"permission\":\"VIEW\"}"))
+                .andExpect(status().isConflict());
 
         mockMvc.perform(get("/api/collections")
                         .with(user("member@gugum.test").roles("MEMBER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.id == %d)].canContribute", collectionId).value(true));
+
+        mockMvc.perform(delete("/api/collections/{collectionId}/access/{grantId}", collectionId, grantId)
+                        .with(user("owner@gugum.test").roles("OWNER")))
+                .andExpect(status().isNoContent());
     }
 }

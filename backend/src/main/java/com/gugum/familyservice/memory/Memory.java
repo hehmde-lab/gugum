@@ -19,6 +19,8 @@ public class Memory {
     @Column(nullable = false)
     private Long collectionId;
 
+    private Long albumId;
+
     @Column(nullable = false)
     private String title;
 
@@ -37,8 +39,9 @@ public class Memory {
     protected Memory() {
     }
 
-    public Memory(Long collectionId, String title, String description, String createdByEmail, String createdByRole) {
+    public Memory(Long collectionId, Long albumId, String title, String description, String createdByEmail, String createdByRole) {
         this.collectionId = collectionId;
+        this.albumId = albumId;
         this.title = title;
         this.description = description;
         this.createdByEmail = createdByEmail;
@@ -65,6 +68,8 @@ public class Memory {
     public Long getCollectionId() {
         return collectionId;
     }
+
+    public Long getAlbumId() { return albumId; }
 
     public Instant getCreatedAt() {
         return createdAt;

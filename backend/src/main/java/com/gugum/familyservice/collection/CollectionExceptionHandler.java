@@ -9,7 +9,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 class CollectionExceptionHandler {
 
-    @ExceptionHandler(CollectionAccessService.CollectionNotFoundException.class)
+    @ExceptionHandler({CollectionAccessService.CollectionNotFoundException.class,
+            CollectionAccessService.CollectionAccessGrantNotFoundException.class})
     @ResponseStatus(HttpStatus.NOT_FOUND)
     Map<String, String> collectionNotFound() {
         return Map.of("error", "Collection not found");
@@ -25,5 +26,11 @@ class CollectionExceptionHandler {
     @ResponseStatus(HttpStatus.CONFLICT)
     Map<String, String> duplicateAccessGrant() {
         return Map.of("error", "Access is already configured for this user or role");
+    }
+
+    @ExceptionHandler(CollectionAccessService.AccessAlreadyCoveredException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    Map<String, String> accessAlreadyCovered() {
+        return Map.of("error", "The requested access is already covered by existing permissions");
     }
 }

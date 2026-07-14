@@ -28,6 +28,7 @@ export type Collection = {
   canContribute: boolean;
   accessList: CollectionAccess[];
 };
+export type Album = { id: number; name: string; description: string | null; createdByEmail: string; createdAt: string; };
 
 export type Asset = {
   id: string;
@@ -41,6 +42,7 @@ export type Asset = {
 
 export type Memory = {
   id: number;
+  albumId: number | null;
   title: string;
   description: string;
   createdByEmail: string;
@@ -51,6 +53,12 @@ export type Memory = {
 type UploadUrl = { assetId: string; uploadUrl: string };
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? '';
+
+export class ApiError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+  }
+}
 
 async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
   const headers = new Headers(init.headers);
@@ -66,7 +74,7 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
       409: 'Цю дію зараз неможливо виконати.',
       503: 'Сховище медіа тимчасово недоступне.',
     };
-    throw new Error(messages[response.status] ?? 'Не вдалося виконати запит. Спробуйте ще раз.');
+    throw new ApiError(response.status, messages[response.status] ?? 'Не вдалося виконати запит. Спробуйте ще раз.');
   }
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }
@@ -81,6 +89,8 @@ export const api = {
   listCollections(token: string) {
     return request<Collection[]>('/api/collections', {}, token);
   },
+  listAlbums(token: string, collectionId: number) { return request<Album[]>(`/api/collections/${collectionId}/albums`, {}, token); },
+  createAlbum(token: string, collectionId: number, name: string, description: string) { return request<Album>(`/api/collections/${collectionId}/albums`, { method: 'POST', body: JSON.stringify({ name, description }) }, token); },
   createCollection(token: string, name: string, description: string) {
     return request<Collection>('/api/collections', { method: 'POST', body: JSON.stringify({ name, description }) }, token);
   },
@@ -94,13 +104,19 @@ export const api = {
       method: 'POST', body: JSON.stringify({ role, permission }),
     }, token);
   },
+  revokeAccess(token: string, collectionId: number, grantId: number) {
+    return request<void>(`/api/collections/${collectionId}/access/${grantId}`, { method: 'DELETE' }, token);
+  },
   listMemories(token: string, collectionId: number) {
     return request<Memory[]>(`/api/collections/${collectionId}/memories`, {}, token);
   },
-  createMemory(token: string, collectionId: number, title: string, description: string) {
+  createMemory(token: string, collectionId: number, title: string, description: string, albumId?: number) {
     return request<Memory>(`/api/collections/${collectionId}/memories`, {
-      method: 'POST', body: JSON.stringify({ title, description }),
+      method: 'POST', body: JSON.stringify({ title, description, albumId }),
     }, token);
+  },
+  deleteMemory(token: string, collectionId: number, memoryId: number) {
+    return request<void>(`/api/collections/${collectionId}/memories/${memoryId}`, { method: 'DELETE' }, token);
   },
   createUpload(token: string, collectionId: number, memoryId: number, file: File) {
     return request<UploadUrl>(`/api/collections/${collectionId}/memories/${memoryId}/assets`, {

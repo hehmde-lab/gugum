@@ -10,6 +10,7 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -55,6 +56,12 @@ public class CollectionController {
     public CollectionService.CollectionAccessResponse grantRole(@PathVariable Long collectionId,
             @Valid @RequestBody RoleAccessRequest request, Authentication authentication) {
         return collections.grantRole(collectionId, request.role(), request.permission(), RequestActor.from(authentication));
+    }
+
+    @DeleteMapping("/{collectionId}/access/{grantId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeAccess(@PathVariable Long collectionId, @PathVariable Long grantId, Authentication authentication) {
+        collections.revoke(collectionId, grantId, RequestActor.from(authentication));
     }
 
     record CreateCollectionRequest(@NotBlank @Size(max = 255) String name, @Size(max = 1000) String description) { }

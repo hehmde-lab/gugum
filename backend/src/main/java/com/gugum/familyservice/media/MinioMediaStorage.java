@@ -3,6 +3,7 @@ package com.gugum.familyservice.media;
 import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.MinioClient;
 import io.minio.StatObjectArgs;
+import io.minio.RemoveObjectArgs;
 import io.minio.http.Method;
 import java.util.concurrent.TimeUnit;
 import java.util.Map;
@@ -54,6 +55,15 @@ public class MinioMediaStorage implements MediaStorage {
             return new StoredObject(object.size(), object.contentType());
         } catch (Exception exception) {
             throw new MediaStorageException("Unable to read uploaded media", exception);
+        }
+    }
+
+    @Override
+    public void delete(String objectKey) {
+        try {
+            internalClient.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(objectKey).build());
+        } catch (Exception exception) {
+            throw new MediaStorageException("Unable to delete media", exception);
         }
     }
 

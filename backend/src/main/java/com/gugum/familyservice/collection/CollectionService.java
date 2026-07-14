@@ -35,6 +35,10 @@ public class CollectionService {
         return grantResponse(access.grantRole(id, role, permission, actor));
     }
 
+    public void revoke(Long collectionId, Long grantId, RequestActor actor) {
+        access.revoke(collectionId, grantId, actor);
+    }
+
     private CollectionResponse response(MemoryCollection collection, RequestActor actor) {
         boolean canManage = access.canManage(collection, actor);
         boolean canContribute = access.canContribute(collection, actor);

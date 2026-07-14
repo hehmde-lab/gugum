@@ -50,19 +50,25 @@ public class CollectionAccessService {
     }
 
     public CollectionAccessGrant grantUser(Long collectionId, String email, CollectionPermission permission, RequestActor actor) {
-        requireManage(collectionId, actor);
+        MemoryCollection collection = requireManage(collectionId, actor);
         String normalizedEmail = email.trim().toLowerCase(java.util.Locale.ROOT);
-        if (users.findByEmailIgnoreCase(normalizedEmail).isEmpty()) {
-            throw new UnknownUserException();
-        }
+        var user = users.findByEmailIgnoreCase(normalizedEmail).orElseThrow(UnknownUserException::new);
         if (grants.existsByCollectionIdAndUserEmailIgnoreCase(collectionId, normalizedEmail)) {
             throw new DuplicateAccessGrantException();
+        }
+        if (collection.isGlobal() || collection.getCreatedByEmail().equalsIgnoreCase(normalizedEmail)
+                || grants.findAllByCollectionId(collectionId).stream()
+                        .anyMatch(grant -> grant.getRole() == user.getRole() && grant.getPermission().covers(permission))) {
+            throw new AccessAlreadyCoveredException();
         }
         return grants.save(new CollectionAccessGrant(collectionId, normalizedEmail, null, permission));
     }
 
     public CollectionAccessGrant grantRole(Long collectionId, UserRole role, CollectionPermission permission, RequestActor actor) {
-        requireManage(collectionId, actor);
+        MemoryCollection collection = requireManage(collectionId, actor);
+        if (collection.isGlobal()) {
+            throw new AccessAlreadyCoveredException();
+        }
         if (grants.existsByCollectionIdAndRole(collectionId, role)) {
             throw new DuplicateAccessGrantException();
         }
@@ -72,6 +78,15 @@ public class CollectionAccessService {
     public List<CollectionAccessGrant> grantsForManager(Long collectionId, RequestActor actor) {
         requireManage(collectionId, actor);
         return grants.findAllByCollectionId(collectionId);
+    }
+
+    public void revoke(Long collectionId, Long grantId, RequestActor actor) {
+        requireManage(collectionId, actor);
+        CollectionAccessGrant grant = grants.findById(grantId).orElseThrow(CollectionAccessGrantNotFoundException::new);
+        if (!collectionId.equals(grant.getCollectionId())) {
+            throw new CollectionAccessGrantNotFoundException();
+        }
+        grants.delete(grant);
     }
 
     public boolean canView(MemoryCollection collection, RequestActor actor) {
@@ -102,4 +117,6 @@ public class CollectionAccessService {
     static class CollectionNotFoundException extends RuntimeException { }
     public static class UnknownUserException extends RuntimeException { }
     public static class DuplicateAccessGrantException extends RuntimeException { }
+    public static class AccessAlreadyCoveredException extends RuntimeException { }
+    public static class CollectionAccessGrantNotFoundException extends RuntimeException { }
 }

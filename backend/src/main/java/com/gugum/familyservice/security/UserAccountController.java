@@ -35,6 +35,6 @@ public class UserAccountController {
         return new UserResponse(user.getId(), user.getEmail(), user.getRole().name());
     }
 
-    record CreateMemberRequest(@Email @NotBlank String email, @NotBlank @Size(min = 12, max = 128) String password) { }
-    record UserResponse(Long id, String email, String role) { }
+    public static record CreateMemberRequest(@Email @NotBlank String email, @NotBlank @Size(min = 12, max = 128) String password) { }
+    public static record UserResponse(Long id, String email, String role) { }
 }

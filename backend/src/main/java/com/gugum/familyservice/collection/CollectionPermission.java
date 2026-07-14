@@ -7,4 +7,8 @@ public enum CollectionPermission {
     public boolean allowsContribution() {
         return this == CONTRIBUTE;
     }
+
+    public boolean covers(CollectionPermission requested) {
+        return this == CONTRIBUTE || this == requested;
+    }
 }

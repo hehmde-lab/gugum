@@ -1,39 +1,50 @@
 # Gugum
 
-This repository is the starting point for the Gugum modular family web service.
+Gugum is a self-hosted family-memory service. It stores memory metadata and access rules in MySQL, while photos and videos live as private MinIO objects on local persistent storage.
 
-Gugum is the name of the product and the repository.
+The current product supports bearer-token login, family and private collections, role- and user-based collection permissions, albums, direct signed media uploads/downloads, memory deletion, and a Ukrainian React UI.
+
+## Read first
+
+- [Architecture and product handoff](docs/architecture.md) — the current technical and product contract; start here before changing the project.
+- [User stories](docs/user-stories.md) — accepted behaviour.
+- [Backlog](docs/backlog.md) — deferred work and known gaps.
+- [Kubernetes / Kind guide](k8s/README.md) — home-server and local-cluster deployment.
 
 ## Stack
-- Frontend: React + TypeScript + Vite
-- Backend: Java 21 + Spring Boot
-- Database: MySQL
-- Security: persisted owner/member accounts with BCrypt passwords and signed bearer tokens
+
+- Frontend: React 18, TypeScript, Vite
+- Backend: Java 21, Spring Boot 3.4, Spring Security
+- Database: MySQL with Flyway migrations; H2 is the default lightweight development database
+- Media: MinIO/S3-compatible object storage using server-issued signed URLs
+- Deployment: Docker Compose for a local stack, Kubernetes/Kind for the home-server path
 
 ## Repository layout
-- backend/: Spring Boot application
-- frontend/: React application
-- docs/: future design and planning documents
 
-## Getting started
-1. Start MySQL with Docker Compose for local development.
-2. Run the backend from the backend folder with Gradle.
-3. Run the frontend from the frontend folder with Vite.
-4. For Kubernetes, apply the manifests in the k8s folder after building the backend image.
+- `frontend/` — browser UI and API client
+- `backend/` — API, authorization, domain services, storage adapter, migrations, and tests
+- `k8s/` — Kubernetes manifests and deployment guide
+- `kind/` — Kind host-port and persistent-storage mount configuration
+- `docs/` — architecture, requirements, and backlog
 
-For the first local Compose run, set `GUGUM_JWT_SECRET` (at least 32 characters), `GUGUM_BOOTSTRAP_OWNER_EMAIL`, and `GUGUM_BOOTSTRAP_OWNER_PASSWORD` (at least 12 characters) in your shell. The configured owner can log in through `POST /api/auth/login`; use the returned `Bearer` access token for protected endpoints.
+## Quick local start
 
-Compose also starts MinIO for media storage. Set `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` before starting it; its data is stored on the PC in the ignored `local-storage/minio` directory. The MinIO console is available at `http://localhost:9001`.
+1. Copy `.env.example` to a local `.env` file and replace all placeholder credentials. `GUGUM_JWT_SECRET` must be at least 32 characters; the bootstrap owner password must be at least 12 characters.
+2. Start the stack: `docker compose up --build`.
+3. Docker Compose does not run the Kubernetes bucket-creation Job. Open the MinIO console at `http://localhost:9001` and create the private `gugum-media` bucket before testing uploads.
+4. Add `127.0.0.1 gugum.local` to your hosts file. This lets the Vite development proxy reach the Compose backend.
+5. In a second terminal, run `npm install` once and then `npm run dev` from `frontend/`. Open `http://localhost:5173`.
 
-## Raspberry Pi / home-server notes
-- The current configuration is designed to stay lightweight and container-friendly.
-- MySQL is kept in a separate container/pod to match the planned architecture.
-- The backend defaults to an embedded H2 database for local development, and can be switched to MySQL through the k8s profile or environment variables.
+MinIO permits the Vite origin for direct signed uploads. Its data is stored in the ignored `local-storage/minio` directory; do not modify its object files directly.
 
-## Next steps
-- define the first family use cases
-- design the core data model
-- add the frontend login, account-management, and memory-browsing flows
-- review the [backlog](docs/backlog.md) for follow-up hardening and product work
-- introduce a shared dashboard experience
+## Verify changes
 
+```powershell
+Set-Location backend
+.\gradlew.bat test
+
+Set-Location ..\frontend
+npm run build
+```
+
+For a Kind cluster, follow the complete [Kubernetes guide](k8s/README.md). A Kind node has a separate image store, so locally built backend images must be loaded with `kind load docker-image` before the deployment can use them.

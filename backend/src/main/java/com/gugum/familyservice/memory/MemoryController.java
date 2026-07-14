@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -30,7 +31,7 @@ public class MemoryController {
     @ResponseStatus(HttpStatus.CREATED)
     public MemoryResponse createMemory(@PathVariable Long collectionId, @Valid @RequestBody MemoryRequest request,
             Authentication authentication) {
-        return memoryService.create(collectionId, request.title(), request.description(), RequestActor.from(authentication));
+        return memoryService.create(collectionId, request.albumId(), request.title(), request.description(), RequestActor.from(authentication));
     }
 
     @GetMapping
@@ -57,15 +58,21 @@ public class MemoryController {
             @PathVariable String assetId, Authentication authentication) {
         return memoryService.downloadUrl(collectionId, memoryId, assetId, RequestActor.from(authentication));
     }
+
+    @DeleteMapping("/{memoryId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteMemory(@PathVariable Long collectionId, @PathVariable Long memoryId, Authentication authentication) {
+        memoryService.delete(collectionId, memoryId, RequestActor.from(authentication));
+    }
 }
 
-record MemoryRequest(@NotBlank @Size(max = 255) String title, @NotBlank @Size(max = 4000) String description) {
+record MemoryRequest(@NotBlank @Size(max = 255) String title, @NotBlank @Size(max = 4000) String description, Long albumId) {
 }
 
 record UploadRequest(@NotBlank @Size(max = 512) String filename, @NotBlank @Size(max = 255) String contentType,
                      @jakarta.validation.constraints.Positive long sizeBytes) { }
 
-record MemoryResponse(Long id, String title, String description, String createdByEmail, Instant createdAt,
+record MemoryResponse(Long id, Long albumId, String title, String description, String createdByEmail, Instant createdAt,
                       List<MemoryAssetResponse> assets) { }
 
 record MemoryAssetResponse(String id, String filename, String contentType, long sizeBytes,
