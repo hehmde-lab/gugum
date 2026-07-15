@@ -2,16 +2,20 @@ package com.gugum.familyservice.collection;
 
 import java.time.Instant;
 import java.util.List;
+import com.gugum.familyservice.album.AlbumService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CollectionService {
     private final MemoryCollectionRepository collections;
     private final CollectionAccessService access;
+    private final AlbumService albums;
 
-    public CollectionService(MemoryCollectionRepository collections, CollectionAccessService access) {
+    public CollectionService(MemoryCollectionRepository collections, CollectionAccessService access, AlbumService albums) {
         this.collections = collections;
         this.access = access;
+        this.albums = albums;
     }
 
     public List<CollectionResponse> list(RequestActor actor) {
@@ -22,8 +26,11 @@ public class CollectionService {
         return response(access.requireView(id, actor), actor);
     }
 
+    @Transactional
     public CollectionResponse create(String name, String description, RequestActor actor) {
-        return response(collections.save(new MemoryCollection(name, description, actor.email())), actor);
+        MemoryCollection collection = collections.save(new MemoryCollection(name, description, actor.email()));
+        albums.createNoAlbum(collection.getId(), actor.email());
+        return response(collection, actor);
     }
 
     public CollectionAccessResponse grantUser(Long id, String email, CollectionPermission permission, RequestActor actor) {

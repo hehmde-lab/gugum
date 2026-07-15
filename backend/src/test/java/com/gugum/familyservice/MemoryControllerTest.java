@@ -17,11 +17,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class MemoryControllerTest {
 
     @Autowired
@@ -44,7 +46,7 @@ class MemoryControllerTest {
                         .content("{\"title\":\"Summer trip\",\"description\":\"Great memories from the lake.\",\"albumId\":" + albumId + "}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.title").value("Summer trip"))
-                .andExpect(jsonPath("$.albumId").value(albumId))
+                .andExpect(jsonPath("$.albumIds[0]").value(albumId))
                 .andReturn().getResponse().getContentAsString();
         long memoryId = objectMapper.readTree(response).get("id").asLong();
 
@@ -64,7 +66,7 @@ class MemoryControllerTest {
 
         mockMvc.perform(get("/api/collections/1/memories"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isEmpty());
+                .andExpect(jsonPath("$[?(@.id == " + memoryId + ")]").isEmpty());
 
         mockMvc.perform(post("/api/collections/1/memories")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -76,5 +78,68 @@ class MemoryControllerTest {
                         .content("{\"title\":\"No description\",\"albumId\":" + albumId + "}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.description", nullValue()));
+    }
+
+    @Test
+    @WithMockUser(username = "owner@gugum.local", roles = "OWNER")
+    void everyNewCollectionHasTheSystemNoAlbumAndAcceptsItsSpecialId() throws Exception {
+        String collectionResponse = mockMvc.perform(post("/api/collections")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Unsorted memories\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long collectionId = objectMapper.readTree(collectionResponse).get("id").asLong();
+
+        mockMvc.perform(get("/api/collections/{collectionId}/albums", collectionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(0))
+                .andExpect(jsonPath("$[0].name").value("Спогади без альбому"))
+                .andExpect(jsonPath("$[0].noAlbum").value(true));
+
+        mockMvc.perform(post("/api/collections/{collectionId}/memories", collectionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Unsorted memory\",\"albumId\":0}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.albumIds[0]").value(0));
+    }
+
+    @Test
+    @WithMockUser(username = "owner@gugum.local", roles = "OWNER")
+    void contributorCanAddMoveAndRemoveAlbumMembershipsWithoutDuplicatingTheMemory() throws Exception {
+        long firstAlbumId = createAlbum("First album");
+        long secondAlbumId = createAlbum("Second album");
+        String memoryResponse = mockMvc.perform(post("/api/collections/1/memories")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Shared moment\",\"albumId\":" + firstAlbumId + "}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long memoryId = objectMapper.readTree(memoryResponse).get("id").asLong();
+
+        mockMvc.perform(post("/api/collections/1/memories/{memoryId}/album-memberships", memoryId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetAlbumId\":" + secondAlbumId + ",\"operation\":\"ADD\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(memoryId))
+                .andExpect(jsonPath("$.albumIds.length()").value(2));
+
+        mockMvc.perform(post("/api/collections/1/memories/{memoryId}/album-memberships", memoryId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetAlbumId\":" + firstAlbumId + ",\"operation\":\"REMOVE_FROM_ALBUM\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.albumIds.length()").value(1))
+                .andExpect(jsonPath("$.albumIds[0]").value(secondAlbumId));
+
+        mockMvc.perform(get("/api/collections/1/memories"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1));
+    }
+
+    private long createAlbum(String name) throws Exception {
+        String response = mockMvc.perform(post("/api/collections/1/albums")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"" + name + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(response).get("id").asLong();
     }
 }

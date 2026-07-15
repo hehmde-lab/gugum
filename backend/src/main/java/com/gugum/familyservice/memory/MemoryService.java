@@ -1,6 +1,14 @@
 package com.gugum.familyservice.memory;
 
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.zip.Deflater;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import com.gugum.familyservice.collection.CollectionAccessService;
 import com.gugum.familyservice.album.AlbumService;
 import com.gugum.familyservice.collection.RequestActor;
@@ -31,8 +39,8 @@ public class MemoryService {
 
     public MemoryResponse create(Long collectionId, Long albumId, String title, String description, RequestActor actor) {
         collectionAccess.requireContribute(collectionId, actor);
-        albums.requireInCollection(collectionId, albumId, actor);
-        Memory memory = memoryRepository.save(new Memory(collectionId, albumId, title, description, actor.email(), actor.role().name()));
+        Long persistedAlbumId = albums.requireInCollection(collectionId, albumId, actor);
+        Memory memory = memoryRepository.save(new Memory(collectionId, persistedAlbumId, title, description, actor.email(), actor.role().name()));
         return toResponse(memory, List.of());
     }
 
@@ -50,6 +58,41 @@ public class MemoryService {
         memory.updateDetails(title, description);
         Memory updated = memoryRepository.save(memory);
         return toResponse(updated, assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memoryId));
+    }
+
+    @Transactional
+    public MemoryResponse updateAlbumMembership(Long collectionId, Long memoryId, Long targetAlbumId,
+            AlbumMembershipOperation operation, RequestActor actor) {
+        collectionAccess.requireContribute(collectionId, actor);
+        Memory memory = memoryInCollection(collectionId, memoryId);
+        Long target = albums.requireInCollection(collectionId, targetAlbumId, actor);
+        Long noAlbum = albums.noAlbumId(collectionId);
+        Set<Long> memberships = new LinkedHashSet<>(memory.getAlbumIds());
+
+        switch (operation) {
+            case ADD -> {
+                if (target.equals(noAlbum)) {
+                    memberships.clear();
+                    memberships.add(noAlbum);
+                } else {
+                    memberships.remove(noAlbum);
+                    memberships.add(target);
+                }
+            }
+            case MOVE -> {
+                memberships.clear();
+                memberships.add(target);
+            }
+            case REMOVE_FROM_ALBUM -> {
+                if (target.equals(noAlbum) || !memberships.remove(target)) {
+                    throw new InvalidAlbumMembershipException("Memory is not assigned to this album");
+                }
+                if (memberships.isEmpty()) memberships.add(noAlbum);
+            }
+        }
+
+        memory.replaceAlbumIds(memberships);
+        return toResponse(memoryRepository.save(memory), assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memoryId));
     }
 
     public UploadUrlResponse initiateUpload(Long collectionId, Long memoryId, String filename, String contentType, long sizeBytes,
@@ -87,6 +130,34 @@ public class MemoryService {
                 asset.getCreatedAt().plusSeconds(900));
     }
 
+    public List<ArchiveAsset> archiveAssets(Long collectionId, List<Long> memoryIds, RequestActor actor) {
+        collectionAccess.requireView(collectionId, actor);
+        List<ArchiveAsset> assets = new LinkedHashSet<>(memoryIds).stream()
+                .map(memoryId -> memoryInCollection(collectionId, memoryId))
+                .flatMap(memory -> assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memory.getId()).stream())
+                .filter(asset -> asset.getStatus() == MemoryAssetStatus.READY)
+                .map(asset -> new ArchiveAsset(asset.getObjectKey(), asset.getOriginalFilename()))
+                .toList();
+        if (assets.isEmpty()) {
+            throw new InvalidAssetStateException("No selected media is ready to download");
+        }
+        return assets;
+    }
+
+    public void writeArchive(List<ArchiveAsset> assets, OutputStream output) throws IOException {
+        try (ZipOutputStream archive = new ZipOutputStream(output)) {
+            archive.setLevel(Deflater.NO_COMPRESSION);
+            int index = 1;
+            for (ArchiveAsset asset : assets) {
+                archive.putNextEntry(new ZipEntry(String.format("%03d-%s", index++, safeArchiveFilename(asset.filename()))));
+                try (InputStream media = mediaStorage.open(asset.objectKey())) {
+                    media.transferTo(archive);
+                }
+                archive.closeEntry();
+            }
+        }
+    }
+
     @Transactional
     public void delete(Long collectionId, Long memoryId, RequestActor actor) {
         collectionAccess.requireContribute(collectionId, actor);
@@ -111,7 +182,7 @@ public class MemoryService {
     }
 
     private MemoryResponse toResponse(Memory memory, List<MemoryAsset> assets) {
-        return new MemoryResponse(memory.getId(), memory.getAlbumId(), memory.getTitle(), memory.getDescription(), memory.getCreatedByEmail(),
+        return new MemoryResponse(memory.getId(), albums.externalIds(memory.getCollectionId(), memory.getAlbumIds()), memory.getTitle(), memory.getDescription(), memory.getCreatedByEmail(),
                 memory.getCreatedAt(), assets.stream().map(this::toAssetResponse).toList());
     }
 
@@ -133,9 +204,18 @@ public class MemoryService {
         return memory;
     }
 
+    private String safeArchiveFilename(String filename) {
+        return filename.replaceAll("[\\\\/:*?\"<>|\\r\\n]", "_");
+    }
+
+    record ArchiveAsset(String objectKey, String filename) { }
+
     static class MemoryNotFoundException extends RuntimeException { }
     static class MemoryAssetNotFoundException extends RuntimeException { }
     static class InvalidAssetStateException extends RuntimeException {
         InvalidAssetStateException(String message) { super(message); }
+    }
+    static class InvalidAlbumMembershipException extends RuntimeException {
+        InvalidAlbumMembershipException(String message) { super(message); }
     }
 }

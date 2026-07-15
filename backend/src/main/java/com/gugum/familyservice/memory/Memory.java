@@ -1,12 +1,17 @@
 package com.gugum.familyservice.memory;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 @Entity
 @Table(name = "memories")
@@ -19,8 +24,10 @@ public class Memory {
     @Column(nullable = false)
     private Long collectionId;
 
-    @Column(nullable = false)
-    private Long albumId;
+    @ElementCollection
+    @CollectionTable(name = "memory_albums", joinColumns = @JoinColumn(name = "memory_id"))
+    @Column(name = "album_id", nullable = false)
+    private Set<Long> albumIds = new LinkedHashSet<>();
 
     @Column(nullable = false)
     private String title;
@@ -42,7 +49,7 @@ public class Memory {
 
     public Memory(Long collectionId, Long albumId, String title, String description, String createdByEmail, String createdByRole) {
         this.collectionId = collectionId;
-        this.albumId = albumId;
+        this.albumIds.add(albumId);
         this.title = title;
         this.description = description;
         this.createdByEmail = createdByEmail;
@@ -75,7 +82,12 @@ public class Memory {
         return collectionId;
     }
 
-    public Long getAlbumId() { return albumId; }
+    public Set<Long> getAlbumIds() { return albumIds; }
+
+    public void replaceAlbumIds(Set<Long> albumIds) {
+        this.albumIds.clear();
+        this.albumIds.addAll(albumIds);
+    }
 
     public Instant getCreatedAt() {
         return createdAt;

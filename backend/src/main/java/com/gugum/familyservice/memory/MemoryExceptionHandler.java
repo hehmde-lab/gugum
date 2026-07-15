@@ -16,7 +16,7 @@ public class MemoryExceptionHandler {
         return Map.of("error", "Memory or media asset was not found");
     }
 
-    @ExceptionHandler(MemoryService.InvalidAssetStateException.class)
+    @ExceptionHandler({MemoryService.InvalidAssetStateException.class, MemoryService.InvalidAlbumMembershipException.class})
     @ResponseStatus(HttpStatus.CONFLICT)
     public Map<String, String> handleInvalidAssetState(RuntimeException exception) {
         return Map.of("error", exception.getMessage());

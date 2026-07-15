@@ -31,6 +31,7 @@ Acceptance criteria:
 
 - Each ready image or video has a download action in the UI.
 - Download URLs remain signed, short-lived, and available only after backend authorization.
+- In **All memories**, viewers and contributors can select several memories and download every ready attached file with one action; contributors additionally see the bulk-delete action.
 
 ## US-05: Delete memories safely
 
@@ -46,12 +47,14 @@ Acceptance criteria:
 
 As a family member, I can organize memories in albums within a collection, so related moments are easier to browse.
 
+Every collection includes the system album **Спогади без альбому**. The API identifies it with the special album ID `0`, so a memory can be intentionally kept outside a named album while retaining its required persisted album relationship.
+
 Acceptance criteria:
 
-- An album belongs to one collection; every memory belongs to exactly one album in that collection. Album access always inherits the collection’s access rules.
+- An album belongs to one collection; every memory belongs to one or more albums in that collection. Album access always inherits the collection’s access rules. A memory with no named album belongs only to the system no-album album.
 - A user with `CONTRIBUTE` access must select an existing album or create a new album while adding a memory, including a text-only memory or a package of multiple media files.
 - Each media file in the package becomes its own memory in the selected or newly created album. Each individual memory uses the entered memory title; its original filename appears only in the focused viewer beside the download action.
-- The collection view shows an album grid before the memory views. It displays at most six albums at once, ordered from the largest number of memories to the smallest, with previous/next controls for more albums. The separate **All albums** action returns to the unfiltered collection view; it is active by default and visibly marks every displayed album as selected.
+- The collection view shows an album grid before the memory views. Desktop displays four albums per page with previous/next controls. On mobile, the two-column album grid scrolls horizontally through a compact drag slider, showing four albums at a time. Albums are ordered from the largest number of memories to the smallest. The separate **All albums** action returns to the unfiltered collection view; it is active by default and visibly marks every displayed album as selected.
 - An album cover uses the first available image as one large primary preview. A compact strip of the next available media previews appears below it; videos use a video preview and an album without media uses a neutral placeholder.
 - No individual album is selected when a collection opens: the active **All albums** action visibly selects every displayed album. Opening an album switches to its filtered **All memories** grid, changes the **All memories** tab label to the album name, and clearly marks the selected album. The **Latest** update list always shows recent memories from every album. In **All memories**, every media file is rendered as an individual grid item, including files that belong to an album; users can return to the unfiltered collection view. Album names are shown in the focused memory viewer only, not on individual memory previews.
 
@@ -62,7 +65,7 @@ As a family member, I can open a memory in a focused viewer, so I can enjoy its 
 Acceptance criteria:
 
 - The **Latest** tab shows up to five recent memories as a vertical update list with media preview, title, creation date, creator, and a short description when provided.
-- The **All memories** tab has a viewport-fitting memory-preview grid showing up to twelve items at a time, limited to media preview, title, and creation date. A slim right-hand vertical slider pages through the grid, and a horizontal finger swipe or mouse drag anywhere in the grid changes the page.
+- The **All memories** tab has a viewport-fitting memory-preview grid showing up to twelve items at a time, limited to media preview, title, and creation date. Mobile uses three columns; a slim right-hand vertical slider pages through the grid, and a horizontal finger swipe or mouse drag anywhere in the grid changes the page.
 - Selecting a preview opens a large viewer that stays within the viewport, with a blurred version of the selected media behind it.
 - The viewer shows the memory description when provided, creator, attached media, and relevant download and deletion actions.
 - A contributor can update the memory name and optional description directly in the viewer; changes save when a field loses focus, and a view-only user cannot edit them.
@@ -87,7 +90,28 @@ As a contributor, I can choose several moments in the **All memories** grid and 
 
 Acceptance criteria:
 
-- Each memory preview has a small selection circle in its upper-right corner for contributors; viewers cannot select or change memories.
-- A compact action panel above the memory grid shows the number of selected memories and lets the contributor clear the selection or delete it.
+- Each memory preview has a small selection circle in its upper-right corner. Any viewer can use it to download selected ready files; only contributors can delete selected memories.
+- A compact action panel above the memory grid shows the number of selected memories and lets the user clear the selection or download it; contributors also see deletion.
 - Bulk deletion requires one explicit confirmation, clearly explaining that every selected memory and its attached media will be permanently removed.
 - The backend still authorizes and deletes every memory through its existing `CONTRIBUTE`-protected deletion path.
+
+## US-09: Organize a memory across albums
+
+As a contributor, I can drag a memory from the All memories grid onto an album, so I can organize it without copying its media.
+
+Acceptance criteria:
+
+- Only a contributor can drag memory cards or change album memberships; the backend enforces `CONTRIBUTE` and same-collection membership.
+- Dropping a memory from **Спогади без альбому** asks for confirmation, then replaces its no-album relation with the target album relation.
+- Dropping a memory already in another named album offers **Add to album** (a second relation) or **Move here** (the target becomes its only relation). No action creates a second memory, asset, or MinIO object.
+- A memory is represented once in the unfiltered All memories view, regardless of how many album relations it has.
+
+## US-10: Delete from an album safely
+
+As a contributor, when deleting a memory from a named album where it exists in several albums, I can remove that album relation only or permanently delete the memory everywhere.
+
+Acceptance criteria:
+
+- In a named-album view, a multi-album memory offers **Remove only from this album** and **Delete everywhere**.
+- Relation-only removal preserves metadata and MinIO media; if it removes the last named relation, the backend assigns the system no-album relation.
+- In the unfiltered All memories view, deletion remains permanent and removes the memory, all relations, metadata, and media objects.

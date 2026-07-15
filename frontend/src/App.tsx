@@ -4,10 +4,26 @@ import { api, Album, ApiError, Asset, Collection, Memory, Session, User } from '
 const sessionStorageKey = 'gugum-session';
 const formatDate = (value: string) => new Intl.DateTimeFormat('uk-UA', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 const formatSize = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} МБ`;
-const albumsPerPage = 4;
+const desktopAlbumsPerPage = 4;
+const mobileViewportQuery = '(max-width: 700px)';
 type MemoryView = 'LATEST' | 'ALL';
 type MediaTypeFilter = 'ALL' | 'IMAGE' | 'VIDEO';
-type ActiveDialog = 'MEMORY' | 'COLLECTION' | 'ACCESS' | 'DELETE_MEMORY' | 'DELETE_MEMORIES' | 'DELETE_ACCESS' | undefined;
+type ActiveDialog = 'MEMORY' | 'COLLECTION' | 'ACCESS' | 'DELETE_MEMORY' | 'DELETE_MEMORY_FROM_ALBUM' | 'DELETE_MEMORIES' | 'DELETE_ACCESS' | 'ALBUM_MEMBERSHIP' | undefined;
+type MemoryTouchDrag = { memory: Memory; x: number; y: number };
+type AlbumSummary = { album: Album; memories: Memory[] };
+
+function useIsMobile() {
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(mobileViewportQuery).matches);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia(mobileViewportQuery);
+    const updateIsMobile = () => setIsMobile(mediaQuery.matches);
+    mediaQuery.addEventListener('change', updateIsMobile);
+    return () => mediaQuery.removeEventListener('change', updateIsMobile);
+  }, []);
+
+  return isMobile;
+}
 
 function Login({ onLogin, notice }: { onLogin: (session: Session) => void; notice?: string }) {
   const [email, setEmail] = useState('');
@@ -21,7 +37,7 @@ function Login({ onLogin, notice }: { onLogin: (session: Session) => void; notic
     finally { setSubmitting(false); }
   }
   return <main className="login-layout"><section className="login-card">
-    <p className="eyebrow">Сімейні спогади Gugum</p><h1>З поверненням</h1>
+    <p className="eyebrow">Сімейні спогади</p><h1>З поверненням</h1>
     <p className="muted">Увійдіть, щоб переглядати та зберігати важливі сімейні моменти.</p>
     <form onSubmit={submit} className="form-stack">
       <label>Електронна пошта<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="email" /></label>
@@ -53,11 +69,11 @@ function previewAsset(memory: Memory) {
 }
 
 function DownloadIcon() {
-  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 17v3h14v-3" /></svg>;
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="13.5" height="11.5" rx="2.1" /><circle cx="7.2" cy="7.7" r="1.15" /><path d="m5.4 13 3.25-3.1 2.25 2.05 2.2-2.1 2.1 2.15" /><path d="M18.5 10.5v7m0 0 2.65-2.65m-2.65 2.65-2.65-2.65" /><path d="M14.7 20h6.1" /></svg>;
 }
 
 function DeleteIcon() {
-  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16m-10 4v5m4-5v5M9 7l1-3h4l1 3m-8 0 1 14h8l1-14" /></svg>;
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="13.5" height="11.5" rx="2.1" /><circle cx="7.2" cy="7.7" r="1.15" /><path d="m5.4 13 3.25-3.1 2.25 2.05 2.2-2.1 2.1 2.15" /><path d="m15.2 16.1 5.3 5.3m0-5.3-5.3 5.3" /></svg>;
 }
 
 function EraserIcon() {
@@ -82,6 +98,18 @@ function MediaUploadIcon() {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 13.5v5.25c0 .69.56 1.25 1.25 1.25h11.5c.69 0 1.25-.56 1.25-1.25V13.5M4 13.5h16" /></svg>;
 }
 
+function LogoutIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20H13M12 12h8m0 0-3-3m3 3-3 3" /></svg>;
+}
+
+function AccessIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3" /><path d="M3.5 20v-1.5A4.5 4.5 0 0 1 8 14h2a4.5 4.5 0 0 1 4.5 4.5V20M16 5.5a2.5 2.5 0 0 1 0 5M17 14.25A4 4 0 0 1 20.5 18v2" /></svg>;
+}
+
+function AddMemoryIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="13" height="12" rx="2" /><circle cx="7.5" cy="8.5" r="1" /><path d="m5.5 15 3.2-3 2.2 2 2-1.8 1.6 1.5M19 7v6m-3-3h6" /></svg>;
+}
+
 function MediaTypeIndicator({ asset }: { asset?: Asset }) {
   if (!asset) return null;
   const isImage = asset.contentType.startsWith('image/');
@@ -98,10 +126,48 @@ function VideoPlayOverlay({ asset }: { asset?: Asset }) {
   return <span className="video-play-overlay" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 7 7 5-7 5z" /></svg></span>;
 }
 
-function MemoryPreview({ memory, asset, onOpen, onDelete, selected, onToggleSelection }: { memory: Memory; asset?: Asset; onOpen: () => void; onDelete?: () => void; selected?: boolean; onToggleSelection?: () => void }) {
+function MemoryPreview({ memory, asset, onOpen, onDelete, selected, onToggleSelection, draggable, onDragStart }: { memory: Memory; asset?: Asset; onOpen: () => void; onDelete?: () => void; selected?: boolean; onToggleSelection?: () => void; draggable?: boolean; onDragStart?: () => void }) {
   const displayedAsset = asset ?? previewAsset(memory);
   const readyForPreview = displayedAsset?.status === 'READY' && displayedAsset.viewUrl;
-  return <article className="memory-preview-card">
+  const useNativeDrag = draggable && !window.matchMedia('(hover: none), (pointer: coarse)').matches;
+  const cardRef = useRef<HTMLElement>(null);
+  const touchDrag = useRef<{ pointerId: number; x: number; y: number; timer?: number; active: boolean }>();
+  const clearTouchDrag = () => { if (touchDrag.current?.timer) window.clearTimeout(touchDrag.current.timer); touchDrag.current = undefined; };
+  useEffect(() => {
+    const card = cardRef.current;
+    const blockNativeScrollDuringDrag = (event: TouchEvent) => { if (touchDrag.current?.active) event.preventDefault(); };
+    card?.addEventListener('touchmove', blockNativeScrollDuringDrag, { passive: false });
+    return () => card?.removeEventListener('touchmove', blockNativeScrollDuringDrag);
+  }, []);
+  const beginTouchDrag = (event: React.PointerEvent<HTMLElement>) => {
+    if (!draggable || event.pointerType !== 'touch' || (event.target as Element).closest('.memory-selection-toggle, .memory-preview-actions')) return;
+    const card = event.currentTarget;
+    const drag: NonNullable<typeof touchDrag.current> = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, active: false };
+    drag.timer = window.setTimeout(() => {
+      drag.active = true; drag.timer = undefined;
+      if (!card.hasPointerCapture(event.pointerId)) card.setPointerCapture(event.pointerId);
+      const detail: MemoryTouchDrag = { memory, x: drag.x, y: drag.y };
+      window.dispatchEvent(new CustomEvent<Memory>('gugum-memory-drag', { detail: memory }));
+      window.dispatchEvent(new CustomEvent<MemoryTouchDrag>('gugum-memory-touch-drag-start', { detail }));
+    }, 380);
+    touchDrag.current = drag;
+  };
+  const moveTouchDrag = (event: React.PointerEvent<HTMLElement>) => {
+    const drag = touchDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.active) { if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 10) clearTouchDrag(); return; }
+    event.preventDefault(); event.stopPropagation();
+    window.dispatchEvent(new CustomEvent<MemoryTouchDrag>('gugum-memory-touch-drag-move', { detail: { memory, x: event.clientX, y: event.clientY } }));
+  };
+  const endTouchDrag = (event: React.PointerEvent<HTMLElement>, cancelled = false) => {
+    const drag = touchDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.active) { event.preventDefault(); event.stopPropagation(); window.dispatchEvent(new CustomEvent<MemoryTouchDrag>('gugum-memory-touch-drag-end', { detail: { memory, x: event.clientX, y: event.clientY } })); }
+    clearTouchDrag();
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (cancelled) window.dispatchEvent(new Event('gugum-memory-drag-end'));
+  };
+  return <article ref={cardRef} className={draggable ? 'memory-preview-card draggable-memory' : 'memory-preview-card'} draggable={useNativeDrag} onContextMenu={(event) => { if (draggable) event.preventDefault(); }} onPointerDown={beginTouchDrag} onPointerMove={moveTouchDrag} onPointerUp={endTouchDrag} onPointerCancel={(event) => endTouchDrag(event, true)} onDragStart={(event) => { const dragImage = document.createElement('canvas'); dragImage.width = 1; dragImage.height = 1; event.dataTransfer.setDragImage(dragImage, 0, 0); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(memory.id)); window.dispatchEvent(new CustomEvent<Memory>('gugum-memory-drag', { detail: memory })); window.dispatchEvent(new CustomEvent<MemoryTouchDrag>('gugum-memory-drag-preview', { detail: { memory, x: event.clientX, y: event.clientY } })); onDragStart?.(); }} onDragEnd={() => window.dispatchEvent(new Event('gugum-memory-drag-end'))}>
     {onToggleSelection && <button type="button" className={selected ? 'memory-selection-toggle selected' : 'memory-selection-toggle'} onClick={(event) => { event.stopPropagation(); onToggleSelection(); }} aria-label={selected ? `Прибрати спогад ${memory.title} з вибраних` : `Додати спогад ${memory.title} до вибраних`} aria-pressed={selected} title={selected ? 'Прибрати з вибраних' : 'Вибрати спогад'}><span aria-hidden="true">✓</span></button>}
     <button type="button" className="memory-preview-open" onClick={onOpen} aria-label={`Відкрити спогад ${memory.title}`}>
       <span className="memory-preview-image">
@@ -139,7 +205,7 @@ function MemoryList({ memories, onOpen }: { memories: Memory[]; onOpen: (memory:
   return <div className="memory-list">{memories.map((memory) => <MemoryUpdate key={memory.id} memory={memory} onOpen={() => onOpen(memory)} />)}</div>;
 }
 
-function MemoryGrid({ items, onOpen, canDelete, onDelete, selectedMemoryIds, onToggleSelection }: { items: { memory: Memory; asset?: Asset }[]; onOpen: (memory: Memory, asset?: Asset) => void; canDelete: boolean; onDelete: (memory: Memory) => void; selectedMemoryIds: Set<number>; onToggleSelection: (memoryId: number) => void }) {
+function MemoryGrid({ items, onOpen, canDelete, onDelete, selectedMemoryIds, onToggleSelection, onDragMemory }: { items: { memory: Memory; asset?: Asset }[]; onOpen: (memory: Memory, asset?: Asset) => void; canDelete: boolean; onDelete: (memory: Memory) => void; selectedMemoryIds: Set<number>; onToggleSelection: (memoryId: number) => void; onDragMemory?: (memory: Memory) => void }) {
   const gridRef = useRef<HTMLDivElement>(null);
   const scrollTrackRef = useRef<HTMLDivElement>(null);
   const scrollThumbRef = useRef<HTMLDivElement>(null);
@@ -217,12 +283,12 @@ function MemoryGrid({ items, onOpen, canDelete, onDelete, selectedMemoryIds, onT
     grid.scrollBy({ top: event.deltaY, behavior: 'auto' });
   };
 
-  return <div className="memory-grid-window" onPointerDown={(event) => { if (!event.isPrimary) return; didSwipe.current = false; dragStart.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY }; }} onPointerUp={(event) => { const start = dragStart.current; dragStart.current = undefined; if (!start || start.pointerId !== event.pointerId) return; const horizontalDistance = event.clientX - start.x; if (Math.abs(horizontalDistance) < 48 || Math.abs(horizontalDistance) < Math.abs(event.clientY - start.y)) return; didSwipe.current = true; scrollByPage(horizontalDistance > 0 ? -1 : 1); }} onPointerCancel={() => { dragStart.current = undefined; }} onClickCapture={(event) => { if (!didSwipe.current) return; event.preventDefault(); event.stopPropagation(); didSwipe.current = false; }}><div className="all-memories-grid memory-grid-page" ref={gridRef} onScroll={() => { if (scrollTimeout.current) clearTimeout(scrollTimeout.current); scrollTimeout.current = setTimeout(updateScrollProgress, 50); updateScrollProgress(); }}>{items.map(({ memory, asset }) => <MemoryPreview key={asset?.id ?? `memory-${memory.id}`} memory={memory} asset={asset} onOpen={() => onOpen(memory, asset)} onDelete={canDelete ? () => onDelete(memory) : undefined} selected={selectedMemoryIds.has(memory.id)} onToggleSelection={canDelete ? () => onToggleSelection(memory.id) : undefined} />)}</div>
+  return <div className="memory-grid-window" onPointerDown={(event) => { if (!event.isPrimary) return; didSwipe.current = false; dragStart.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY }; }} onPointerUp={(event) => { const start = dragStart.current; dragStart.current = undefined; if (!start || start.pointerId !== event.pointerId) return; const horizontalDistance = event.clientX - start.x; if (Math.abs(horizontalDistance) < 48 || Math.abs(horizontalDistance) < Math.abs(event.clientY - start.y)) return; didSwipe.current = true; scrollByPage(horizontalDistance > 0 ? -1 : 1); }} onPointerCancel={() => { dragStart.current = undefined; }} onClickCapture={(event) => { if (!didSwipe.current) return; event.preventDefault(); event.stopPropagation(); didSwipe.current = false; }}><div className="all-memories-grid memory-grid-page" ref={gridRef} onScroll={() => { if (scrollTimeout.current) clearTimeout(scrollTimeout.current); scrollTimeout.current = setTimeout(updateScrollProgress, 50); updateScrollProgress(); }}>{items.map(({ memory, asset }) => <MemoryPreview key={asset?.id ?? `memory-${memory.id}`} memory={memory} asset={asset} onOpen={() => onOpen(memory, asset)} onDelete={canDelete ? () => onDelete(memory) : undefined} selected={selectedMemoryIds.has(memory.id)} onToggleSelection={() => onToggleSelection(memory.id)} draggable={canDelete} onDragStart={() => onDragMemory?.(memory)} />)}</div>
     <div className="memory-grid-slider" aria-label="Гортання спогадів" onWheel={scrollFromSlider} onPointerDown={beginSliderDrag} onPointerMove={moveSliderDrag} onPointerUp={endSliderDrag} onPointerCancel={endSliderDrag}><div className="memory-grid-scroll-track" ref={scrollTrackRef}><div className="memory-grid-scroll-thumb" ref={scrollThumbRef} style={{ top: `${scrollProgress}%` }} /></div></div>
   </div>;
 }
 
-function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, canDelete, onClose, onSelectAsset, onSelectMemory, onUpdate, onDelete }: { memory: Memory; memories: Memory[]; albumName?: string; selectedAssetId?: string; canEdit: boolean; canDelete: boolean; onClose: () => void; onSelectAsset: (assetId: string) => void; onSelectMemory: (memory: Memory) => void; onUpdate: (title: string, description: string) => Promise<void>; onDelete: () => void }) {
+function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, canDelete, onClose, onSelectMemory, onUpdate, onDelete }: { memory: Memory; memories: Memory[]; albumName?: string; selectedAssetId?: string; canEdit: boolean; canDelete: boolean; onClose: () => void; onSelectMemory: (memory: Memory) => void; onUpdate: (title: string, description: string) => Promise<void>; onDelete: () => void }) {
   const [imageZoom, setImageZoom] = useState(1);
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
   const [imagePan, setImagePan] = useState({ x: 0, y: 0 });
@@ -232,6 +298,8 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
   const [detailsError, setDetailsError] = useState<string>();
   const [immersiveView, setImmersiveView] = useState(false);
   const descriptionInput = useRef<HTMLTextAreaElement>(null);
+  const activeMedia = useRef<HTMLDivElement>(null);
+  const fullImage = useRef<HTMLImageElement>(null);
   const touchPoints = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ distance: number; zoom: number }>();
   const imageDrag = useRef<{ pointerId: number; x: number; y: number; panX: number; panY: number }>();
@@ -251,10 +319,21 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
   const selectedMemoryIndex = memories.findIndex((candidate) => candidate.id === memory.id);
   const previousMemory = selectedMemoryIndex > 0 ? memories[selectedMemoryIndex - 1] : undefined;
   const nextMemory = selectedMemoryIndex >= 0 && selectedMemoryIndex < memories.length - 1 ? memories[selectedMemoryIndex + 1] : undefined;
+  const constrainImagePan = (pan: { x: number; y: number }, zoom: number) => {
+    const container = activeMedia.current;
+    const image = fullImage.current;
+    if (!container || !image?.naturalWidth || !image.naturalHeight) return pan;
+    const scale = Math.min(container.clientWidth / image.naturalWidth, container.clientHeight / image.naturalHeight);
+    const width = image.naturalWidth * scale * zoom;
+    const height = image.naturalHeight * scale * zoom;
+    const maxX = Math.max(0, (width - container.clientWidth) / 2);
+    const maxY = Math.max(0, (height - container.clientHeight) / 2);
+    return { x: Math.min(maxX, Math.max(-maxX, pan.x)), y: Math.min(maxY, Math.max(-maxY, pan.y)) };
+  };
   const setBoundedZoom = (zoom: number) => {
     const boundedZoom = Math.min(3, Math.max(1, zoom));
     setImageZoom(boundedZoom);
-    if (boundedZoom === 1) setImagePan({ x: 0, y: 0 });
+    setImagePan((current) => boundedZoom === 1 ? { x: 0, y: 0 } : constrainImagePan(current, boundedZoom));
   };
   const setZoomOriginAt = (element: HTMLDivElement, clientX: number, clientY: number) => {
     const bounds = element.getBoundingClientRect();
@@ -295,7 +374,7 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
   const moveImageDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     const drag = imageDrag.current;
     if (!drag || drag.pointerId !== event.pointerId || (event.pointerType === 'touch' && touchPoints.current.size > 1)) return;
-    setImagePan({ x: drag.panX + event.clientX - drag.x, y: drag.panY + event.clientY - drag.y });
+    setImagePan(constrainImagePan({ x: drag.panX + event.clientX - drag.x, y: drag.panY + event.clientY - drag.y }, imageZoom));
   };
   const endImageDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     if (imageDrag.current?.pointerId === event.pointerId) imageDrag.current = undefined;
@@ -321,8 +400,8 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
       <div className="memory-viewer-content">
         <div className="memory-viewer-media">
           {previousMemory && <div className="memory-viewer-adjacent previous" aria-hidden="true">{previewAsset(previousMemory)?.contentType.startsWith('image/') ? <img src={previewAsset(previousMemory)?.viewUrl!} alt="" /> : previewAsset(previousMemory)?.viewUrl ? <video muted preload="metadata" src={previewAsset(previousMemory)?.viewUrl ?? undefined} /> : <span />}</div>}
-          {activeAsset?.contentType.startsWith('image/') ? <div className="memory-viewer-active-media" aria-label="Масштабування зображення коліщатком миші або жестом двома пальцями" onWheel={(event) => { event.preventDefault(); event.stopPropagation(); setZoomOriginAt(event.currentTarget, event.clientX, event.clientY); setBoundedZoom(imageZoom + (event.deltaY < 0 ? .15 : -.15)); }} onPointerDown={(event) => { startTouchZoom(event); startImageDrag(event); }} onPointerMove={(event) => { moveTouchZoom(event); moveImageDrag(event); }} onPointerUp={(event) => { endTouchZoom(event); endImageDrag(event); }} onPointerCancel={(event) => { endTouchZoom(event); endImageDrag(event); }}><img draggable={false} src={activeAsset.viewUrl!} alt={activeAsset.filename} style={{ cursor: imageZoom > 1 ? 'grab' : 'zoom-in', transform: `translate(${imagePan.x}px, ${imagePan.y}px) scale(${imageZoom})`, transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%` }} /></div>
-            : activeAsset ? <div className="memory-viewer-active-media"><video controls autoPlay preload="metadata" src={activeAsset.viewUrl!} /></div>
+          {activeAsset?.contentType.startsWith('image/') ? <div ref={activeMedia} className="memory-viewer-active-media" aria-label="Масштабування зображення коліщатком миші або жестом двома пальцями" onWheel={(event) => { event.preventDefault(); event.stopPropagation(); setZoomOriginAt(event.currentTarget, event.clientX, event.clientY); setBoundedZoom(imageZoom + (event.deltaY < 0 ? .15 : -.15)); }} onPointerDown={(event) => { startTouchZoom(event); startImageDrag(event); }} onPointerMove={(event) => { moveTouchZoom(event); moveImageDrag(event); }} onPointerUp={(event) => { endTouchZoom(event); endImageDrag(event); }} onPointerCancel={(event) => { endTouchZoom(event); endImageDrag(event); }}><img ref={fullImage} className="memory-viewer-full-image" draggable={false} src={activeAsset.viewUrl!} alt={activeAsset.filename} style={{ cursor: imageZoom > 1 ? 'grab' : 'zoom-in', transform: `translate(${imagePan.x}px, ${imagePan.y}px) scale(${imageZoom})`, transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%` }} /></div>
+            : activeAsset ? <div className="memory-viewer-active-media"><video className="memory-viewer-full-video" controls autoPlay preload="metadata" src={activeAsset.viewUrl!} /></div>
               : <div className="memory-viewer-empty">У цьому спогаді ще немає готового медіа.</div>}
           {nextMemory && <div className="memory-viewer-adjacent next" aria-hidden="true">{previewAsset(nextMemory)?.contentType.startsWith('image/') ? <img src={previewAsset(nextMemory)?.viewUrl!} alt="" /> : previewAsset(nextMemory)?.viewUrl ? <video muted preload="metadata" src={previewAsset(nextMemory)?.viewUrl ?? undefined} /> : <span />}</div>}
           {previousMemory && <button type="button" className="memory-viewer-nav previous" onClick={() => onSelectMemory(previousMemory)} aria-label="Попередній спогад">‹</button>}
@@ -333,11 +412,6 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
           {albumName && <p className="memory-viewer-album">Альбом: {albumName}</p>}
           {canEdit ? <textarea ref={descriptionInput} className="memory-viewer-note memory-viewer-description-input" value={description} onChange={(event) => { setDescription(event.target.value); resizeDescription(event.currentTarget); }} onBlur={() => void saveDetails()} maxLength={4000} rows={4} placeholder="Напишіть теплий спогад…" disabled={savingDetails} aria-label="Опис спогаду" /> : memory.description && <p className="memory-viewer-note memory-viewer-description">{memory.description}</p>}
           {canEdit && <p className="memory-viewer-save-status" aria-live="polite">{detailsError ?? (savingDetails ? 'Зберігаємо зміни…' : 'Зміни зберігаються після переходу з поля.')}</p>}
-          {memory.assets.length > 0 && <div className="memory-viewer-assets" aria-label="Медіафайли спогаду">{memory.assets.map((asset) => <button type="button" key={asset.id} className={asset.id === activeAsset?.id ? 'active' : ''} onClick={() => onSelectAsset(asset.id)} disabled={asset.status !== 'READY' || !asset.viewUrl}>
-            {asset.status === 'READY' && asset.viewUrl && asset.contentType.startsWith('image/') ? <img src={asset.viewUrl} alt={asset.filename} />
-              : asset.status === 'READY' && asset.viewUrl ? <video muted preload="metadata" src={asset.viewUrl} />
-                : <span>Очікує</span>}
-          </button>)}</div>}
           {activeAsset && <div className="memory-viewer-file"><span>{activeAsset.filename} · {formatSize(activeAsset.sizeBytes)}</span></div>}
           {(activeAsset?.downloadUrl || canDelete) && <div className="memory-viewer-actions" aria-label="Дії зі спогадом">
             {activeAsset?.downloadUrl && <a className="memory-viewer-action" href={activeAsset.downloadUrl} download={activeAsset.filename} aria-label={`Зберегти ${activeAsset.filename}`} title="Зберегти файл"><DuplicateIcon /><span>Зберегти</span></a>}
@@ -362,17 +436,144 @@ function permissionLabel(permission: 'VIEW' | 'CONTRIBUTE') {
 }
 
 function AlbumCard({ album, memories, selected, allSelected, onOpen }: { album: Album; memories: Memory[]; selected: boolean; allSelected: boolean; onOpen: () => void }) {
+  const [receivingDrop, setReceivingDrop] = useState(false);
+  const isNoAlbum = album.noAlbum;
   const previews = memories.flatMap((memory) => memory.assets).filter((asset) => asset.status === 'READY' && asset.viewUrl);
   const primary = previews.find((asset) => asset.contentType.startsWith('image/')) ?? previews[0];
-  return <button type="button" className={selected || allSelected ? 'album-card selected-album' : 'album-card'} onClick={onOpen} aria-pressed={selected || allSelected}>
-    <span className="album-folder-tab" aria-hidden="true">АЛЬБОМ</span>
+  return <button type="button" data-album-id={album.id} className={`${selected || allSelected ? 'album-card selected-album' : 'album-card'}${isNoAlbum ? ' no-album-card' : ''} drop-target${receivingDrop ? ' receiving-drop' : ''}`} onClick={onOpen} aria-pressed={selected || allSelected} onDragEnter={(event) => { event.preventDefault(); setReceivingDrop(true); }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setReceivingDrop(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setReceivingDrop(false); }} onDrop={(event) => { event.preventDefault(); setReceivingDrop(false); window.dispatchEvent(new CustomEvent<Album>('gugum-album-drop', { detail: album })); }}>
     <div className="album-cover">
+      <span className="album-folder-tab" aria-hidden="true">{isNoAlbum ? 'БЕЗ АЛЬБОМУ' : 'АЛЬБОМ'}</span>
       <div className="album-primary">{primary?.contentType.startsWith('image/') ? <img src={primary.viewUrl!} alt="" /> : primary ? <video muted preload="metadata" src={primary.viewUrl!} /> : <span>Без медіа</span>}</div>
       <div className="album-strip">{previews.slice(1, 5).map((asset) => <span key={asset.id}>{asset.contentType.startsWith('image/') ? <img src={asset.viewUrl!} alt="" /> : <video muted preload="metadata" src={asset.viewUrl!} />}</span>)}</div>
       <span className="album-memory-count">{memories.length}</span>
+      {isNoAlbum && <span className="no-album-badge">Вільні спогади</span>}
+      <span className="album-drop-invitation" aria-hidden="true">Відпустіть, щоб додати</span>
     </div>
     <div className="album-text"><strong>{album.name}</strong><small>Добірка спогадів</small>{selected && <span className="selected-album-label">Переглядаєте цей альбом</span>}</div>
   </button>;
+}
+
+function CollectionSlider({ collections, selectedCollectionId, onSelect }: { collections: Collection[]; selectedCollectionId?: number; onSelect: (collectionId: number) => void }) {
+  const listRef = useRef<HTMLElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const thumbRef = useRef<HTMLDivElement>(null);
+  const sliderDrag = useRef<{ pointerId: number; startPosition: number; startScroll: number }>();
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(mobileViewportQuery).matches);
+  const thumbHeightPercent = 35;
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia(mobileViewportQuery);
+    const updateIsMobile = () => setIsMobile(mediaQuery.matches);
+    mediaQuery.addEventListener('change', updateIsMobile);
+    return () => mediaQuery.removeEventListener('change', updateIsMobile);
+  }, []);
+
+  const updateScrollProgress = () => {
+    const list = listRef.current;
+    if (!list) return;
+    const maxScroll = isMobile ? list.scrollWidth - list.clientWidth : list.scrollHeight - list.clientHeight;
+    const scrollPosition = isMobile ? list.scrollLeft : list.scrollTop;
+    setScrollProgress(maxScroll > 0 ? Math.min((scrollPosition / maxScroll) * (100 - thumbHeightPercent), 100 - thumbHeightPercent) : 0);
+  };
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const handleWheel = (event: WheelEvent) => {
+      const canScroll = isMobile ? list.scrollWidth > list.clientWidth : list.scrollHeight > list.clientHeight;
+      if (!canScroll) return;
+      event.preventDefault();
+      list.scrollBy(isMobile ? { left: event.deltaY, behavior: 'auto' } : { top: event.deltaY, behavior: 'auto' });
+    };
+    list.addEventListener('wheel', handleWheel, { passive: false });
+    return () => list.removeEventListener('wheel', handleWheel);
+  }, [isMobile]);
+
+  const beginSliderDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    const list = listRef.current;
+    if (!event.isPrimary || !list) return;
+    event.preventDefault();
+    sliderDrag.current = { pointerId: event.pointerId, startPosition: isMobile ? event.clientX : event.clientY, startScroll: isMobile ? list.scrollLeft : list.scrollTop };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveSliderDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = sliderDrag.current;
+    const list = listRef.current;
+    const track = trackRef.current;
+    const thumb = thumbRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !list || !track || !thumb) return;
+    const trackBounds = track.getBoundingClientRect();
+    const thumbBounds = thumb.getBoundingClientRect();
+    const trackTravel = isMobile ? trackBounds.width - thumbBounds.width : trackBounds.height - thumbBounds.height;
+    const maxScroll = isMobile ? list.scrollWidth - list.clientWidth : list.scrollHeight - list.clientHeight;
+    const position = isMobile ? event.clientX : event.clientY;
+    if (trackTravel > 0 && maxScroll > 0) list.scrollTo(isMobile ? { left: drag.startScroll + ((position - drag.startPosition) / trackTravel) * maxScroll, behavior: 'auto' } : { top: drag.startScroll + ((position - drag.startPosition) / trackTravel) * maxScroll, behavior: 'auto' });
+  };
+  const endSliderDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (sliderDrag.current?.pointerId !== event.pointerId) return;
+    sliderDrag.current = undefined;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  };
+
+  return <div className="collection-list-window"><nav ref={listRef} className="collection-list" aria-label="Список колекцій" onScroll={updateScrollProgress}>{collections.map((collection) => <button key={collection.id} className={collection.id === selectedCollectionId ? 'collection-item selected' : 'collection-item'} onClick={() => onSelect(collection.id)}><strong>{collection.name}</strong><small>{collection.global ? 'Сімейна' : collection.canManage ? 'Ваша' : 'Надано доступ'}</small></button>)}</nav>
+    <div className="collection-slider" aria-label="Гортання колекцій" onPointerDown={beginSliderDrag} onPointerMove={moveSliderDrag} onPointerUp={endSliderDrag} onPointerCancel={endSliderDrag}><div className="collection-scroll-track" ref={trackRef}><div className="collection-scroll-thumb" ref={thumbRef} style={isMobile ? { left: `${scrollProgress}%`, width: `${thumbHeightPercent}%` } : { top: `${scrollProgress}%`, height: `${thumbHeightPercent}%` }} /></div></div>
+  </div>;
+}
+
+function MobileAlbumSlider({ albums, selectedAlbumId, allSelected, onOpen }: { albums: AlbumSummary[]; selectedAlbumId?: number; allSelected: boolean; onOpen: (albumId: number) => void }) {
+  const gridRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const thumbRef = useRef<HTMLDivElement>(null);
+  const sliderDrag = useRef<{ pointerId: number; startX: number; startScrollLeft: number }>();
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const thumbWidthPercent = 35;
+
+  const updateScrollProgress = () => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const maxScroll = grid.scrollWidth - grid.clientWidth;
+    setScrollProgress(maxScroll > 0 ? Math.min((grid.scrollLeft / maxScroll) * (100 - thumbWidthPercent), 100 - thumbWidthPercent) : 0);
+  };
+
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (grid.scrollWidth <= grid.clientWidth) return;
+      event.preventDefault();
+      grid.scrollBy({ left: event.deltaY, behavior: 'auto' });
+    };
+    grid.addEventListener('wheel', handleWheel, { passive: false });
+    return () => grid.removeEventListener('wheel', handleWheel);
+  }, []);
+
+  const beginSliderDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    const grid = gridRef.current;
+    if (!event.isPrimary || !grid) return;
+    event.preventDefault();
+    sliderDrag.current = { pointerId: event.pointerId, startX: event.clientX, startScrollLeft: grid.scrollLeft };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveSliderDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = sliderDrag.current;
+    const grid = gridRef.current;
+    const track = trackRef.current;
+    const thumb = thumbRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !grid || !track || !thumb) return;
+    const trackTravel = track.getBoundingClientRect().width - thumb.getBoundingClientRect().width;
+    const maxScroll = grid.scrollWidth - grid.clientWidth;
+    if (trackTravel > 0 && maxScroll > 0) grid.scrollTo({ left: drag.startScrollLeft + ((event.clientX - drag.startX) / trackTravel) * maxScroll, behavior: 'auto' });
+  };
+  const endSliderDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (sliderDrag.current?.pointerId !== event.pointerId) return;
+    sliderDrag.current = undefined;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  };
+
+  return <div className="album-list-window"><div className="albums-grid album-list" ref={gridRef} aria-label="Список альбомів" onScroll={updateScrollProgress}>{albums.map(({ album, memories }) => <AlbumCard key={album.id} album={album} memories={memories} selected={album.id === selectedAlbumId} allSelected={allSelected} onOpen={() => onOpen(album.id)} />)}</div>
+    <div className="album-slider" aria-label="Гортання альбомів" onPointerDown={beginSliderDrag} onPointerMove={moveSliderDrag} onPointerUp={endSliderDrag} onPointerCancel={endSliderDrag}><div className="album-scroll-track" ref={trackRef}><div className="album-scroll-thumb" ref={thumbRef} style={{ left: `${scrollProgress}%`, width: `${thumbWidthPercent}%` }} /></div></div>
+  </div>;
 }
 
 function Workspace({ session, onLogout, onUnauthorized }: { session: Session; onLogout: () => void; onUnauthorized: () => void }) {
@@ -387,6 +588,9 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
   const [activeDialog, setActiveDialog] = useState<ActiveDialog>();
   const [memoryToView, setMemoryToView] = useState<{ memory: Memory; assetId?: string }>();
   const [memoryToDelete, setMemoryToDelete] = useState<Memory>();
+  const [albumMembershipChange, setAlbumMembershipChange] = useState<{ memory: Memory; target: Album; mode: 'FROM_NO_ALBUM' | 'TO_NO_ALBUM' | 'CHOICE' | 'ALREADY_THERE' }>();
+  const draggedMemoryRef = useRef<Memory>();
+  const [dragPreview, setDragPreview] = useState<{ memory: Memory; x: number; y: number }>();
   const [selectedMemoryIds, setSelectedMemoryIds] = useState<Set<number>>(new Set());
   const [accessGrantToDelete, setAccessGrantToDelete] = useState<Collection['accessList'][number]>();
   const [users, setUsers] = useState<User[]>([]);
@@ -394,8 +598,10 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
   const [error, setError] = useState<string>();
   const [title, setTitle] = useState(''); const [description, setDescription] = useState('');
   const [files, setFiles] = useState<File[]>([]); const fileInput = useRef<HTMLInputElement>(null);
-  const [memoryAlbumChoice, setMemoryAlbumChoice] = useState<number | 'NEW'>('NEW');
+  const [memoryAlbumChoice, setMemoryAlbumChoice] = useState<number | 'NEW'>(0);
   const [newAlbumName, setNewAlbumName] = useState('');
+  const isMobile = useIsMobile();
+  const albumsPerPage = desktopAlbumsPerPage;
   const [saving, setSaving] = useState(false);
   const [newCollectionName, setNewCollectionName] = useState(''); const [newCollectionDescription, setNewCollectionDescription] = useState('');
   const [accessEmail, setAccessEmail] = useState(''); const [accessPermission, setAccessPermission] = useState<'VIEW' | 'CONTRIBUTE'>('VIEW');
@@ -404,18 +610,22 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
 
   const selected = collections.find((collection) => collection.id === selectedCollectionId);
   const selectedAlbumName = albums.find((album) => album.id === selectedAlbumId)?.name;
-  const sortedAlbums = albums.map((album) => ({ album, memories: memories.filter((memory) => memory.albumId === album.id) }))
+  const sortedAlbums = albums.map((album) => ({ album, memories: memories.filter((memory) => memory.albumIds.includes(album.id)) }))
     .sort((left, right) => right.memories.length - left.memories.length || left.album.name.localeCompare(right.album.name, 'uk'));
   const albumPageCount = Math.max(1, Math.ceil(sortedAlbums.length / albumsPerPage));
   const visibleAlbums = sortedAlbums.slice(albumPage * albumsPerPage, (albumPage + 1) * albumsPerPage);
   const allAlbumsSelected = selectedAlbumId === undefined;
-  const albumMemories = selectedAlbumId ? memories.filter((memory) => memory.albumId === selectedAlbumId) : memories;
+  const albumMemories = selectedAlbumId !== undefined ? memories.filter((memory) => memory.albumIds.includes(selectedAlbumId)) : memories;
   const latestMemories = memories.slice(0, 5);
   const allMemories = mediaTypeFilter === 'ALL' ? albumMemories : albumMemories.filter((memory) => hasMediaType(memory, mediaTypeFilter));
   const allMemoryGridItems: { memory: Memory; asset?: Asset }[] = allMemories.flatMap((memory) => {
       const assets = memory.assets.filter((asset) => mediaTypeFilter === 'ALL' || asset.contentType.startsWith(mediaTypeFilter === 'IMAGE' ? 'image/' : 'video/'));
       return assets.length > 0 ? assets.map((asset) => ({ memory, asset })) : memory.assets.length === 0 && mediaTypeFilter === 'ALL' ? [{ memory }] : [];
     });
+  const selectedDownloadCount = memories
+    .filter((memory) => selectedMemoryIds.has(memory.id))
+    .flatMap((memory) => memory.assets)
+    .filter((asset) => asset.status === 'READY' && Boolean(asset.downloadUrl)).length;
   const normalizedAccessEmail = accessEmail.trim().toLowerCase();
   const selectedAccessUser = users.find((user) => user.email.toLowerCase() === normalizedAccessEmail);
   const directAccess = selected?.accessList.find((grant) => grant.userEmail?.toLowerCase() === normalizedAccessEmail);
@@ -429,7 +639,7 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
   const existingRoleAccess = selected?.accessList.find((grant) => grant.role === role);
   const roleAccessBlockReason = selected?.global ? 'Усі авторизовані користувачі вже мають доступ до сімейної колекції.'
     : existingRoleAccess ? 'Для цієї ролі вже налаштовано доступ.' : undefined;
-  const closeDialog = () => { setActiveDialog(undefined); setMemoryToDelete(undefined); setAccessGrantToDelete(undefined); setError(undefined); };
+  const closeDialog = () => { setActiveDialog(undefined); setMemoryToDelete(undefined); setAlbumMembershipChange(undefined); setAccessGrantToDelete(undefined); setError(undefined); };
   const openMemoryViewer = (memory: Memory, asset?: Asset) => setMemoryToView({ memory, assetId: asset?.id });
   const selectAlbum = (albumId: number) => { setSelectedAlbumId(albumId); setMemoryView('ALL'); };
   const showAllMemories = () => { setSelectedAlbumId(undefined); setMemoryView('ALL'); };
@@ -508,8 +718,86 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
   }
   function requestMemoryDeletion(memory: Memory) {
     setMemoryToDelete(memory);
-    setActiveDialog('DELETE_MEMORY');
+    setActiveDialog(selectedAlbumId !== undefined && selectedAlbumId !== 0 && memory.albumIds.filter((albumId) => albumId !== 0).length > 1
+      ? 'DELETE_MEMORY_FROM_ALBUM' : 'DELETE_MEMORY');
   }
+  const requestAlbumDrop = useCallback((target: Album) => {
+    const memory = draggedMemoryRef.current;
+    if (!memory) return;
+    const mode = memory.albumIds.includes(target.id) ? 'ALREADY_THERE'
+      : memory.albumIds.includes(0) ? 'FROM_NO_ALBUM'
+        : target.noAlbum ? 'TO_NO_ALBUM' : 'CHOICE';
+    setAlbumMembershipChange({ memory, target, mode });
+    draggedMemoryRef.current = undefined;
+    setActiveDialog('ALBUM_MEMBERSHIP');
+  }, []);
+  async function changeAlbumMembership(operation: 'ADD' | 'MOVE') {
+    if (!selected || !albumMembershipChange) return;
+    setSaving(true); setError(undefined);
+    try {
+      const updated = await api.updateAlbumMembership(session.accessToken, selected.id, albumMembershipChange.memory.id, albumMembershipChange.target.id, operation);
+      setMemories((current) => current.map((memory) => memory.id === updated.id ? updated : memory));
+      setMemoryToView((current) => current?.memory.id === updated.id ? { ...current, memory: updated } : current);
+      setActiveDialog(undefined); setAlbumMembershipChange(undefined);
+    } catch (reason) { handleRequestError(reason, 'Не вдалося змінити альбоми спогаду.'); }
+    finally { setSaving(false); }
+  }
+  useEffect(() => {
+    const rememberDraggedMemory = (event: Event) => { draggedMemoryRef.current = (event as CustomEvent<Memory>).detail; };
+    const showDragPreview = (event: Event) => setDragPreview((event as CustomEvent<{ memory: Memory; x: number; y: number }>).detail);
+    const moveDragPreview = (event: DragEvent) => setDragPreview((current) => current && { ...current, x: event.clientX, y: event.clientY });
+    let touchAlbumCard: HTMLElement | undefined;
+    const clearTouchAlbum = () => {
+      touchAlbumCard?.classList.remove('touch-receiving-drop');
+      touchAlbumCard = undefined;
+    };
+    const albumAt = (x: number, y: number) => {
+      const card = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-album-id]');
+      const album = card && albums.find((candidate) => candidate.id === Number(card.dataset.albumId));
+      const nextTouchAlbumCard = album && card ? card : undefined;
+      if (nextTouchAlbumCard !== touchAlbumCard) {
+        clearTouchAlbum();
+        touchAlbumCard = nextTouchAlbumCard;
+        touchAlbumCard?.classList.add('touch-receiving-drop');
+      }
+      return album;
+    };
+    let activeTouchDrag: MemoryTouchDrag | undefined;
+    let autoScrollFrame: number | undefined;
+    const stopTouchAutoScroll = () => {
+      activeTouchDrag = undefined;
+      if (autoScrollFrame !== undefined) window.cancelAnimationFrame(autoScrollFrame);
+      autoScrollFrame = undefined;
+    };
+    const autoScrollTouchDrag = () => {
+      autoScrollFrame = undefined;
+      if (!activeTouchDrag) return;
+      const edge = 88;
+      const topDistance = activeTouchDrag.y;
+      const bottomDistance = window.innerHeight - activeTouchDrag.y;
+      const amount = topDistance < edge ? -Math.ceil((edge - topDistance) / 8) : bottomDistance < edge ? Math.ceil((edge - bottomDistance) / 8) : 0;
+      if (!amount) return;
+      window.scrollBy({ top: amount, behavior: 'auto' });
+      albumAt(activeTouchDrag.x, activeTouchDrag.y);
+      autoScrollFrame = window.requestAnimationFrame(autoScrollTouchDrag);
+    };
+    const startTouchAutoScroll = () => {
+      if (autoScrollFrame === undefined) autoScrollFrame = window.requestAnimationFrame(autoScrollTouchDrag);
+    };
+    const hideDragPreview = () => { setDragPreview(undefined); clearTouchAlbum(); };
+    const moveTouchDragPreview = (event: Event) => { const detail = (event as CustomEvent<MemoryTouchDrag>).detail; activeTouchDrag = detail; setDragPreview(detail); albumAt(detail.x, detail.y); startTouchAutoScroll(); };
+    const endTouchDrag = (event: Event) => { const detail = (event as CustomEvent<MemoryTouchDrag>).detail; stopTouchAutoScroll(); const album = albumAt(detail.x, detail.y); hideDragPreview(); if (album) requestAlbumDrop(album); };
+    const dropIntoAlbum = (event: Event) => { hideDragPreview(); requestAlbumDrop((event as CustomEvent<Album>).detail); };
+    window.addEventListener('gugum-memory-drag', rememberDraggedMemory);
+    window.addEventListener('gugum-memory-drag-preview', showDragPreview);
+    window.addEventListener('dragover', moveDragPreview);
+    window.addEventListener('gugum-memory-drag-end', hideDragPreview);
+    window.addEventListener('gugum-memory-touch-drag-start', moveTouchDragPreview);
+    window.addEventListener('gugum-memory-touch-drag-move', moveTouchDragPreview);
+    window.addEventListener('gugum-memory-touch-drag-end', endTouchDrag);
+    window.addEventListener('gugum-album-drop', dropIntoAlbum);
+    return () => { stopTouchAutoScroll(); clearTouchAlbum(); window.removeEventListener('gugum-memory-drag', rememberDraggedMemory); window.removeEventListener('gugum-memory-drag-preview', showDragPreview); window.removeEventListener('dragover', moveDragPreview); window.removeEventListener('gugum-memory-drag-end', hideDragPreview); window.removeEventListener('gugum-memory-touch-drag-start', moveTouchDragPreview); window.removeEventListener('gugum-memory-touch-drag-move', moveTouchDragPreview); window.removeEventListener('gugum-memory-touch-drag-end', endTouchDrag); window.removeEventListener('gugum-album-drop', dropIntoAlbum); };
+  }, [albums, requestAlbumDrop]);
   async function updateMemoryDetails(memoryId: number, updatedTitle: string, updatedDescription: string) {
     if (!selected) return;
     try {
@@ -529,6 +817,11 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
   function requestSelectedMemoriesDeletion() {
     if (selectedMemoryIds.size > 0) setActiveDialog('DELETE_MEMORIES');
   }
+  function downloadSelectedMemories() {
+    if (!selected || selectedDownloadCount === 0) return;
+    void api.downloadArchive(session.accessToken, selected.id, [...selectedMemoryIds])
+      .catch((reason) => handleRequestError(reason, 'Не вдалося завантажити вибрані спогади.'));
+  }
   function requestAccessRevocation(grant: Collection['accessList'][number]) {
     setAccessGrantToDelete(grant);
     setActiveDialog('DELETE_ACCESS');
@@ -545,6 +838,16 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
       requestAnimationFrame(() => window.scrollTo(0, scrollPosition));
     }
     catch (reason) { handleRequestError(reason, 'Не вдалося видалити спогад.'); }
+    finally { setSaving(false); }
+  }
+  async function removeMemoryFromAlbum() {
+    if (!selected || !memoryToDelete || selectedAlbumId === undefined) return;
+    setSaving(true); setError(undefined);
+    try {
+      const updated = await api.updateAlbumMembership(session.accessToken, selected.id, memoryToDelete.id, selectedAlbumId, 'REMOVE_FROM_ALBUM');
+      setMemories((current) => current.map((memory) => memory.id === updated.id ? updated : memory));
+      setMemoryToDelete(undefined); setMemoryToView(undefined); setActiveDialog(undefined);
+    } catch (reason) { handleRequestError(reason, 'Не вдалося прибрати спогад з альбому.'); }
     finally { setSaving(false); }
   }
   async function deleteSelectedMemories() {
@@ -570,22 +873,21 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
   }
 
   return <><main className="workspace">
-    <header className="app-header"><div><p className="eyebrow">Gugum</p><h1>Сімейні спогади</h1></div><div className="account"><span>{session.email} · {session.role === 'OWNER' ? 'власник' : 'учасник'}</span><button className="secondary" onClick={onLogout}>Вийти</button></div></header>
+    <header className="app-header"><img className="app-logo" src="/favicon.svg" alt="Логотип Gugum" /><div><h1>Сімейні спогади</h1></div><div className="account"><span>{session.email} · {session.role === 'OWNER' ? 'власник' : 'учасник'}</span><button type="button" className="workspace-icon-action logout-action" onClick={onLogout} aria-label="Вийти" title="Вийти"><LogoutIcon /></button></div></header>
     <section className="collection-layout">
       <aside className="collection-sidebar"><div className="section-heading"><h2>Колекції</h2><button type="button" className="icon-button" onClick={() => setActiveDialog('COLLECTION')} aria-label="Створити колекцію">+</button></div>
-        <nav>{collections.map((collection) => <button key={collection.id} className={collection.id === selectedCollectionId ? 'collection-item selected' : 'collection-item'} onClick={() => setSelectedCollectionId(collection.id)}><strong>{collection.name}</strong><small>{collection.global ? 'Сімейна' : collection.canManage ? 'Ваша' : 'Надано доступ'}</small></button>)}</nav>
-        <button type="button" className="secondary sidebar-action" onClick={() => setActiveDialog('COLLECTION')}>+ Нова колекція</button>
+        <CollectionSlider collections={collections} selectedCollectionId={selectedCollectionId} onSelect={setSelectedCollectionId} />
       </aside>
       <div className="collection-content">
         {!selected && !loading && error && <p className="form-error" role="alert">{error}</p>}
         {!selected && loading && <p className="muted">Завантажуємо колекції…</p>}
-        {selected && <><section className="section-heading collection-title"><div><p className="eyebrow">{selected.global ? 'Спільна колекція' : 'Колекція'}</p><h2>{selected.name}</h2>{selected.description && <p className="muted">{selected.description}</p>}</div><button className="secondary" onClick={() => void loadMemories(selected.id)} disabled={loading}>Оновити</button></section>
-          {selected.canContribute && <section className="action-banner"><div><p className="eyebrow">Новий спогад</p><h2>Збережіть момент</h2><p className="muted">Додайте фото або відео.</p></div><button type="button" onClick={() => { setMemoryAlbumChoice(selectedAlbumId ?? 'NEW'); setActiveDialog('MEMORY'); }}>Додати спогад</button></section>}
-          <section className="albums-section"><div className="section-heading"><div><p className="eyebrow">Альбоми</p><p className="muted">Спочатку — альбоми з найбільшою кількістю спогадів</p></div><div className="album-actions"><button type="button" className={allAlbumsSelected ? 'secondary all-albums-button active' : 'secondary all-albums-button'} onClick={showAllMemories} aria-pressed={allAlbumsSelected}>Усі альбоми</button><div className="album-page-controls" aria-label="Гортання альбомів"><button type="button" className="secondary icon-button" onClick={() => setAlbumPage((current) => Math.max(0, current - 1))} disabled={albumPage === 0} aria-label="Попередні чотири альбоми">‹</button><span aria-live="polite">{albumPage + 1} / {albumPageCount}</span><button type="button" className="secondary icon-button" onClick={() => setAlbumPage((current) => Math.min(albumPageCount - 1, current + 1))} disabled={albumPage >= albumPageCount - 1} aria-label="Наступні чотири альбоми">›</button></div></div></div><div className="albums-grid">{visibleAlbums.map(({ album, memories: albumMemories }) => <AlbumCard key={album.id} album={album} memories={albumMemories} selected={album.id === selectedAlbumId} allSelected={allAlbumsSelected} onOpen={() => selectAlbum(album.id)} />)}</div></section>
+        {selected && <><section className="section-heading collection-title"><div><p className="eyebrow">{selected.global ? 'Спільна колекція' : 'Колекція'}</p><h2>{selected.name}</h2>{selected.description && <p className="muted">{selected.description}</p>}</div>{selected.canManage && <div className="collection-title-actions"><button type="button" className="workspace-icon-action collection-access-button" onClick={() => setActiveDialog('ACCESS')} aria-label="Керувати доступом" title="Керувати доступом"><AccessIcon /></button></div>}</section>
+          {selected.canContribute && <section className="action-banner"><div><p className="eyebrow">Новий спогад</p><h2>Збережіть момент</h2></div><button type="button" className="workspace-icon-action add-memory-action" onClick={() => { setMemoryAlbumChoice(selectedAlbumId ?? 0); setActiveDialog('MEMORY'); }} aria-label="Додати спогад" title="Додати спогад"><AddMemoryIcon /></button></section>}
+          <section className="albums-section"><div className="section-heading"><div><p className="eyebrow">Альбоми</p></div><div className="album-actions"><button type="button" className={allAlbumsSelected ? 'secondary all-albums-button active' : 'secondary all-albums-button'} onClick={showAllMemories} aria-pressed={allAlbumsSelected}>Усі альбоми</button>{!isMobile && <div className="album-page-controls" aria-label="Гортання альбомів"><button type="button" className="secondary icon-button" onClick={() => setAlbumPage((current) => Math.max(0, current - 1))} disabled={albumPage === 0} aria-label={`Попередні ${albumsPerPage} альбомів`}>‹</button><span aria-live="polite">{albumPage + 1} / {albumPageCount}</span><button type="button" className="secondary icon-button" onClick={() => setAlbumPage((current) => Math.min(albumPageCount - 1, current + 1))} disabled={albumPage >= albumPageCount - 1} aria-label={`Наступні ${albumsPerPage} альбомів`}>›</button></div>}</div></div>{isMobile ? <MobileAlbumSlider albums={sortedAlbums} selectedAlbumId={selectedAlbumId} allSelected={allAlbumsSelected} onOpen={selectAlbum} /> : <div className="albums-grid">{visibleAlbums.map(({ album, memories: albumMemories }) => <AlbumCard key={album.id} album={album} memories={albumMemories} selected={album.id === selectedAlbumId} allSelected={allAlbumsSelected} onOpen={() => selectAlbum(album.id)} />)}</div>}</section>
           <section className={memoryView === 'LATEST' ? 'memory-feed latest-memory-feed' : 'memory-feed'} aria-label={`Спогади в колекції ${selected.name}`}>
             <div className="section-heading memories-heading">
-              <div><p className="eyebrow">Огляд колекції</p><p className="muted">{loading ? 'Оновлюємо список…' : `У колекції: ${memories.length}`}</p></div>
-              <div className="collection-overview-actions">{memoryView === 'ALL' && selected.canContribute && <div className="bulk-action-controls" aria-label="Дії з вибраними спогадами"><span className="bulk-selection-count" aria-live="polite">{selectedMemoryIds.size}</span><button type="button" className="bulk-icon-action" onClick={() => setSelectedMemoryIds(new Set())} disabled={selectedMemoryIds.size === 0} aria-label="Очистити вибір" title="Очистити вибір"><ClearSelectionIcon /></button><button type="button" className="bulk-icon-action danger" onClick={requestSelectedMemoriesDeletion} disabled={selectedMemoryIds.size === 0} aria-label={`Видалити вибрані спогади: ${selectedMemoryIds.size}`} title="Видалити вибрані"><DeleteIcon /></button></div>}{selected.canManage && <button type="button" className="secondary compact-action" onClick={() => setActiveDialog('ACCESS')}>Керувати доступом</button>}{!loading && <span className="memory-count">{memories.length}</span>}</div>
+              <div><p className="eyebrow">Огляд колекції</p></div>
+              <div className="collection-overview-actions">{memoryView === 'ALL' && <div className="bulk-action-controls" aria-label="Дії з вибраними спогадами"><span className="bulk-selection-count" aria-live="polite">{selectedMemoryIds.size}</span><button type="button" className="bulk-icon-action" onClick={() => setSelectedMemoryIds(new Set())} disabled={selectedMemoryIds.size === 0} aria-label="Очистити вибір" title="Очистити вибір"><ClearSelectionIcon /></button><button type="button" className="bulk-icon-action download" onClick={downloadSelectedMemories} disabled={selectedDownloadCount === 0} aria-label={`Завантажити файли з вибраних спогадів: ${selectedDownloadCount}`} title="Завантажити вибрані"><DownloadIcon /></button>{selected.canContribute && <button type="button" className="bulk-icon-action danger" onClick={requestSelectedMemoriesDeletion} disabled={selectedMemoryIds.size === 0} aria-label={`Видалити вибрані спогади: ${selectedMemoryIds.size}`} title="Видалити вибрані"><DeleteIcon /></button>}</div>}<button type="button" className="secondary collection-refresh-button overview-refresh-button" onClick={() => void loadMemories(selected.id)} disabled={loading} aria-label="Оновити колекцію" title="Оновити колекцію"><span className="collection-refresh-icon" aria-hidden="true">↻</span></button>{!loading && <span className="memory-count">{memories.length}</span>}</div>
             </div>
             <div className="memory-view-controls">
               <div className="view-tabs" role="tablist" aria-label="Вигляд спогадів"><button type="button" role="tab" aria-selected={memoryView === 'LATEST'} className={memoryView === 'LATEST' ? 'active' : ''} onClick={() => setMemoryView('LATEST')}>Останні</button><button type="button" role="tab" aria-selected={memoryView === 'ALL'} className={memoryView === 'ALL' ? 'active' : ''} onClick={() => setMemoryView('ALL')} title={selectedAlbumName}>{selectedAlbumName ?? 'Усі спогади'}</button></div>
@@ -598,7 +900,27 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
       </div>
     </section>
   </main>
-    {memoryToView && <MemoryViewer memory={memoryToView.memory} memories={memoryView === 'LATEST' ? latestMemories : allMemories} albumName={albums.find((album) => album.id === memoryToView.memory.albumId)?.name} selectedAssetId={memoryToView.assetId} canEdit={Boolean(selected?.canContribute)} canDelete={Boolean(selected?.canContribute)} onClose={() => setMemoryToView(undefined)} onSelectAsset={(assetId) => setMemoryToView((current) => current && { ...current, assetId })} onSelectMemory={(memory) => openMemoryViewer(memory)} onUpdate={(updatedTitle, updatedDescription) => updateMemoryDetails(memoryToView.memory.id, updatedTitle, updatedDescription)} onDelete={() => { requestMemoryDeletion(memoryToView.memory); setMemoryToView(undefined); }} />}
+    {dragPreview && <div className="memory-drag-preview" style={{ left: dragPreview.x, top: dragPreview.y }} aria-hidden="true">
+      <span className="memory-drag-preview-image">{previewAsset(dragPreview.memory)?.contentType.startsWith('image/') ? <img src={previewAsset(dragPreview.memory)?.viewUrl!} alt="" /> : previewAsset(dragPreview.memory)?.viewUrl ? <video muted preload="metadata" src={previewAsset(dragPreview.memory)?.viewUrl ?? undefined} /> : <span>✦</span>}</span>
+      <span className="memory-drag-preview-copy"><strong>{dragPreview.memory.title}</strong><small>Перемістити до альбому</small></span>
+    </div>}
+    {activeDialog === 'ALBUM_MEMBERSHIP' && albumMembershipChange && <Dialog title="Змінити альбоми спогаду" onClose={closeDialog}><div className="dialog-form">
+      {albumMembershipChange.mode === 'FROM_NO_ALBUM' && <><p>Додати спогад <strong>«{albumMembershipChange.memory.title}»</strong> до альбому <strong>«{albumMembershipChange.target.name}»</strong>?</p><p className="muted">Спогад буде прибрано зі «Спогадів без альбому». Медіафайли не копіюватимуться.</p></>}
+      {albumMembershipChange.mode === 'TO_NO_ALBUM' && <><p>Перемістити спогад <strong>«{albumMembershipChange.memory.title}»</strong> до <strong>«{albumMembershipChange.target.name}»</strong>?</p><p className="muted">Його буде прибрано з усіх іменованих альбомів. Копію в «Спогадах без альбому» створити неможливо.</p></>}
+      {albumMembershipChange.mode === 'CHOICE' && <><p>Спогад <strong>«{albumMembershipChange.memory.title}»</strong> уже є в іншому альбомі.</p><p className="muted">Можна додати його до «{albumMembershipChange.target.name}» без копіювання медіафайлів або перемістити лише до цього альбому.</p></>}
+      {albumMembershipChange.mode === 'ALREADY_THERE' && <><p>Цей спогад уже є в альбомі <strong>«{albumMembershipChange.target.name}»</strong>.</p><p className="muted">Повторно додати той самий спогад до цього альбому неможливо. Переміщення прибере його з інших альбомів.</p></>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button>
+        {(albumMembershipChange.mode === 'CHOICE') && <button type="button" className="secondary" onClick={() => void changeAlbumMembership('ADD')} disabled={saving}>{saving ? 'Зберігаємо…' : 'Додати до альбому'}</button>}
+        {albumMembershipChange.mode === 'FROM_NO_ALBUM' && <button type="button" onClick={() => void changeAlbumMembership('ADD')} disabled={saving}>{saving ? 'Зберігаємо…' : 'Так, додати'}</button>}
+        {albumMembershipChange.mode !== 'FROM_NO_ALBUM' && <button type="button" onClick={() => void changeAlbumMembership('MOVE')} disabled={saving}>{saving ? 'Зберігаємо…' : 'Перемістити сюди'}</button>}
+      </div>
+    </div></Dialog>}
+    {activeDialog === 'DELETE_MEMORY_FROM_ALBUM' && memoryToDelete && <Dialog title="Прибрати або видалити спогад" onClose={closeDialog}><div className="dialog-form">
+      <p>Спогад <strong>«{memoryToDelete.title}»</strong> є ще в інших альбомах.</p><p className="muted">Можна прибрати його лише з цього альбому або назавжди видалити спогад і всі медіафайли звідусіль.</p>{error && <p className="form-error" role="alert">{error}</p>}
+      <div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" className="secondary" onClick={() => void removeMemoryFromAlbum()} disabled={saving}>{saving ? 'Прибираємо…' : 'Прибрати лише з цього альбому'}</button><button type="button" className="danger-button" onClick={() => void deleteMemory()} disabled={saving}>{saving ? 'Видаляємо…' : 'Видалити звідусіль'}</button></div>
+    </div></Dialog>}
+    {memoryToView && <MemoryViewer memory={memoryToView.memory} memories={memoryView === 'LATEST' ? latestMemories : allMemories} albumName={albums.filter((album) => memoryToView.memory.albumIds.includes(album.id)).map((album) => album.name).join(', ')} selectedAssetId={memoryToView.assetId} canEdit={Boolean(selected?.canContribute)} canDelete={Boolean(selected?.canContribute)} onClose={() => setMemoryToView(undefined)} onSelectMemory={(memory) => openMemoryViewer(memory)} onUpdate={(updatedTitle, updatedDescription) => updateMemoryDetails(memoryToView.memory.id, updatedTitle, updatedDescription)} onDelete={() => { requestMemoryDeletion(memoryToView.memory); setMemoryToView(undefined); }} />}
     {activeDialog === 'COLLECTION' && <Dialog title="Нова колекція" onClose={closeDialog}><form onSubmit={createCollection} className="form-stack dialog-form"><p className="muted">Створіть окремий простір для приватних або тематичних спогадів. Ви зможете налаштувати доступ після створення.</p><label>Назва<input value={newCollectionName} onChange={(event) => setNewCollectionName(event.target.value)} required maxLength={255} autoFocus /></label><label>Опис<textarea value={newCollectionDescription} onChange={(event) => setNewCollectionDescription(event.target.value)} maxLength={1000} rows={3} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="submit" disabled={saving}>{saving ? 'Створюємо…' : 'Створити колекцію'}</button></div></form></Dialog>}
     {activeDialog === 'MEMORY' && selected && <Dialog title="Новий спогад" onClose={closeDialog}><form onSubmit={createMemory} className="form-stack dialog-form"><p className="muted">Спогад буде додано до колекції «{selected.name}». Оберіть наявний альбом або створіть новий.</p><label>Альбом<select value={memoryAlbumChoice} onChange={(event) => setMemoryAlbumChoice(event.target.value === 'NEW' ? 'NEW' : Number(event.target.value))}><option value="NEW">Створити новий альбом</option>{albums.map((album) => <option key={album.id} value={album.id}>{album.name}</option>)}</select></label>{memoryAlbumChoice === 'NEW' && <label>Назва нового альбому<input value={newAlbumName} onChange={(event) => setNewAlbumName(event.target.value)} required maxLength={255} autoFocus /></label>}<label>Назва спогаду<input value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={255} autoFocus={memoryAlbumChoice !== 'NEW'} /></label><label>Опис (необов’язково)<textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4000} rows={4} /></label><label className={files.length > 0 ? 'media-upload-field has-files' : 'media-upload-field'}><span className="media-upload-label">Зображення або відео</span><span className="media-upload-dropzone"><span className="media-upload-icon"><MediaUploadIcon /></span><span className="media-upload-copy"><strong>{files.length > 0 ? `Вибрано файлів: ${files.length}` : 'Оберіть медіафайли'}</strong><small>{files.length > 0 ? files.slice(0, 2).map((file) => file.name).join(' · ') + (files.length > 2 ? ` та ще ${files.length - 2}` : '') : 'Фото й відео — можна вибрати кілька'}</small></span><span className="media-upload-action">Обрати</span></span><input ref={fileInput} className="media-upload-native-input" type="file" accept="image/*,video/*" multiple onChange={(event) => setFiles(Array.from(event.target.files ?? []))} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="submit" disabled={saving}>{saving ? 'Завантажуємо медіа…' : files.length > 1 ? 'Зберегти спогади' : 'Зберегти спогад'}</button></div></form></Dialog>}
     {activeDialog === 'ACCESS' && selected && <Dialog title="Доступ до колекції" onClose={closeDialog}><div className="dialog-form"><p className="muted">Надайте перегляд або можливість додавати спогади. Зміни застосовуються одразу.</p><section className="current-access"><h3>Поточний доступ</h3><ul><li><strong>{selected.global ? 'Уся сім’я' : selected.createdByEmail}</strong> — {selected.global ? 'перегляд і додавання за замовчуванням' : 'власник колекції'}</li>{selected.accessList.map((grant) => <li className="current-access-grant" key={grant.id}><span><strong>{grant.userEmail ?? (grant.role === 'MEMBER' ? 'Усі учасники' : 'Усі власники')}</strong> — {permissionLabel(grant.permission)}</span><button type="button" className="danger-link" onClick={() => requestAccessRevocation(grant)}>Видалити</button></li>)}</ul></section><section className="dialog-access-section"><h3>Користувач за email</h3><form onSubmit={grantUser} className="form-stack"><label>Електронна пошта<input list="family-users" type="email" placeholder="user@example.com" value={accessEmail} onChange={(event) => setAccessEmail(event.target.value)} required autoFocus /></label><datalist id="family-users">{users.map((user) => <option key={user.id} value={user.email}>{user.role === 'OWNER' ? 'Власник' : 'Учасник'}</option>)}</datalist><label>Рівень доступу<select value={accessPermission} onChange={(event) => setAccessPermission(event.target.value as 'VIEW' | 'CONTRIBUTE')}><option value="VIEW">Лише перегляд</option><option value="CONTRIBUTE">Перегляд і додавання</option></select></label>{userAccessBlockReason && <p className="access-notice" role="status">{userAccessBlockReason}</p>}<button disabled={saving || Boolean(userAccessBlockReason)}>Додати користувача</button></form></section><section className="dialog-access-section"><h3>Роль</h3><form onSubmit={grantRole} className="form-stack"><label>Кому<select value={role} onChange={(event) => setRole(event.target.value as 'OWNER' | 'MEMBER')}><option value="MEMBER">Усі учасники</option><option value="OWNER">Усі власники</option></select></label><label>Рівень доступу<select value={rolePermission} onChange={(event) => setRolePermission(event.target.value as 'VIEW' | 'CONTRIBUTE')}><option value="VIEW">Лише перегляд</option><option value="CONTRIBUTE">Перегляд і додавання</option></select></label>{roleAccessBlockReason && <p className="access-notice" role="status">{roleAccessBlockReason}</p>}<button className="secondary" disabled={saving || Boolean(roleAccessBlockReason)}>Додати роль</button></form></section>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Готово</button></div></div></Dialog>}

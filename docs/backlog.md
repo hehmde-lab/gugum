@@ -13,7 +13,27 @@
 
 - Add retry, cancel, and scheduled reconciliation for stale `PENDING_UPLOAD` assets. Reconcile database records with MinIO, complete successfully uploaded objects where safe, and remove expired orphaned metadata and objects.
 - Let a user retry a failed media download without leaving the memory view, with a clear error message when the signed URL has expired or the request fails.
+- Fix media icon on mobile
+- 0.0 MB = show kbs
+
+## US
+
+- Creation time metadata
+- More multiple-memories functionality
+- Last memories by album
+- Show current album number of memories
+- Design drag memories as "Конверти"
+- Slide between full-view memories on mobile
+
+## Bugs
+
+- Any 401 results in log out
+- Incorrect login incorrect message
+- Make memory move question more clear
+- Remove slider when there are less then 1 block of items
+- Reload memories button reloads the whole page
 
 ## Optimisation
 
 - Do not load all items at once on album grid
+- Load less quality for memories preview. For videos load preview frame only

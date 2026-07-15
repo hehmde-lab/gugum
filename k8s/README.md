@@ -61,7 +61,11 @@ kubectl rollout status -n gugum deployment/gugum-backend --timeout=180s
    `kind load docker-image gugum-backend:latest --name gugum`
 5. Apply the manifests:
    `kubectl apply -f k8s/`
-6. Check the workloads:
+6. Configure browser-facing MinIO URLs for the local Kind cluster and add its IP-address ingress route:
+   `kubectl -n gugum set env deployment/gugum-backend GUGUM_MEDIA_PUBLIC_ENDPOINT=http://192.168.50.138:8080`
+   `kubectl apply -f k8s/local/local-minio-ingress.yaml`
+   The checked-in MinIO CORS allowlist includes the matching Vite origin, `http://192.168.50.138:5173`. If the PC address changes, update `MINIO_API_CORS_ALLOW_ORIGIN` in `k8s/minio-deployment.yaml` to the exact browser origin and re-apply that manifest.
+7. Check the workloads:
    `kubectl get pods -n gugum`
 
 The `gugum-minio-create-media-bucket` Job creates the private `gugum-media` bucket. Check it with:
@@ -84,12 +88,14 @@ The `gugum-mysql-data` PersistentVolume requests 5 GiB and `gugum-minio-data` re
 
 ## Accessing the backend
 
-For browser access, add `127.0.0.1 gugum.local` and `127.0.0.1 media.gugum.local` to the hosts file and use:
+For browser access, add `127.0.0.1 gugum.local` to the hosts file and use:
 
 `curl --resolve gugum.local:8080:127.0.0.1 http://gugum.local:8080/api/health`
 
 Use `http://gugum.local:8080/api/collections` (without Markdown link syntax). This endpoint requires a bearer token, so a direct browser visit returns `401 Unauthorized` after ingress is working. Memory endpoints are nested under `/api/collections/{collectionId}/memories`.
 
-The API issues signed media URLs on `http://media.gugum.local:8080`; this host is intentionally separate so browser uploads go directly to MinIO while media stays private.
+For local Kind, set `GUGUM_MEDIA_PUBLIC_ENDPOINT` to the browser-reachable IP address `http://192.168.50.138:8080` with the command above. The additional hostless local ingress routes that address directly to MinIO, so browser uploads and downloads work without a `media.gugum.local` hosts-file entry. The MinIO bucket remains private; each request still needs a signed URL. Re-run the `set env` command after applying the base manifest again, because the base deployment deliberately restores its non-local endpoint.
 
-For Vite development, MinIO also permits the frontend origin `http://localhost:5173`. If the frontend is later served through Gugum ingress, it uses `http://gugum.local:8080` instead.
+For a non-local deployment, apply the base manifests and set `GUGUM_MEDIA_PUBLIC_ENDPOINT` in `k8s/backend-deployment.yaml` to the cluster's browser-reachable MinIO ingress hostname. The base value, `http://media.gugum.local:8080`, is the provided cluster entry point.
+
+For Vite development, MinIO permits `http://localhost:5173` and the documented local-LAN origin `http://192.168.50.138:5173`. If the frontend is later served through Gugum ingress, it uses `http://gugum.local:8080` instead.

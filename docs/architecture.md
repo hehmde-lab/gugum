@@ -71,16 +71,16 @@ The application currently has Kubernetes manifests for the backend, MySQL, MinIO
 ```text
 collection 1 ── * album
 collection 1 ── * memory
-album      1 ── * memory (each memory has exactly one album)
+memory     * ── * album (through `memory_albums`)
 memory     1 ── * memory_asset
 ```
 
-- `albums` holds collection, name, optional description, creator, and time. An album always inherits its collection permissions.
-- `memories` holds collection, required album, title, optional description, creator email/role, and time.
+- `albums` holds collection, name, optional description, creator, time, and a system-album marker. Every collection has one persisted **Спогади без альбому** system album; it is exposed by the API as the stable special album ID `0` (`NO_ALBUM_ID`) while its real database ID preserves the memory foreign key. An album always inherits its collection permissions.
+- `memories` holds collection, title, optional description, creator email/role, and time. `memory_albums` holds memberships, so one memory can appear in several named albums without duplicating its assets or MinIO objects. A memory with no named membership is assigned only to the system no-album relation.
 - `memory_assets` holds the object key, original filename, declared and uploaded media details, status, and time. Its server-generated key is `families/single/memories/{memoryId}/{assetId}`.
 - Asset status is either `PENDING_UPLOAD` or `READY`.
 
-Flyway migrations currently progress from `V1` through `V7`: initial memories; users/audit fields; assets; collections/grants; albums and `memories.album_id`; required album assignment with a legacy album for existing memories; and optional memory descriptions.
+Flyway migrations currently progress from `V1` through `V9`: initial memories; users/audit fields; assets; collections/grants; albums and `memories.album_id`; required album assignment with a legacy album for existing memories; optional memory descriptions; the persisted system no-album marker/backfill; and `memory_albums` for multiple album memberships.
 
 ## Media upload, viewing, and deletion lifecycle
 
@@ -99,12 +99,12 @@ The S3 client uses `us-east-1` as an S3 request-signing region. This is a protoc
 ## Current frontend behaviour
 
 - The authenticated session is stored in browser `localStorage`. A `401` clears it and returns the user to login with a Ukrainian explanation.
-- The collection sidebar shows only accessible collections. The access dialog shows current grants and blocks redundant additions before submission; the backend enforces the same rules.
-- The main page has **Latest** (up to five memories) and **All memories** views. **Latest** is a vertical update list with media preview, title, timestamp, creator, and a short description when one is provided. **All memories** has a viewport-fitting grid showing up to twelve memory previews at once, limited to media, title, and date; a slim right-hand vertical slider pages through the grid without making the page long. A horizontal finger swipe or mouse drag anywhere in the grid changes the page. Each individual asset remains a grid item, including assets in albums, and image/video filtering applies per asset. Selecting a preview opens a focused media viewer with a blurred media background. The viewer contains the description when provided, creator, attached-media selection, signed download action, and, for contributors, deletion action; left/right controls move through neighbouring memories and expose their blurred previews.
-- Album cards show a large primary preview and a strip of the next previews. The album grid shows at most six albums at once, ordered by descending memory count, and has previous/next controls. The separate **All albums** action is active by default and visibly marks every displayed album; selecting an album opens its filtered **All memories** grid and visibly marks that album instead. **Latest** always shows updates from every album, and **All memories** clears the album filter. Album names appear in the focused memory viewer, not on individual memory previews.
+- The collection sidebar shows only accessible collections without overlapping the album area: desktop uses a fixed two-item viewport with a right-hand vertical slider, while mobile uses a four-item (2×2) viewport with a horizontal slider. The access dialog shows current grants and blocks redundant additions before submission; the backend enforces the same rules.
+- The main page has **Latest** (up to five memories) and **All memories** views. **Latest** is a vertical update list with media preview, title, timestamp, creator, and a short description when one is provided. **All memories** has a viewport-fitting grid showing up to twelve memory previews at once, limited to media, title, and date; mobile uses three columns and a narrow right-hand vertical slider pages through the grid without making the page long. A horizontal finger swipe or mouse drag anywhere in the grid changes the page. Each individual asset remains a grid item, including assets in albums, and image/video filtering applies per asset. Selecting a preview opens a focused media viewer with a blurred media background. The viewer contains the description when provided, creator, attached-media selection, signed download action, and, for contributors, deletion action; left/right controls move through neighbouring memories and expose their blurred previews.
+- Album cards show a large primary preview and a strip of the next previews. The desktop album grid pages through four albums with previous/next controls. On mobile, it shows a two-column, four-album viewport that scrolls horizontally through a compact drag slider. Albums are ordered by descending memory count. Contributors can drag an All memories card onto an album card; the focused confirmation dialog chooses whether it adds or moves a membership. The separate **All albums** action is active by default and visibly marks every displayed album; selecting an album opens its filtered **All memories** grid and visibly marks that album instead. **Latest** always shows updates from every album, and **All memories** clears the album filter and deduplicates memories with several memberships. Album names appear in the focused memory viewer, not on individual memory previews.
 - Every new memory must belong to an album. The new-memory dialog explicitly lets a contributor select an existing album or create a new one by name; this applies equally to one memory, a multi-file package, and a text-only memory. A new package album receives every created memory, while each file remains an individual memory with the entered memory title. Its original filename appears only in the focused viewer beside the download action.
 - Contributors can edit a focused memory's title and optional description inline; changes save when a field loses focus. They can also see deletion actions; viewers cannot. Individual asset deletion, retrying a failed download, and upload retry/cancel are not implemented yet.
-- In the **All memories** grid, contributors can mark one or more memories with the small circle in the card's upper-right corner. Compact icon controls beside **Manage access** show the selection, let them clear it, and delete all selected memories after one explicit confirmation. The existing per-memory authorization and deletion lifecycle applies to every selected memory.
+- In the **All memories** grid, viewers and contributors can mark one or more memories with the small circle in the card's upper-right corner. Compact icon controls beside **Manage access** show the selection, let users clear it or download every selected ready asset as one streamed ZIP archive, and let contributors delete all selected memories after one explicit confirmation. The backend authorizes every selected memory before streaming its private MinIO objects; the existing per-memory authorization and deletion lifecycle applies to every selected deletion.
 
 ## HTTP API summary
 
@@ -123,12 +123,14 @@ All endpoints except health and login require `Authorization: Bearer <token>`.
 | `DELETE` | `/api/collections/{id}/access/{grantId}` | Manage | Revoke an explicit grant. |
 | `GET` | `/api/collections/{id}/albums` | `VIEW` | List albums. |
 | `POST` | `/api/collections/{id}/albums` | `CONTRIBUTE` | Create an album while adding a memory or package. |
-| `GET`, `POST` | `/api/collections/{id}/memories` | `VIEW` / `CONTRIBUTE` | List memories / create metadata. POST requires an `albumId` from the same collection. |
+| `GET`, `POST` | `/api/collections/{id}/memories` | `VIEW` / `CONTRIBUTE` | List deduplicated memories / create metadata. POST requires an `albumId` from the same collection; responses expose `albumIds`. |
 | `PATCH` | `/api/collections/{id}/memories/{memoryId}` | `CONTRIBUTE` | Update a memory's title and optional description. |
+| `POST` | `/api/collections/{id}/memories/{memoryId}/album-memberships` | `CONTRIBUTE` | Add, move, or remove a membership without copying media. |
 | `DELETE` | `/api/collections/{id}/memories/{memoryId}` | `CONTRIBUTE` | Remove memory and its assets. |
 | `POST` | `/api/collections/{id}/memories/{memoryId}/assets` | `CONTRIBUTE` | Create pending asset and signed upload URL. |
 | `POST` | `/api/collections/{id}/memories/{memoryId}/assets/{assetId}/complete` | `CONTRIBUTE` | Validate object and mark asset ready. |
 | `GET` | `/api/collections/{id}/memories/{memoryId}/assets/{assetId}/download-url` | `VIEW` | Issue a fresh signed download URL. |
+| `POST` | `/api/collections/{id}/memories/download-archive` | `VIEW` | Stream all ready assets from selected memories as one ZIP download. |
 
 The frontend currently uses the signed URLs included in list responses. The explicit download-URL endpoint is available for a later retry/refresh flow.
 
@@ -178,8 +180,8 @@ Read [k8s/README.md](../k8s/README.md) before changing deployment files. Its com
 - MySQL uses a single `ReadWriteOnce` host-path PV named `gugum-mysql-data`, selected by node label `gugum.io/mysql-storage=true`. MinIO uses an independent `ReadWriteOnce` host-path PV named `gugum-minio-data`, selected by `gugum.io/media-storage=true`. Both PVs use `Retain` to avoid accidental deletion when their claims are removed.
 - On a Raspberry Pi, mount persistent storage at `/var/lib/gugum/mysql` and `/var/lib/gugum/minio` before deploying and label the hosting node for both volumes. Back up the MySQL database and MinIO media separately.
 - For Kind, the cluster must be created with the configured host-directory mount and ingress port mappings. Host `8080` maps to ingress port `80`; `8443` maps to `443`. This mapping belongs to the Kind cluster configuration and cannot be added to an existing cluster.
-- Local hosts are `gugum.local` for the API and `media.gugum.local` for signed MinIO requests. Add both to the hosts file as `127.0.0.1`.
-- MinIO CORS allows `http://localhost:5173` and `http://gugum.local:8080`. If the browser origin changes, update CORS and the signed public endpoint together.
+- Kubernetes base manifests sign MinIO URLs for their ingress entry point, `http://media.gugum.local:8080`; non-local deployments must replace it with their browser-reachable MinIO hostname. Local Kind setup overrides the running backend's endpoint to `http://192.168.50.138:8080` and applies `k8s/local/local-minio-ingress.yaml`, whose hostless rule routes requests made to the PC's IP address to MinIO. Docker Compose signs MinIO URLs for `http://localhost:9000`.
+- MinIO CORS allows `http://localhost:5173`, `http://gugum.local:8080`, and the local-LAN Vite origin `http://192.168.50.138:5173`. If the browser origin changes, update CORS and the signed public endpoint together.
 - A Kind node does not automatically see images in the host Docker image store. After `docker build -t gugum-backend:latest backend`, use `kind load docker-image gugum-backend:latest --name gugum`, then restart or roll out the backend deployment when reusing the `latest` tag.
 
 ## Known gaps and change guidance

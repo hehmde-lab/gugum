@@ -1,12 +1,14 @@
 package com.gugum.familyservice.media;
 
 import io.minio.GetPresignedObjectUrlArgs;
+import io.minio.GetObjectArgs;
 import io.minio.MinioClient;
 import io.minio.StatObjectArgs;
 import io.minio.RemoveObjectArgs;
 import io.minio.http.Method;
 import java.util.concurrent.TimeUnit;
 import java.util.Map;
+import java.io.InputStream;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -46,6 +48,15 @@ public class MinioMediaStorage implements MediaStorage {
     @Override
     public String createViewUrl(String objectKey) {
         return presigned(Method.GET, objectKey);
+    }
+
+    @Override
+    public InputStream open(String objectKey) {
+        try {
+            return internalClient.getObject(GetObjectArgs.builder().bucket(bucket).object(objectKey).build());
+        } catch (Exception exception) {
+            throw new MediaStorageException("Unable to read media", exception);
+        }
     }
 
     @Override

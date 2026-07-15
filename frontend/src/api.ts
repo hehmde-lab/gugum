@@ -28,7 +28,7 @@ export type Collection = {
   canContribute: boolean;
   accessList: CollectionAccess[];
 };
-export type Album = { id: number; name: string; description: string | null; createdByEmail: string; createdAt: string; };
+export type Album = { id: number; name: string; description: string | null; noAlbum: boolean; createdByEmail: string; createdAt: string; };
 
 export type Asset = {
   id: string;
@@ -42,7 +42,7 @@ export type Asset = {
 
 export type Memory = {
   id: number;
-  albumId: number | null;
+  albumIds: number[];
   title: string;
   description: string | null;
   createdByEmail: string;
@@ -77,6 +77,17 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
     throw new ApiError(response.status, messages[response.status] ?? 'Не вдалося виконати запит. Спробуйте ще раз.');
   }
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
+}
+
+async function download(path: string, body: unknown, token: string, filename: string) {
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new ApiError(response.status, 'Не вдалося підготувати архів для завантаження.');
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url; link.download = filename; document.body.appendChild(link); link.click(); link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export const api = {
@@ -120,8 +131,16 @@ export const api = {
       method: 'PATCH', body: JSON.stringify({ title, description }),
     }, token);
   },
+  updateAlbumMembership(token: string, collectionId: number, memoryId: number, targetAlbumId: number, operation: 'ADD' | 'MOVE' | 'REMOVE_FROM_ALBUM') {
+    return request<Memory>(`/api/collections/${collectionId}/memories/${memoryId}/album-memberships`, {
+      method: 'POST', body: JSON.stringify({ targetAlbumId, operation }),
+    }, token);
+  },
   deleteMemory(token: string, collectionId: number, memoryId: number) {
     return request<void>(`/api/collections/${collectionId}/memories/${memoryId}`, { method: 'DELETE' }, token);
+  },
+  downloadArchive(token: string, collectionId: number, memoryIds: number[]) {
+    return download(`/api/collections/${collectionId}/memories/download-archive`, { memoryIds }, token, 'gugum-memories.zip');
   },
   createUpload(token: string, collectionId: number, memoryId: number, file: File) {
     return request<UploadUrl>(`/api/collections/${collectionId}/memories/${memoryId}/assets`, {

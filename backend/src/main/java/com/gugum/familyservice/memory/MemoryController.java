@@ -6,7 +6,11 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -17,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import com.gugum.familyservice.collection.RequestActor;
 
 @RestController
@@ -47,6 +52,12 @@ public class MemoryController {
         return memoryService.update(collectionId, memoryId, request.title(), request.description(), RequestActor.from(authentication));
     }
 
+    @PostMapping("/{memoryId}/album-memberships")
+    public MemoryResponse updateAlbumMembership(@PathVariable Long collectionId, @PathVariable Long memoryId,
+            @Valid @RequestBody AlbumMembershipRequest request, Authentication authentication) {
+        return memoryService.updateAlbumMembership(collectionId, memoryId, request.targetAlbumId(), request.operation(), RequestActor.from(authentication));
+    }
+
     @PostMapping("/{memoryId}/assets")
     @ResponseStatus(HttpStatus.CREATED)
     public UploadUrlResponse initiateUpload(@PathVariable Long collectionId, @PathVariable Long memoryId,
@@ -67,6 +78,16 @@ public class MemoryController {
         return memoryService.downloadUrl(collectionId, memoryId, assetId, RequestActor.from(authentication));
     }
 
+    @PostMapping(value = "/download-archive", produces = "application/zip")
+    public ResponseEntity<StreamingResponseBody> downloadArchive(@PathVariable Long collectionId,
+            @Valid @RequestBody DownloadArchiveRequest request, Authentication authentication) {
+        List<MemoryService.ArchiveAsset> assets = memoryService.archiveAssets(collectionId, request.memoryIds(), RequestActor.from(authentication));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"gugum-memories.zip\"")
+                .contentType(MediaType.parseMediaType("application/zip"))
+                .body(output -> memoryService.writeArchive(assets, output));
+    }
+
     @DeleteMapping("/{memoryId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteMemory(@PathVariable Long collectionId, @PathVariable Long memoryId, Authentication authentication) {
@@ -80,10 +101,14 @@ record MemoryRequest(@NotBlank @Size(max = 255) String title, @Size(max = 4000) 
 record UpdateMemoryRequest(@NotBlank @Size(max = 255) String title, @Size(max = 4000) String description) {
 }
 
+record AlbumMembershipRequest(@NotNull Long targetAlbumId, @NotNull AlbumMembershipOperation operation) { }
+
+enum AlbumMembershipOperation { ADD, MOVE, REMOVE_FROM_ALBUM }
+
 record UploadRequest(@NotBlank @Size(max = 512) String filename, @NotBlank @Size(max = 255) String contentType,
                      @jakarta.validation.constraints.Positive long sizeBytes) { }
 
-record MemoryResponse(Long id, Long albumId, String title, String description, String createdByEmail, Instant createdAt,
+record MemoryResponse(Long id, List<Long> albumIds, String title, String description, String createdByEmail, Instant createdAt,
                       List<MemoryAssetResponse> assets) { }
 
 record MemoryAssetResponse(String id, String filename, String contentType, long sizeBytes,
@@ -92,3 +117,5 @@ record MemoryAssetResponse(String id, String filename, String contentType, long 
 record UploadUrlResponse(String assetId, String uploadUrl, String method, Instant expiresAt) { }
 
 record DownloadUrlResponse(String downloadUrl, Instant expiresAt) { }
+
+record DownloadArchiveRequest(@NotNull @Size(min = 1) List<Long> memoryIds) { }
