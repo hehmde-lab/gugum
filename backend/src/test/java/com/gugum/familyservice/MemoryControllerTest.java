@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.gugum.familyservice.memory.MemoryAsset;
+import com.gugum.familyservice.memory.MemoryAssetRepository;
 import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +32,8 @@ class MemoryControllerTest {
     private MockMvc mockMvc;
     @Autowired
     private ObjectMapper objectMapper;
+    @Autowired
+    private MemoryAssetRepository assets;
 
     @Test
     @WithMockUser(username = "owner@gugum.local", roles = "OWNER")
@@ -131,6 +135,58 @@ class MemoryControllerTest {
 
     @Test
     @WithMockUser(username = "owner@gugum.local", roles = "OWNER")
+    void albumSummariesArePagedAndCountOnlyActiveUniqueMemories() throws Exception {
+        String collectionResponse = mockMvc.perform(post("/api/collections")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Album summary fixture\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long collectionId = objectMapper.readTree(collectionResponse).get("id").asLong();
+        long alphaId = createAlbum(collectionId, "Alpha");
+        long betaId = createAlbum(collectionId, "Beta");
+        String firstMemory = mockMvc.perform(post("/api/collections/{collectionId}/memories", collectionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Shared\",\"albumId\":" + alphaId + "}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long sharedMemoryId = objectMapper.readTree(firstMemory).get("id").asLong();
+        for (int index = 0; index < 6; index++) {
+            MemoryAsset asset = new MemoryAsset(sharedMemoryId, "photo-" + index + ".jpg", "image/jpeg", 100L);
+            asset.markReady(100L, "image/jpeg");
+            assets.save(asset);
+        }
+
+        mockMvc.perform(post("/api/collections/{collectionId}/memories/{memoryId}/album-memberships", collectionId, sharedMemoryId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetAlbumId\":" + betaId + ",\"operation\":\"ADD\"}"))
+                .andExpect(status().isOk());
+
+        String deletedMemory = mockMvc.perform(post("/api/collections/{collectionId}/memories", collectionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Deleted\",\"albumId\":" + alphaId + "}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long deletedMemoryId = objectMapper.readTree(deletedMemory).get("id").asLong();
+        mockMvc.perform(delete("/api/collections/{collectionId}/memories/{memoryId}", collectionId, deletedMemoryId))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/collections/{collectionId}/albums/summaries?page=0&size=4", collectionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.totalItems").value(3))
+                .andExpect(jsonPath("$.hasMore").value(false))
+                .andExpect(jsonPath("$.items[0].name").value("Alpha"))
+                .andExpect(jsonPath("$.items[0].activeMemoryCount").value(1))
+                .andExpect(jsonPath("$.items[1].name").value("Beta"))
+                .andExpect(jsonPath("$.items[1].activeMemoryCount").value(1))
+                .andExpect(jsonPath("$.items[0].previews.length()").value(5))
+                .andExpect(jsonPath("$.items[1].previews.length()").value(5))
+                .andExpect(jsonPath("$.items[2].id").value(0))
+                .andExpect(jsonPath("$.items[2].previews.length()").value(0));
+    }
+
+    @Test
+    @WithMockUser(username = "owner@gugum.local", roles = "OWNER")
     void contributorCanAddMoveAndRemoveAlbumMembershipsWithoutDuplicatingTheMemory() throws Exception {
         long firstAlbumId = createAlbum("First album");
         long secondAlbumId = createAlbum("Second album");
@@ -161,7 +217,11 @@ class MemoryControllerTest {
     }
 
     private long createAlbum(String name) throws Exception {
-        String response = mockMvc.perform(post("/api/collections/1/albums")
+        return createAlbum(1L, name);
+    }
+
+    private long createAlbum(long collectionId, String name) throws Exception {
+        String response = mockMvc.perform(post("/api/collections/{collectionId}/albums", collectionId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"" + name + "\"}"))
                 .andExpect(status().isCreated())

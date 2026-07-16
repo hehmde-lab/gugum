@@ -1,5 +1,5 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { api, Album, ApiError, Asset, Collection, DeletedMemory, Memory, Session, User } from './api';
+import { api, Album, AlbumSummary, AlbumSummaryPage, ApiError, Asset, Collection, DeletedMemory, Memory, Session, User } from './api';
 
 const sessionStorageKey = 'gugum-session';
 const formatDate = (value: string) => new Intl.DateTimeFormat('uk-UA', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
@@ -10,7 +10,6 @@ type MemoryView = 'LATEST' | 'ALL';
 type MediaTypeFilter = 'ALL' | 'IMAGE' | 'VIDEO';
 type ActiveDialog = 'MEMORY' | 'COLLECTION' | 'ACCESS' | 'DELETED_MEMORIES' | 'DELETE_MEMORY' | 'DELETE_MEMORY_FROM_ALBUM' | 'DELETE_MEMORIES' | 'DELETE_ACCESS' | 'ALBUM_MEMBERSHIP' | 'BULK_ALBUM_MEMBERSHIP' | 'PERMANENTLY_DELETE_MEMORY' | 'PERMANENTLY_DELETE_MEMORIES' | undefined;
 type MemoryTouchDrag = { memory: Memory; x: number; y: number };
-type AlbumSummary = { album: Album; memories: Memory[] };
 
 function useIsMobile() {
   const [isMobile, setIsMobile] = useState(() => window.matchMedia(mobileViewportQuery).matches);
@@ -449,17 +448,17 @@ function permissionLabel(permission: 'VIEW' | 'CONTRIBUTE') {
   return permission === 'CONTRIBUTE' ? 'перегляд і додавання' : 'лише перегляд';
 }
 
-function AlbumCard({ album, memories, selected, allSelected, onOpen }: { album: Album; memories: Memory[]; selected: boolean; allSelected: boolean; onOpen: () => void }) {
+function AlbumCard({ album, selected, allSelected, onOpen }: { album: AlbumSummary; selected: boolean; allSelected: boolean; onOpen: () => void }) {
   const [receivingDrop, setReceivingDrop] = useState(false);
   const isNoAlbum = album.noAlbum;
-  const previews = memories.flatMap((memory) => memory.assets).filter((asset) => asset.status === 'READY' && asset.viewUrl);
+  const previews = album.previews;
   const primary = previews.find((asset) => asset.contentType.startsWith('image/')) ?? previews[0];
   return <button type="button" data-album-id={album.id} className={`${selected || allSelected ? 'album-card selected-album' : 'album-card'}${isNoAlbum ? ' no-album-card' : ''} drop-target${receivingDrop ? ' receiving-drop' : ''}`} onClick={onOpen} aria-pressed={selected || allSelected} onDragEnter={(event) => { event.preventDefault(); setReceivingDrop(true); }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setReceivingDrop(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setReceivingDrop(false); }} onDrop={(event) => { event.preventDefault(); setReceivingDrop(false); window.dispatchEvent(new CustomEvent<Album>('gugum-album-drop', { detail: album })); }}>
     <div className="album-cover">
       <span className="album-folder-tab" aria-hidden="true">{isNoAlbum ? 'БЕЗ АЛЬБОМУ' : 'АЛЬБОМ'}</span>
       <div className="album-primary">{primary?.contentType.startsWith('image/') ? <img src={primary.viewUrl!} alt="" /> : primary ? <video muted preload="metadata" src={primary.viewUrl!} /> : <span>Без медіа</span>}</div>
-      <div className="album-strip">{previews.slice(1, 5).map((asset) => <span key={asset.id}>{asset.contentType.startsWith('image/') ? <img src={asset.viewUrl!} alt="" /> : <video muted preload="metadata" src={asset.viewUrl!} />}</span>)}</div>
-      <span className="album-memory-count">{memories.length}</span>
+      <div className="album-strip">{previews.slice(1, 5).map((asset) => <span key={asset.assetId}>{asset.contentType.startsWith('image/') ? <img src={asset.viewUrl} alt="" /> : <video muted preload="metadata" src={asset.viewUrl} />}</span>)}</div>
+      <span className="album-memory-count">{album.activeMemoryCount}</span>
       {isNoAlbum && <span className="no-album-badge">Вільні спогади</span>}
       <span className="album-letter-slot" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7.5h16v10H4z" /><path d="m4 8 8 6 8-6" /><path d="M12 14v5" /></svg><span>Відпустіть листа тут</span></span>
     </div>
@@ -585,7 +584,7 @@ function MobileAlbumSlider({ albums, selectedAlbumId, allSelected, onOpen }: { a
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
 
-  return <div className="album-list-window"><div className="albums-grid album-list" ref={gridRef} aria-label="Список альбомів" onScroll={updateScrollProgress}>{albums.map(({ album, memories }) => <AlbumCard key={album.id} album={album} memories={memories} selected={album.id === selectedAlbumId} allSelected={allSelected} onOpen={() => onOpen(album.id)} />)}</div>
+  return <div className="album-list-window"><div className="albums-grid album-list" ref={gridRef} aria-label="Список альбомів" onScroll={updateScrollProgress}>{albums.map((album) => <AlbumCard key={album.id} album={album} selected={album.id === selectedAlbumId} allSelected={allSelected} onOpen={() => onOpen(album.id)} />)}</div>
     <div className="album-slider" aria-label="Гортання альбомів" onPointerDown={beginSliderDrag} onPointerMove={moveSliderDrag} onPointerUp={endSliderDrag} onPointerCancel={endSliderDrag}><div className="album-scroll-track" ref={trackRef}><div className="album-scroll-thumb" ref={thumbRef} style={{ left: `${scrollProgress}%`, width: `${thumbWidthPercent}%` }} /></div></div>
   </div>;
 }
@@ -656,6 +655,7 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
   const [memories, setMemories] = useState<Memory[]>([]);
   const [deletedMemories, setDeletedMemories] = useState<DeletedMemory[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
+  const [albumSummaryPage, setAlbumSummaryPage] = useState<AlbumSummaryPage>({ items: [], page: 0, size: desktopAlbumsPerPage, totalItems: 0, hasMore: false });
   const [selectedAlbumId, setSelectedAlbumId] = useState<number>();
   const [albumPage, setAlbumPage] = useState(0);
   const [memoryView, setMemoryView] = useState<MemoryView>('LATEST');
@@ -689,11 +689,10 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
   const [rolePermission, setRolePermission] = useState<'VIEW' | 'CONTRIBUTE'>('VIEW');
 
   const selected = collections.find((collection) => collection.id === selectedCollectionId);
-  const selectedAlbumName = albums.find((album) => album.id === selectedAlbumId)?.name;
-  const sortedAlbums = albums.map((album) => ({ album, memories: memories.filter((memory) => memory.albumIds.includes(album.id)) }))
-    .sort((left, right) => right.memories.length - left.memories.length || left.album.name.localeCompare(right.album.name, 'uk'));
-  const albumPageCount = Math.max(1, Math.ceil(sortedAlbums.length / albumsPerPage));
-  const visibleAlbums = sortedAlbums.slice(albumPage * albumsPerPage, (albumPage + 1) * albumsPerPage);
+  const selectedAlbumName = albumSummaryPage.items.find((album) => album.id === selectedAlbumId)?.name
+    ?? albums.find((album) => album.id === selectedAlbumId)?.name;
+  const albumPageCount = Math.max(1, Math.ceil(albumSummaryPage.totalItems / albumsPerPage));
+  const visibleAlbums = albumSummaryPage.items;
   const allAlbumsSelected = selectedAlbumId === undefined;
   const albumMemories = selectedAlbumId !== undefined ? memories.filter((memory) => memory.albumIds.includes(selectedAlbumId)) : memories;
   const latestMemories = memories.slice(0, 5);
@@ -753,6 +752,15 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
     }
   }, [handleRequestError, session.accessToken]);
   const loadAlbums = useCallback(async (collectionId: number) => { setAlbums(await api.listAlbums(session.accessToken, collectionId)); }, [session.accessToken]);
+  const loadAlbumSummaries = useCallback(async (collectionId: number, page: number, preserveError = false) => {
+    try {
+      const next = await api.listAlbumSummaries(session.accessToken, collectionId, page);
+      setAlbumSummaryPage(next);
+      if (!preserveError) setError(undefined);
+    } catch (reason) {
+      handleRequestError(reason, 'Не вдалося завантажити альбоми.');
+    }
+  }, [handleRequestError, session.accessToken]);
 
   useEffect(() => { void (async () => { try { await Promise.all([loadCollections(), api.listUsers(session.accessToken).then(setUsers)]); } catch (reason) { handleRequestError(reason, 'Не вдалося завантажити колекції.'); setLoading(false); } })(); }, [handleRequestError, loadCollections, session.accessToken]);
   useEffect(() => {
@@ -761,11 +769,13 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
     setSelectedMemoryIds(new Set());
     setSelectedDeletedMemoryIds(new Set());
     setDeletedMemories([]);
+    setAlbums([]);
+    setAlbumSummaryPage({ items: [], page: 0, size: albumsPerPage, totalItems: 0, hasMore: false });
     setMemoryView('LATEST');
   }, [selectedCollectionId]);
   useEffect(() => { setAlbumPage((current) => Math.min(current, albumPageCount - 1)); }, [albumPageCount]);
   useEffect(() => { if (selectedCollectionId) void loadMemories(selectedCollectionId); }, [loadMemories, selectedCollectionId]);
-  useEffect(() => { if (selectedCollectionId) void loadAlbums(selectedCollectionId); }, [loadAlbums, selectedCollectionId]);
+  useEffect(() => { if (selectedCollectionId) void loadAlbumSummaries(selectedCollectionId, albumPage); }, [albumPage, loadAlbumSummaries, selectedCollectionId]);
   useEffect(() => {
     if (selectedCollectionId && activeDialog === 'DELETED_MEMORIES') void loadDeletedMemories(selectedCollectionId);
   }, [activeDialog, loadDeletedMemories, selectedCollectionId]);
@@ -801,7 +811,7 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
         }
       }
       setTitle(''); setDescription(''); setFiles([]); setMemoryAlbumChoice('NEW'); setNewAlbumName(''); if (fileInput.current) fileInput.current.value = '';
-      await Promise.all([loadMemories(selected.id), loadAlbums(selected.id)]); setActiveDialog(undefined);
+      await Promise.all([loadMemories(selected.id), loadAlbums(selected.id), loadAlbumSummaries(selected.id, albumPage)]); setActiveDialog(undefined);
     } catch (reason) { handleRequestError(reason, 'Не вдалося зберегти спогад.'); await loadMemories(selected.id, true); }
     finally { setSaving(false); }
   }
@@ -839,6 +849,7 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
       const updated = await api.updateAlbumMembership(session.accessToken, selected.id, albumMembershipChange.memory.id, albumMembershipChange.target.id, operation);
       setMemories((current) => current.map((memory) => memory.id === updated.id ? updated : memory));
       setMemoryToView((current) => current?.memory.id === updated.id ? { ...current, memory: updated } : current);
+      await loadAlbumSummaries(selected.id, albumPage, true);
       setActiveDialog(undefined); setAlbumMembershipChange(undefined);
     } catch (reason) { handleRequestError(reason, 'Не вдалося змінити альбоми спогаду.'); }
     finally { setSaving(false); }
@@ -854,7 +865,7 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
     };
     const albumAt = (x: number, y: number) => {
       const card = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-album-id]');
-      const album = card && albums.find((candidate) => candidate.id === Number(card.dataset.albumId));
+      const album = card && albumSummaryPage.items.find((candidate) => candidate.id === Number(card.dataset.albumId));
       const nextTouchAlbumCard = album && card ? card : undefined;
       if (nextTouchAlbumCard !== touchAlbumCard) {
         clearTouchAlbum();
@@ -898,7 +909,7 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
     window.addEventListener('gugum-memory-touch-drag-end', endTouchDrag);
     window.addEventListener('gugum-album-drop', dropIntoAlbum);
     return () => { stopTouchAutoScroll(); clearTouchAlbum(); window.removeEventListener('gugum-memory-drag', rememberDraggedMemory); window.removeEventListener('gugum-memory-drag-preview', showDragPreview); window.removeEventListener('dragover', moveDragPreview); window.removeEventListener('gugum-memory-drag-end', hideDragPreview); window.removeEventListener('gugum-memory-touch-drag-start', moveTouchDragPreview); window.removeEventListener('gugum-memory-touch-drag-move', moveTouchDragPreview); window.removeEventListener('gugum-memory-touch-drag-end', endTouchDrag); window.removeEventListener('gugum-album-drop', dropIntoAlbum); };
-  }, [albums, requestAlbumDrop]);
+  }, [albumSummaryPage.items, requestAlbumDrop]);
   async function updateMemoryDetails(memoryId: number, updatedTitle: string, updatedDescription: string) {
     if (!selected) return;
     try {
@@ -930,7 +941,7 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
       await Promise.all(memoryIds.map((memoryId) =>
         api.restoreMemory(session.accessToken, selected.id, memoryId)));
       setSelectedDeletedMemoryIds(new Set());
-      await Promise.all([loadMemories(selected.id), loadDeletedMemories(selected.id)]);
+      await Promise.all([loadMemories(selected.id), loadDeletedMemories(selected.id), loadAlbumSummaries(selected.id, albumPage)]);
     } catch (reason) {
       handleRequestError(reason, 'Не вдалося відновити вибрані спогади.');
       await loadDeletedMemories(selected.id, true);
@@ -958,7 +969,7 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
       setSelectedDeletedMemoryIds(new Set());
       setDeletedMemoryToDelete(undefined);
       setActiveDialog('DELETED_MEMORIES');
-      await loadDeletedMemories(selected.id);
+      await Promise.all([loadDeletedMemories(selected.id), loadAlbumSummaries(selected.id, albumPage)]);
     } catch (reason) {
       handleRequestError(reason, 'Не вдалося остаточно видалити спогади. Спробуйте ще раз.');
       await loadDeletedMemories(selected.id, true);
@@ -969,8 +980,9 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
   function requestSelectedMemoriesDeletion() {
     if (selectedMemoryIds.size > 0) setActiveDialog('DELETE_MEMORIES');
   }
-  function requestBulkAlbumMembership() {
+  async function requestBulkAlbumMembership() {
     if (selectedMemoryIds.size === 0) return;
+    if (selected) await loadAlbums(selected.id);
     const firstNamedAlbum = albums.find((album) => !album.noAlbum);
     setBulkAlbumTargetId(firstNamedAlbum?.id ?? 0);
     setBulkAlbumOperation(firstNamedAlbum ? 'ADD' : 'MOVE');
@@ -990,6 +1002,7 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
       setMemories((current) => current.map((memory) => updatedById.get(memory.id) ?? memory));
       setMemoryToView((current) => current && updatedById.has(current.memory.id)
         ? { ...current, memory: updatedById.get(current.memory.id)! } : current);
+      await loadAlbumSummaries(selected.id, albumPage, true);
       setActiveDialog(undefined);
     } catch (reason) { handleRequestError(reason, 'Не вдалося змінити альбоми вибраних спогадів.'); await loadMemories(selected.id, true); }
     finally { setSaving(false); }
@@ -1011,6 +1024,7 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
       await api.deleteMemory(session.accessToken, selected.id, memoryToDelete.id);
       setMemories((current) => current.filter((memory) => memory.id !== memoryToDelete.id));
       setSelectedMemoryIds((current) => { const next = new Set(current); next.delete(memoryToDelete.id); return next; });
+      await loadAlbumSummaries(selected.id, albumPage, true);
       setMemoryToDelete(undefined); setMemoryToView(undefined); setActiveDialog(undefined);
       requestAnimationFrame(() => window.scrollTo(0, scrollPosition));
     }
@@ -1023,6 +1037,7 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
     try {
       const updated = await api.updateAlbumMembership(session.accessToken, selected.id, memoryToDelete.id, selectedAlbumId, 'REMOVE_FROM_ALBUM');
       setMemories((current) => current.map((memory) => memory.id === updated.id ? updated : memory));
+      await loadAlbumSummaries(selected.id, albumPage, true);
       setMemoryToDelete(undefined); setMemoryToView(undefined); setActiveDialog(undefined);
     } catch (reason) { handleRequestError(reason, 'Не вдалося прибрати спогад з альбому.'); }
     finally { setSaving(false); }
@@ -1035,6 +1050,7 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
       const scrollPosition = window.scrollY;
       await Promise.all(ids.map((memoryId) => api.deleteMemory(session.accessToken, selected.id, memoryId)));
       setMemories((current) => current.filter((memory) => !selectedMemoryIds.has(memory.id)));
+      await loadAlbumSummaries(selected.id, albumPage, true);
       setSelectedMemoryIds(new Set()); setActiveDialog(undefined);
       requestAnimationFrame(() => window.scrollTo(0, scrollPosition));
     }
@@ -1059,12 +1075,12 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
         {!selected && !loading && error && <p className="form-error" role="alert">{error}</p>}
         {!selected && loading && <p className="muted">Завантажуємо колекції…</p>}
         {selected && <><section className="section-heading collection-title"><div><p className="eyebrow">{selected.global ? 'Спільна колекція' : 'Колекція'}</p><h2>{selected.name}</h2>{selected.description && <p className="muted">{selected.description}</p>}</div>{(selected.canManage || selected.canContribute) && <div className="collection-title-actions">{selected.canContribute && <button type="button" className="workspace-icon-action deleted-memories-action" onClick={() => setActiveDialog('DELETED_MEMORIES')} aria-label="Відкрити видалені спогади" title="Видалені спогади"><DeletedMemoriesIcon /></button>}{selected.canManage && <button type="button" className="workspace-icon-action collection-access-button" onClick={() => setActiveDialog('ACCESS')} aria-label="Керувати доступом" title="Керувати доступом"><AccessIcon /></button>}</div>}</section>
-          {selected.canContribute && <section className="action-banner"><div><p className="eyebrow">Новий спогад</p><h2>Збережіть момент</h2></div><button type="button" className="workspace-icon-action add-memory-action" onClick={() => { setMemoryAlbumChoice(selectedAlbumId ?? 0); setActiveDialog('MEMORY'); }} aria-label="Додати спогад" title="Додати спогад"><AddMemoryIcon /></button></section>}
-          <section className="albums-section"><div className="section-heading"><div><p className="eyebrow">Альбоми</p></div><div className="album-actions"><button type="button" className={allAlbumsSelected ? 'secondary all-albums-button active' : 'secondary all-albums-button'} onClick={showAllMemories} aria-pressed={allAlbumsSelected}>Усі альбоми</button>{!isMobile && <div className="album-page-controls" aria-label="Гортання альбомів"><button type="button" className="secondary icon-button" onClick={() => setAlbumPage((current) => Math.max(0, current - 1))} disabled={albumPage === 0} aria-label={`Попередні ${albumsPerPage} альбомів`}>‹</button><span aria-live="polite">{albumPage + 1} / {albumPageCount}</span><button type="button" className="secondary icon-button" onClick={() => setAlbumPage((current) => Math.min(albumPageCount - 1, current + 1))} disabled={albumPage >= albumPageCount - 1} aria-label={`Наступні ${albumsPerPage} альбомів`}>›</button></div>}</div></div>{isMobile ? <MobileAlbumSlider albums={sortedAlbums} selectedAlbumId={selectedAlbumId} allSelected={allAlbumsSelected} onOpen={selectAlbum} /> : <div className="albums-grid">{visibleAlbums.map(({ album, memories: albumMemories }) => <AlbumCard key={album.id} album={album} memories={albumMemories} selected={album.id === selectedAlbumId} allSelected={allAlbumsSelected} onOpen={() => selectAlbum(album.id)} />)}</div>}</section>
+          {selected.canContribute && <section className="action-banner"><div><p className="eyebrow">Новий спогад</p><h2>Збережіть момент</h2></div><button type="button" className="workspace-icon-action add-memory-action" onClick={() => { void loadAlbums(selected.id).then(() => { setMemoryAlbumChoice(selectedAlbumId ?? 0); setActiveDialog('MEMORY'); }); }} aria-label="Додати спогад" title="Додати спогад"><AddMemoryIcon /></button></section>}
+          <section className="albums-section"><div className="section-heading"><div><p className="eyebrow">Альбоми</p></div><div className="album-actions"><button type="button" className={allAlbumsSelected ? 'secondary all-albums-button active' : 'secondary all-albums-button'} onClick={showAllMemories} aria-pressed={allAlbumsSelected}>Усі альбоми</button><div className="album-page-controls" aria-label="Гортання альбомів"><button type="button" className="secondary icon-button" onClick={() => setAlbumPage((current) => Math.max(0, current - 1))} disabled={albumPage === 0} aria-label={`Попередні ${albumsPerPage} альбомів`}>‹</button><span aria-live="polite">{albumPage + 1} / {albumPageCount}</span><button type="button" className="secondary icon-button" onClick={() => setAlbumPage((current) => Math.min(albumPageCount - 1, current + 1))} disabled={albumPage >= albumPageCount - 1} aria-label={`Наступні ${albumsPerPage} альбомів`}>›</button></div></div></div>{isMobile ? <MobileAlbumSlider albums={visibleAlbums} selectedAlbumId={selectedAlbumId} allSelected={allAlbumsSelected} onOpen={selectAlbum} /> : <div className="albums-grid">{visibleAlbums.map((album) => <AlbumCard key={album.id} album={album} selected={album.id === selectedAlbumId} allSelected={allAlbumsSelected} onOpen={() => selectAlbum(album.id)} />)}</div>}</section>
           <section className={memoryView === 'LATEST' ? 'memory-feed latest-memory-feed' : 'memory-feed'} aria-label={`Спогади в колекції ${selected.name}`}>
             <div className="section-heading memories-heading">
               <div><p className="eyebrow">Огляд колекції</p></div>
-              <div className="collection-overview-actions">{memoryView === 'ALL' && <div className="bulk-action-controls" aria-label="Дії з вибраними спогадами"><span className="bulk-selection-count" aria-live="polite">{selectedMemoryIds.size}</span><button type="button" className="bulk-icon-action" onClick={() => setSelectedMemoryIds(new Set())} disabled={selectedMemoryIds.size === 0} aria-label="Очистити вибір" title="Очистити вибір"><ClearSelectionIcon /></button><button type="button" className="bulk-icon-action download" onClick={downloadSelectedMemories} disabled={selectedDownloadCount === 0} aria-label={`Завантажити файли з вибраних спогадів: ${selectedDownloadCount}`} title="Завантажити вибрані"><DownloadIcon /></button>{selected.canContribute && <button type="button" className="bulk-icon-action album" onClick={requestBulkAlbumMembership} disabled={selectedMemoryIds.size === 0} aria-label={`Додати або перемістити вибрані спогади до альбому: ${selectedMemoryIds.size}`} title="Додати або перемістити до альбому"><AlbumMembershipIcon /></button>}{selected.canContribute && <button type="button" className="bulk-icon-action danger" onClick={requestSelectedMemoriesDeletion} disabled={selectedMemoryIds.size === 0} aria-label={`Видалити вибрані спогади: ${selectedMemoryIds.size}`} title="Видалити вибрані"><DeleteIcon /></button>}</div>}<button type="button" className="secondary collection-refresh-button overview-refresh-button" onClick={() => void loadMemories(selected.id)} disabled={loading} aria-label="Оновити колекцію" title="Оновити колекцію"><span className="collection-refresh-icon" aria-hidden="true">↻</span></button>{!loading && <span className="memory-count">{memories.length}</span>}</div>
+              <div className="collection-overview-actions">{memoryView === 'ALL' && <div className="bulk-action-controls" aria-label="Дії з вибраними спогадами"><span className="bulk-selection-count" aria-live="polite">{selectedMemoryIds.size}</span><button type="button" className="bulk-icon-action" onClick={() => setSelectedMemoryIds(new Set())} disabled={selectedMemoryIds.size === 0} aria-label="Очистити вибір" title="Очистити вибір"><ClearSelectionIcon /></button><button type="button" className="bulk-icon-action download" onClick={downloadSelectedMemories} disabled={selectedDownloadCount === 0} aria-label={`Завантажити файли з вибраних спогадів: ${selectedDownloadCount}`} title="Завантажити вибрані"><DownloadIcon /></button>{selected.canContribute && <button type="button" className="bulk-icon-action album" onClick={() => void requestBulkAlbumMembership()} disabled={selectedMemoryIds.size === 0} aria-label={`Додати або перемістити вибрані спогади до альбому: ${selectedMemoryIds.size}`} title="Додати або перемістити до альбому"><AlbumMembershipIcon /></button>}{selected.canContribute && <button type="button" className="bulk-icon-action danger" onClick={requestSelectedMemoriesDeletion} disabled={selectedMemoryIds.size === 0} aria-label={`Видалити вибрані спогади: ${selectedMemoryIds.size}`} title="Видалити вибрані"><DeleteIcon /></button>}</div>}<button type="button" className="secondary collection-refresh-button overview-refresh-button" onClick={() => void Promise.all([loadMemories(selected.id), loadAlbumSummaries(selected.id, albumPage)])} disabled={loading} aria-label="Оновити колекцію" title="Оновити колекцію"><span className="collection-refresh-icon" aria-hidden="true">↻</span></button>{!loading && <span className="memory-count">{memories.length}</span>}</div>
             </div>
             <div className="memory-view-controls">
               <div className="view-tabs" role="tablist" aria-label="Вигляд спогадів"><button type="button" role="tab" aria-selected={memoryView === 'LATEST'} className={memoryView === 'LATEST' ? 'active' : ''} onClick={() => setMemoryView('LATEST')}>Останні</button><button type="button" role="tab" aria-selected={memoryView === 'ALL'} className={memoryView === 'ALL' ? 'active' : ''} onClick={() => setMemoryView('ALL')} title={selectedAlbumName}>{selectedAlbumName ?? 'Усі спогади'}</button></div>

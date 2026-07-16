@@ -29,6 +29,9 @@ export type Collection = {
   accessList: CollectionAccess[];
 };
 export type Album = { id: number; name: string; description: string | null; noAlbum: boolean; createdByEmail: string; createdAt: string; };
+export type AlbumPreview = { memoryId: number; assetId: string; contentType: string; viewUrl: string; };
+export type AlbumSummary = Album & { activeMemoryCount: number; previews: AlbumPreview[]; };
+export type AlbumSummaryPage = { items: AlbumSummary[]; page: number; size: number; totalItems: number; hasMore: boolean; };
 
 export type Asset = {
   id: string;
@@ -108,6 +111,9 @@ export const api = {
     return request<Collection[]>('/api/collections', {}, token);
   },
   listAlbums(token: string, collectionId: number) { return request<Album[]>(`/api/collections/${collectionId}/albums`, {}, token); },
+  listAlbumSummaries(token: string, collectionId: number, page = 0) {
+    return request<AlbumSummaryPage>(`/api/collections/${collectionId}/albums/summaries?page=${page}&size=4`, {}, token);
+  },
   createAlbum(token: string, collectionId: number, name: string, description: string) { return request<Album>(`/api/collections/${collectionId}/albums`, { method: 'POST', body: JSON.stringify({ name, description }) }, token); },
   createCollection(token: string, name: string, description: string) {
     return request<Collection>('/api/collections', { method: 'POST', body: JSON.stringify({ name, description }) }, token);
