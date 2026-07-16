@@ -187,6 +187,49 @@ class MemoryControllerTest {
 
     @Test
     @WithMockUser(username = "owner@gugum.local", roles = "OWNER")
+    void latestAndPreviewFeedsAreBoundedFilteredAndCursorBased() throws Exception {
+        String collectionResponse = mockMvc.perform(post("/api/collections")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Preview feed fixture\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long collectionId = objectMapper.readTree(collectionResponse).get("id").asLong();
+        long images = createAlbum(collectionId, "Images");
+        long videos = createAlbum(collectionId, "Videos");
+        long firstMemory = createMemory(collectionId, "First", images);
+        long secondMemory = createMemory(collectionId, "Second", videos);
+        long textOnlyMemory = createMemory(collectionId, "Text only", images);
+        assets.save(readyAsset(firstMemory, "one.jpg", "image/jpeg"));
+        assets.save(readyAsset(firstMemory, "two.jpg", "image/jpeg"));
+        assets.save(readyAsset(secondMemory, "clip.mp4", "video/mp4"));
+
+        mockMvc.perform(get("/api/collections/{collectionId}/memories/latest", collectionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].assets.length()").value(0));
+
+        String firstChunk = mockMvc.perform(get("/api/collections/{collectionId}/memories/previews?size=2", collectionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.totalItems").value(4))
+                .andExpect(jsonPath("$.hasMore").value(true))
+                .andReturn().getResponse().getContentAsString();
+        String cursor = objectMapper.readTree(firstChunk).get("nextCursor").asText();
+
+        mockMvc.perform(get("/api/collections/{collectionId}/memories/previews?size=2&cursor=" + cursor, collectionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.hasMore").value(false));
+
+        mockMvc.perform(get("/api/collections/{collectionId}/memories/previews?albumId=" + images + "&mediaType=IMAGE", collectionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(2))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].memory.assets[0].downloadUrl").value(nullValue()));
+    }
+
+    @Test
+    @WithMockUser(username = "owner@gugum.local", roles = "OWNER")
     void contributorCanAddMoveAndRemoveAlbumMembershipsWithoutDuplicatingTheMemory() throws Exception {
         long firstAlbumId = createAlbum("First album");
         long secondAlbumId = createAlbum("Second album");
@@ -227,5 +270,20 @@ class MemoryControllerTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return objectMapper.readTree(response).get("id").asLong();
+    }
+
+    private long createMemory(long collectionId, String title, long albumId) throws Exception {
+        String response = mockMvc.perform(post("/api/collections/{collectionId}/memories", collectionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"" + title + "\",\"albumId\":" + albumId + "}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(response).get("id").asLong();
+    }
+
+    private MemoryAsset readyAsset(long memoryId, String filename, String contentType) {
+        MemoryAsset asset = new MemoryAsset(memoryId, filename, contentType, 100L);
+        asset.markReady(100L, contentType);
+        return asset;
     }
 }

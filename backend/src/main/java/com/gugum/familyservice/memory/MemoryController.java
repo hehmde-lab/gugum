@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import com.gugum.familyservice.collection.RequestActor;
 
@@ -44,6 +45,21 @@ public class MemoryController {
     @GetMapping
     public List<MemoryResponse> listMemories(@PathVariable Long collectionId, Authentication authentication) {
         return memoryService.list(collectionId, RequestActor.from(authentication));
+    }
+
+    @GetMapping("/latest")
+    public List<MemoryResponse> latestMemories(@PathVariable Long collectionId, Authentication authentication) {
+        return memoryService.latest(collectionId, RequestActor.from(authentication));
+    }
+
+    @GetMapping("/previews")
+    public MemoryPreviewChunkResponse previewMemories(@PathVariable Long collectionId,
+            @RequestParam(required = false) Long albumId,
+            @RequestParam(defaultValue = "ALL") MemoryPreviewMediaType mediaType,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(defaultValue = "36") int size,
+            Authentication authentication) {
+        return memoryService.previews(collectionId, albumId, mediaType, cursor, size, RequestActor.from(authentication));
     }
 
     @GetMapping("/deleted")
@@ -136,6 +152,13 @@ record DeletedMemoryResponse(Long id, List<Long> albumIds, String title, String 
 
 record MemoryAssetResponse(String id, String filename, String contentType, long sizeBytes,
                            MemoryAssetStatus status, String viewUrl, String downloadUrl) { }
+
+record MemoryPreviewItemResponse(MemoryResponse memory, String assetId) { }
+
+record MemoryPreviewChunkResponse(List<MemoryPreviewItemResponse> items, String nextCursor, boolean hasMore,
+                                  long totalItems) { }
+
+enum MemoryPreviewMediaType { ALL, IMAGE, VIDEO }
 
 record UploadUrlResponse(String assetId, String uploadUrl, String method, Instant expiresAt) { }
 

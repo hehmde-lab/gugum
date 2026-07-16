@@ -22,6 +22,12 @@ public class MemoryExceptionHandler {
         return Map.of("error", exception.getMessage());
     }
 
+    @ExceptionHandler(MemoryService.InvalidPreviewCursorException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Map<String, String> handleInvalidPreviewCursor() {
+        return Map.of("error", "The preview cursor is invalid");
+    }
+
     @ExceptionHandler(MemoryService.DeletedMemoryExpiredException.class)
     @ResponseStatus(HttpStatus.GONE)
     public Map<String, String> handleDeletedMemoryExpired() {

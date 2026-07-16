@@ -53,6 +53,9 @@ export type Memory = {
   assets: Asset[];
 };
 
+export type MemoryPreviewItem = { memory: Memory; assetId: string | null; };
+export type MemoryPreviewChunk = { items: MemoryPreviewItem[]; nextCursor: string | null; hasMore: boolean; totalItems: number; };
+
 export type DeletedMemory = Memory & {
   deletedByEmail: string;
   deletedAt: string;
@@ -133,6 +136,15 @@ export const api = {
   },
   listMemories(token: string, collectionId: number) {
     return request<Memory[]>(`/api/collections/${collectionId}/memories`, {}, token);
+  },
+  listLatestMemories(token: string, collectionId: number) {
+    return request<Memory[]>(`/api/collections/${collectionId}/memories/latest`, {}, token);
+  },
+  listMemoryPreviews(token: string, collectionId: number, options: { albumId?: number; mediaType: 'ALL' | 'IMAGE' | 'VIDEO'; cursor?: string | null; size?: number }) {
+    const query = new URLSearchParams({ mediaType: options.mediaType, size: String(options.size ?? 36) });
+    if (options.albumId !== undefined) query.set('albumId', String(options.albumId));
+    if (options.cursor) query.set('cursor', options.cursor);
+    return request<MemoryPreviewChunk>(`/api/collections/${collectionId}/memories/previews?${query}`, {}, token);
   },
   listDeletedMemories(token: string, collectionId: number) {
     return request<DeletedMemory[]>(`/api/collections/${collectionId}/memories/deleted`, {}, token);
