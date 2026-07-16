@@ -19,13 +19,14 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             select item.memory_id as memoryId, item.title as title, item.description as description,
                    item.created_by_email as createdByEmail, item.created_at as createdAt,
                    item.asset_id as assetId, item.filename as filename, item.content_type as contentType,
-                   item.size_bytes as sizeBytes, item.asset_created_at as assetCreatedAt, item.object_key as objectKey
+                   item.size_bytes as sizeBytes, item.asset_created_at as assetCreatedAt, item.preview_object_key as previewObjectKey,
+                   item.preview_status as previewStatus
             from (
                 select memory.id as memory_id, memory.title, memory.content as description,
                        memory.created_by_email, memory.created_at, asset.id as asset_id,
                        asset.original_filename as filename, asset.content_type,
                        coalesce(asset.uploaded_size_bytes, asset.expected_size_bytes) as size_bytes,
-                       asset.created_at as asset_created_at, asset.object_key
+                       asset.created_at as asset_created_at, asset.preview_small_object_key as preview_object_key, asset.preview_status
                 from memories memory
                 join memory_assets asset on asset.memory_id = memory.id and asset.status = 'READY'
                 where memory.collection_id = :collectionId and memory.deleted_at is null
@@ -42,7 +43,7 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                 select memory.id as memory_id, memory.title, memory.content as description,
                        memory.created_by_email, memory.created_at, null as asset_id, null as filename,
                        null as content_type, null as size_bytes, timestamp '1970-01-01 00:00:00' as asset_created_at,
-                       null as object_key
+                       null as preview_object_key, null as preview_status
                 from memories memory
                 where memory.collection_id = :collectionId and memory.deleted_at is null
                   and :mediaPrefix is null
@@ -98,7 +99,8 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
         String getContentType();
         Long getSizeBytes();
         Instant getAssetCreatedAt();
-        String getObjectKey();
+        String getPreviewObjectKey();
+        String getPreviewStatus();
     }
 
     interface MemoryAlbumMembershipProjection {

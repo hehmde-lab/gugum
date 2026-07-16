@@ -29,7 +29,7 @@ export type Collection = {
   accessList: CollectionAccess[];
 };
 export type Album = { id: number; name: string; description: string | null; noAlbum: boolean; createdByEmail: string; createdAt: string; };
-export type AlbumPreview = { memoryId: number; assetId: string; contentType: string; viewUrl: string; };
+export type AlbumPreview = { memoryId: number; assetId: string; contentType: string; viewUrl: string | null; };
 export type AlbumSummary = Album & { activeMemoryCount: number; previews: AlbumPreview[]; };
 export type AlbumSummaryPage = { items: AlbumSummary[]; page: number; size: number; totalItems: number; hasMore: boolean; };
 
@@ -41,6 +41,8 @@ export type Asset = {
   status: 'PENDING_UPLOAD' | 'READY';
   viewUrl: string | null;
   downloadUrl: string | null;
+  previewUrl: string | null;
+  previewStatus: 'NOT_REQUESTED' | 'PENDING' | 'PROCESSING' | 'READY' | 'FAILED';
 };
 
 export type Memory = {
@@ -137,6 +139,9 @@ export const api = {
   },
   listMemories(token: string, collectionId: number) {
     return request<Memory[]>(`/api/collections/${collectionId}/memories`, {}, token);
+  },
+  getMemory(token: string, collectionId: number, memoryId: number) {
+    return request<Memory>(`/api/collections/${collectionId}/memories/${memoryId}`, {}, token);
   },
   listLatestMemories(token: string, collectionId: number) {
     return request<Memory[]>(`/api/collections/${collectionId}/memories/latest`, {}, token);

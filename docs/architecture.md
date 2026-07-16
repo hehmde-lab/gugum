@@ -80,7 +80,7 @@ memory     1 ── * memory_asset
 - `memory_assets` holds the object key, original filename, declared and uploaded media details, status, and time. Its server-generated key is `families/single/memories/{memoryId}/{assetId}`.
 - Asset status is either `PENDING_UPLOAD` or `READY`.
 
-Flyway migrations currently progress from `V1` through `V10`: initial memories; users/audit fields; assets; collections/grants; albums and `memories.album_id`; required album assignment with a legacy album for existing memories; optional memory descriptions; the persisted system no-album marker/backfill; `memory_albums` for multiple album memberships; and deleted-memory audit and retention fields.
+Flyway migrations currently progress from `V1` through `V11`: initial memories; users/audit fields; assets; collections/grants; albums and `memories.album_id`; required album assignment with a legacy album for existing memories; optional memory descriptions; the persisted system no-album marker/backfill; `memory_albums` for multiple album memberships; deleted-memory audit and retention fields; and persisted small/medium preview keys plus their processing state.
 
 ## Media upload, viewing, and deletion lifecycle
 
@@ -90,7 +90,9 @@ Only `image/*` and `video/*` MIME types are accepted. The maximum configured dec
 2. It calls the asset-initiation endpoint with filename, MIME type, and size. The backend creates a `PENDING_UPLOAD` record and returns a 15-minute signed `PUT` URL.
 3. The browser uploads directly to the MinIO host. It never receives MinIO credentials.
 4. The UI calls the completion endpoint. The backend `stat`s the object, verifies the expected byte count, and marks the asset `READY`.
-5. On memory listing, the backend gives each ready asset a 15-minute signed view URL and a signed download URL. The frontend displays or downloads these URLs directly.
+5. Completion enqueues a single-worker preview job and returns immediately. FFmpeg creates private 480px and 1280px WebP variants (or video poster variants), stores them under server-generated keys, and records its state. Existing ready assets are backfilled one at a time on a configurable interval.
+6. Album cards, feeds, adjacent-memory decoration, and deleted-memory cards use the signed small preview URL when it is ready. A missing or failed preview renders a neutral placeholder; it does not prevent opening the original media.
+7. `GET /api/collections/{id}/memories/{memoryId}` returns focused-memory details with signed original URLs. The browser requests it only when opening a memory; browse endpoints contain no original-media URL.
 
 `PENDING_UPLOAD` is not automatically synchronized with MinIO. A failed upload, closed browser, or failed completion can therefore leave stale metadata or an orphan object; reconciliation is intentionally tracked in the backlog.
 
@@ -131,6 +133,7 @@ All endpoints except health and login require `Authorization: Bearer <token>`.
 | `GET`, `POST` | `/api/collections/{id}/memories` | `VIEW` / `CONTRIBUTE` | List deduplicated memories / create metadata. POST requires an `albumId` from the same collection; responses expose `albumIds`. |
 | `GET` | `/api/collections/{id}/memories/latest` | `VIEW` | Latest five lightweight memory previews. |
 | `GET` | `/api/collections/{id}/memories/previews?albumId={id}&mediaType={ALL\|IMAGE\|VIDEO}&cursor={opaque}&size={1..60}` | `VIEW` | Cursor-based All memories asset-card feed. Responses include `items`, `nextCursor`, `hasMore`, and `totalItems`; the default chunk size is 36 and the configurable server maximum is 60. |
+| `GET` | `/api/collections/{id}/memories/{memoryId}` | `VIEW` | Focused memory details, including fresh signed original-media URLs. |
 | `PATCH` | `/api/collections/{id}/memories/{memoryId}` | `CONTRIBUTE` | Update a memory's title and optional description. |
 | `POST` | `/api/collections/{id}/memories/{memoryId}/album-memberships` | `CONTRIBUTE` | Add, move, or remove a membership without copying media. |
 | `DELETE` | `/api/collections/{id}/memories/{memoryId}` | `CONTRIBUTE` | Move an active memory to deleted memories for seven days. |
@@ -160,6 +163,9 @@ The defaults in `application.properties` use an in-memory H2 database. The `k8s`
 | `GUGUM_MEDIA_MAX_UPLOAD_BYTES` | Maximum declared media size, default 5 GiB. |
 | `GUGUM_DELETED_MEMORY_CLEANUP_INTERVAL_MS` | Interval between expired-memory cleanup runs, default one hour. |
 | `GUGUM_MEMORY_PREVIEW_FEED_MAX_SIZE` | Maximum All memories preview descriptors returned by one chunk, default 60. |
+| `GUGUM_MEDIA_PREVIEW_MAX_SOURCE_BYTES` | Largest original accepted by the bounded preview worker, default 1 GiB. Larger originals remain available without a browse preview. |
+| `GUGUM_MEDIA_PREVIEW_TIMEOUT_SECONDS` | FFmpeg timeout for one preview variant, default 60 seconds. |
+| `GUGUM_MEDIA_PREVIEW_BACKFILL_INTERVAL_MS` | Delay between retry/backfill jobs, default 15 minutes. |
 
 Useful local commands:
 

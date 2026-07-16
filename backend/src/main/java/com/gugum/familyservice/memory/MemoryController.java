@@ -52,6 +52,12 @@ public class MemoryController {
         return memoryService.latest(collectionId, RequestActor.from(authentication));
     }
 
+    @GetMapping("/{memoryId}")
+    public MemoryResponse memory(@PathVariable Long collectionId, @PathVariable Long memoryId,
+            Authentication authentication) {
+        return memoryService.get(collectionId, memoryId, RequestActor.from(authentication));
+    }
+
     @GetMapping("/previews")
     public MemoryPreviewChunkResponse previewMemories(@PathVariable Long collectionId,
             @RequestParam(required = false) Long albumId,
@@ -151,7 +157,8 @@ record DeletedMemoryResponse(Long id, List<Long> albumIds, String title, String 
                              Instant deletedAt, Instant purgeAt, List<MemoryAssetResponse> assets) { }
 
 record MemoryAssetResponse(String id, String filename, String contentType, long sizeBytes,
-                           MemoryAssetStatus status, String viewUrl, String downloadUrl) { }
+                           MemoryAssetStatus status, String viewUrl, String downloadUrl, String previewUrl,
+                           PreviewStatus previewStatus) { }
 
 record MemoryPreviewItemResponse(MemoryResponse memory, String assetId) { }
 

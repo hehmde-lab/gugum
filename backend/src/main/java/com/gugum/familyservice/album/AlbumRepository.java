@@ -30,9 +30,9 @@ public interface AlbumRepository extends JpaRepository<Album, Long> {
 
     @Query(value = """
             select ranked.album_id as albumId, ranked.id as id, ranked.memory_id as memoryId,
-                   ranked.content_type as contentType, ranked.object_key as objectKey
+                   ranked.content_type as contentType, ranked.preview_small_object_key as previewObjectKey
             from (
-                select membership.album_id, asset.id, asset.memory_id, asset.content_type, asset.object_key,
+                select membership.album_id, asset.id, asset.memory_id, asset.content_type, asset.preview_small_object_key,
                        row_number() over (
                            partition by membership.album_id
                            order by memory.created_at desc, memory.id desc, asset.created_at asc, asset.id asc
@@ -63,6 +63,6 @@ public interface AlbumRepository extends JpaRepository<Album, Long> {
         String getId();
         Long getMemoryId();
         String getContentType();
-        String getObjectKey();
+        String getPreviewObjectKey();
     }
 }

@@ -2,6 +2,7 @@ package com.gugum.familyservice.memory;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Collection;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -10,13 +11,15 @@ import org.springframework.data.repository.query.Param;
 public interface MemoryAssetRepository extends JpaRepository<MemoryAsset, String> {
     List<MemoryAsset> findAllByMemoryIdOrderByCreatedAtAsc(Long memoryId);
     Optional<MemoryAsset> findByIdAndMemoryId(String id, Long memoryId);
+    Optional<MemoryAsset> findTopByStatusAndPreviewStatusInOrderByCreatedAtAsc(
+            MemoryAssetStatus status, Collection<PreviewStatus> previewStatuses);
 
     @Query(value = """
-            select ranked.id as id, ranked.memory_id as memoryId, ranked.object_key as objectKey,
+            select ranked.id as id, ranked.memory_id as memoryId, ranked.preview_small_object_key as previewObjectKey,
                    ranked.original_filename as filename, ranked.content_type as contentType,
-                   ranked.size_bytes as sizeBytes
+                   ranked.size_bytes as sizeBytes, ranked.preview_status as previewStatus
             from (
-                select asset.id, asset.memory_id, asset.object_key, asset.original_filename, asset.content_type,
+                select asset.id, asset.memory_id, asset.preview_small_object_key, asset.preview_status, asset.original_filename, asset.content_type,
                        coalesce(asset.uploaded_size_bytes, asset.expected_size_bytes) as size_bytes,
                        row_number() over (partition by asset.memory_id
                                           order by case when asset.content_type like 'image/%' then 0 else 1 end,
@@ -35,9 +38,10 @@ public interface MemoryAssetRepository extends JpaRepository<MemoryAsset, String
     interface MemoryPreviewAssetProjection {
         String getId();
         Long getMemoryId();
-        String getObjectKey();
+        String getPreviewObjectKey();
         String getFilename();
         String getContentType();
         Long getSizeBytes();
+        String getPreviewStatus();
     }
 }

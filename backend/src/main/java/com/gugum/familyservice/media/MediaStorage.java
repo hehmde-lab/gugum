@@ -7,6 +7,7 @@ public interface MediaStorage {
     String createViewUrl(String objectKey);
     String createDownloadUrl(String objectKey, String filename);
     InputStream open(String objectKey);
+    void put(String objectKey, InputStream content, long sizeBytes, String contentType);
     StoredObject stat(String objectKey);
     void delete(String objectKey);
 

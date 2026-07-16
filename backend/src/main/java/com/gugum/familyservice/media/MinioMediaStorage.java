@@ -5,6 +5,7 @@ import io.minio.GetObjectArgs;
 import io.minio.MinioClient;
 import io.minio.StatObjectArgs;
 import io.minio.RemoveObjectArgs;
+import io.minio.PutObjectArgs;
 import io.minio.http.Method;
 import java.util.concurrent.TimeUnit;
 import java.util.Map;
@@ -56,6 +57,16 @@ public class MinioMediaStorage implements MediaStorage {
             return internalClient.getObject(GetObjectArgs.builder().bucket(bucket).object(objectKey).build());
         } catch (Exception exception) {
             throw new MediaStorageException("Unable to read media", exception);
+        }
+    }
+
+    @Override
+    public void put(String objectKey, InputStream content, long sizeBytes, String contentType) {
+        try {
+            internalClient.putObject(PutObjectArgs.builder().bucket(bucket).object(objectKey)
+                    .stream(content, sizeBytes, -1).contentType(contentType).build());
+        } catch (Exception exception) {
+            throw new MediaStorageException("Unable to store generated media preview", exception);
         }
     }
 

@@ -32,7 +32,7 @@ public class AlbumService {
             for (AlbumRepository.AlbumPreviewProjection preview : albums.findReadyPreviewsForAlbumIds(albumIds)) {
                 previews.computeIfAbsent(preview.getAlbumId(), ignored -> new java.util.ArrayList<>())
                         .add(new AlbumPreviewDescriptor(preview.getMemoryId(), preview.getId(), preview.getContentType(),
-                                mediaStorage.createViewUrl(preview.getObjectKey())));
+                              preview.getPreviewObjectKey() == null ? null : mediaStorage.createViewUrl(preview.getPreviewObjectKey())));
             }
         }
         List<AlbumSummaryResponse> items = summaryPage.getContent().stream().map(album -> new AlbumSummaryResponse(

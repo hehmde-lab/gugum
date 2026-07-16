@@ -41,6 +41,16 @@ public class MemoryAsset {
     @Column(nullable = false)
     private Instant createdAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 32)
+    private PreviewStatus previewStatus;
+
+    @Column(length = 512)
+    private String previewSmallObjectKey;
+
+    @Column(length = 512)
+    private String previewMediumObjectKey;
+
     protected MemoryAsset() {
     }
 
@@ -52,6 +62,7 @@ public class MemoryAsset {
         this.contentType = contentType;
         this.expectedSizeBytes = expectedSizeBytes;
         this.status = MemoryAssetStatus.PENDING_UPLOAD;
+        this.previewStatus = PreviewStatus.NOT_REQUESTED;
         this.createdAt = Instant.now();
     }
 
@@ -61,6 +72,15 @@ public class MemoryAsset {
             this.contentType = uploadedContentType;
         }
         this.status = MemoryAssetStatus.READY;
+        this.previewStatus = PreviewStatus.PENDING;
+    }
+
+    public void markPreviewProcessing() { this.previewStatus = PreviewStatus.PROCESSING; }
+    public void markPreviewReady() { this.previewStatus = PreviewStatus.READY; }
+    public void markPreviewFailed() { this.previewStatus = PreviewStatus.FAILED; }
+    public void setPreviewObjectKeys(String smallObjectKey, String mediumObjectKey) {
+        this.previewSmallObjectKey = smallObjectKey;
+        this.previewMediumObjectKey = mediumObjectKey;
     }
 
     public String getId() { return id; }
@@ -72,4 +92,7 @@ public class MemoryAsset {
     public Long getUploadedSizeBytes() { return uploadedSizeBytes; }
     public MemoryAssetStatus getStatus() { return status; }
     public Instant getCreatedAt() { return createdAt; }
+    public PreviewStatus getPreviewStatus() { return previewStatus; }
+    public String getPreviewSmallObjectKey() { return previewSmallObjectKey; }
+    public String getPreviewMediumObjectKey() { return previewMediumObjectKey; }
 }

@@ -50,6 +50,30 @@ class MemoryServiceTest {
     }
 
     @Test
+    void schedulesPreviewGenerationAfterAValidatedUpload() {
+        MemoryRepository memories = mock(MemoryRepository.class);
+        MemoryAssetRepository assets = mock(MemoryAssetRepository.class);
+        MediaStorage storage = mock(MediaStorage.class);
+        CollectionAccessService collectionAccess = mock(CollectionAccessService.class);
+        AlbumService albums = mock(AlbumService.class);
+        MediaPreviewService previews = mock(MediaPreviewService.class);
+        Memory memory = mock(Memory.class);
+        MemoryAsset asset = new MemoryAsset(42L, "holiday.jpg", "image/jpeg", 500L);
+        when(memory.getCollectionId()).thenReturn(1L);
+        when(memories.findByIdAndDeletedAtIsNull(42L)).thenReturn(Optional.of(memory));
+        when(assets.findByIdAndMemoryId(asset.getId(), 42L)).thenReturn(Optional.of(asset));
+        when(assets.save(any(MemoryAsset.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(storage.stat(asset.getObjectKey())).thenReturn(new MediaStorage.StoredObject(500L, "image/jpeg"));
+
+        MemoryService service = new MemoryService(memories, assets, storage, collectionAccess, albums, previews,
+                1_000_000L, 60);
+        service.completeUpload(1L, 42L, asset.getId(), new RequestActor("owner@gugum.local", UserRole.OWNER));
+
+        assertThat(asset.getPreviewStatus()).isEqualTo(PreviewStatus.PENDING);
+        verify(previews).enqueue(asset.getId());
+    }
+
+    @Test
     void streamsSelectedReadyAssetsAsOneArchive() throws Exception {
         MemoryRepository memories = mock(MemoryRepository.class);
         MemoryAssetRepository assets = mock(MemoryAssetRepository.class);
@@ -172,5 +196,31 @@ class MemoryServiceTest {
 
         verify(assets, never()).deleteAllByMemoryId(42L);
         verify(memories, never()).delete(memory);
+    }
+
+    @Test
+    void permanentlyDeletesBothGeneratedPreviewVariantsWithTheOriginal() {
+        MemoryRepository memories = mock(MemoryRepository.class);
+        MemoryAssetRepository assets = mock(MemoryAssetRepository.class);
+        MediaStorage storage = mock(MediaStorage.class);
+        CollectionAccessService collectionAccess = mock(CollectionAccessService.class);
+        AlbumService albums = mock(AlbumService.class);
+        Memory memory = mock(Memory.class);
+        MemoryAsset asset = mock(MemoryAsset.class);
+        RequestActor actor = new RequestActor("contributor@gugum.local", UserRole.MEMBER);
+        when(memory.getId()).thenReturn(42L);
+        when(memory.getCollectionId()).thenReturn(1L);
+        when(memories.findByIdAndDeletedAtIsNotNull(42L)).thenReturn(Optional.of(memory));
+        when(assets.findAllByMemoryIdOrderByCreatedAtAsc(42L)).thenReturn(List.of(asset));
+        when(asset.getObjectKey()).thenReturn("families/single/memories/42/original");
+        when(asset.getPreviewSmallObjectKey()).thenReturn("families/single/memories/42/original.preview-480.webp");
+        when(asset.getPreviewMediumObjectKey()).thenReturn("families/single/memories/42/original.preview-1280.webp");
+
+        MemoryService service = new MemoryService(memories, assets, storage, collectionAccess, albums, 1_000_000L);
+        service.permanentlyDelete(1L, 42L, actor);
+
+        verify(storage).delete("families/single/memories/42/original");
+        verify(storage).delete("families/single/memories/42/original.preview-480.webp");
+        verify(storage).delete("families/single/memories/42/original.preview-1280.webp");
     }
 }
