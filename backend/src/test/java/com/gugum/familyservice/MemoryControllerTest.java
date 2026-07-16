@@ -68,6 +68,32 @@ class MemoryControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.id == " + memoryId + ")]").isEmpty());
 
+        mockMvc.perform(get("/api/collections/1/memories/deleted"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(memoryId))
+                .andExpect(jsonPath("$[0].deletedByEmail").value("owner@gugum.local"))
+                .andExpect(jsonPath("$[0].deletedAt").isNotEmpty())
+                .andExpect(jsonPath("$[0].purgeAt").isNotEmpty());
+
+        mockMvc.perform(post("/api/collections/1/memories/deleted/{memoryId}/restore", memoryId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(memoryId))
+                .andExpect(jsonPath("$.albumIds[0]").value(albumId));
+
+        mockMvc.perform(get("/api/collections/1/memories"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == " + memoryId + ")]").isNotEmpty());
+
+        mockMvc.perform(delete("/api/collections/1/memories/{memoryId}", memoryId))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(delete("/api/collections/1/memories/deleted/{memoryId}", memoryId))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/collections/1/memories/deleted"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == " + memoryId + ")]").isEmpty());
+
         mockMvc.perform(post("/api/collections/1/memories")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"No album\",\"description\":\"This must fail.\"}"))

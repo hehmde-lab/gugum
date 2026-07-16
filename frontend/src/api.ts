@@ -50,6 +50,12 @@ export type Memory = {
   assets: Asset[];
 };
 
+export type DeletedMemory = Memory & {
+  deletedByEmail: string;
+  deletedAt: string;
+  purgeAt: string;
+};
+
 type UploadUrl = { assetId: string; uploadUrl: string };
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? '';
@@ -72,6 +78,7 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
       403: 'У вас немає дозволу на цю дію.',
       404: 'Запитуваний ресурс не знайдено.',
       409: 'Цю дію зараз неможливо виконати.',
+      410: 'Термін відновлення цього спогаду вже минув.',
       503: 'Сховище медіа тимчасово недоступне.',
     };
     throw new ApiError(response.status, messages[response.status] ?? 'Не вдалося виконати запит. Спробуйте ще раз.');
@@ -120,6 +127,15 @@ export const api = {
   },
   listMemories(token: string, collectionId: number) {
     return request<Memory[]>(`/api/collections/${collectionId}/memories`, {}, token);
+  },
+  listDeletedMemories(token: string, collectionId: number) {
+    return request<DeletedMemory[]>(`/api/collections/${collectionId}/memories/deleted`, {}, token);
+  },
+  restoreMemory(token: string, collectionId: number, memoryId: number) {
+    return request<Memory>(`/api/collections/${collectionId}/memories/deleted/${memoryId}/restore`, { method: 'POST' }, token);
+  },
+  permanentlyDeleteMemory(token: string, collectionId: number, memoryId: number) {
+    return request<void>(`/api/collections/${collectionId}/memories/deleted/${memoryId}`, { method: 'DELETE' }, token);
   },
   createMemory(token: string, collectionId: number, title: string, description: string | undefined, albumId: number) {
     return request<Memory>(`/api/collections/${collectionId}/memories`, {

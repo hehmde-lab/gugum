@@ -46,6 +46,25 @@ public class MemoryController {
         return memoryService.list(collectionId, RequestActor.from(authentication));
     }
 
+    @GetMapping("/deleted")
+    public List<DeletedMemoryResponse> listDeletedMemories(@PathVariable Long collectionId,
+            Authentication authentication) {
+        return memoryService.listDeleted(collectionId, RequestActor.from(authentication));
+    }
+
+    @PostMapping("/deleted/{memoryId}/restore")
+    public MemoryResponse restoreMemory(@PathVariable Long collectionId, @PathVariable Long memoryId,
+            Authentication authentication) {
+        return memoryService.restore(collectionId, memoryId, RequestActor.from(authentication));
+    }
+
+    @DeleteMapping("/deleted/{memoryId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void permanentlyDeleteMemory(@PathVariable Long collectionId, @PathVariable Long memoryId,
+            Authentication authentication) {
+        memoryService.permanentlyDelete(collectionId, memoryId, RequestActor.from(authentication));
+    }
+
     @PatchMapping("/{memoryId}")
     public MemoryResponse updateMemory(@PathVariable Long collectionId, @PathVariable Long memoryId,
             @Valid @RequestBody UpdateMemoryRequest request, Authentication authentication) {
@@ -110,6 +129,10 @@ record UploadRequest(@NotBlank @Size(max = 512) String filename, @NotBlank @Size
 
 record MemoryResponse(Long id, List<Long> albumIds, String title, String description, String createdByEmail, Instant createdAt,
                       List<MemoryAssetResponse> assets) { }
+
+record DeletedMemoryResponse(Long id, List<Long> albumIds, String title, String description,
+                             String createdByEmail, Instant createdAt, String deletedByEmail,
+                             Instant deletedAt, Instant purgeAt, List<MemoryAssetResponse> assets) { }
 
 record MemoryAssetResponse(String id, String filename, String contentType, long sizeBytes,
                            MemoryAssetStatus status, String viewUrl, String downloadUrl) { }

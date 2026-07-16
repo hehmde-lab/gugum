@@ -2,11 +2,16 @@ package com.gugum.familyservice.memory;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
 import com.gugum.familyservice.media.MediaStorage;
+import com.gugum.familyservice.media.MinioMediaStorage.MediaStorageException;
 import com.gugum.familyservice.collection.CollectionAccessService;
 import com.gugum.familyservice.collection.RequestActor;
 import com.gugum.familyservice.album.AlbumService;
@@ -16,6 +21,7 @@ import java.util.List;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.zip.ZipInputStream;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
 class MemoryServiceTest {
@@ -30,7 +36,7 @@ class MemoryServiceTest {
         Memory memory = mock(Memory.class);
         when(memory.getId()).thenReturn(42L);
         when(memory.getCollectionId()).thenReturn(1L);
-        when(memories.findById(42L)).thenReturn(Optional.of(memory));
+        when(memories.findByIdAndDeletedAtIsNull(42L)).thenReturn(Optional.of(memory));
         when(assets.save(any(MemoryAsset.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(storage.createUploadUrl(any(String.class))).thenReturn("https://media.example/upload");
 
@@ -55,7 +61,7 @@ class MemoryServiceTest {
         RequestActor actor = new RequestActor("viewer@gugum.local", UserRole.MEMBER);
         when(memory.getId()).thenReturn(42L);
         when(memory.getCollectionId()).thenReturn(1L);
-        when(memories.findById(42L)).thenReturn(Optional.of(memory));
+        when(memories.findByIdAndDeletedAtIsNull(42L)).thenReturn(Optional.of(memory));
         when(asset.getStatus()).thenReturn(MemoryAssetStatus.READY);
         when(asset.getObjectKey()).thenReturn("families/single/memories/42/asset");
         when(asset.getOriginalFilename()).thenReturn("family photo.jpg");
@@ -72,5 +78,99 @@ class MemoryServiceTest {
             assertThat(new String(archive.readAllBytes())).isEqualTo("photo-bytes");
         }
         verify(collectionAccess).requireView(1L, actor);
+    }
+
+    @Test
+    void movesDeletedMemoryToRecoverableBucketWithoutDeletingMedia() {
+        MemoryRepository memories = mock(MemoryRepository.class);
+        MemoryAssetRepository assets = mock(MemoryAssetRepository.class);
+        MediaStorage storage = mock(MediaStorage.class);
+        CollectionAccessService collectionAccess = mock(CollectionAccessService.class);
+        AlbumService albums = mock(AlbumService.class);
+        Memory memory = mock(Memory.class);
+        RequestActor actor = new RequestActor("contributor@gugum.local", UserRole.MEMBER);
+        when(memory.getCollectionId()).thenReturn(1L);
+        when(memories.findByIdAndDeletedAtIsNull(42L)).thenReturn(Optional.of(memory));
+
+        MemoryService service = new MemoryService(memories, assets, storage, collectionAccess, albums, 1_000_000L);
+        service.delete(1L, 42L, actor);
+
+        verify(collectionAccess).requireContribute(1L, actor);
+        verify(memory).moveToDeleted(eq(actor.email()), any(), any());
+        verify(memories).save(memory);
+        verifyNoInteractions(storage);
+        verifyNoInteractions(assets);
+    }
+
+    @Test
+    void restoresRecoverableMemoryWithItsExistingAlbumMemberships() {
+        MemoryRepository memories = mock(MemoryRepository.class);
+        MemoryAssetRepository assets = mock(MemoryAssetRepository.class);
+        MediaStorage storage = mock(MediaStorage.class);
+        CollectionAccessService collectionAccess = mock(CollectionAccessService.class);
+        AlbumService albums = mock(AlbumService.class);
+        Memory memory = mock(Memory.class);
+        RequestActor actor = new RequestActor("contributor@gugum.local", UserRole.MEMBER);
+        when(memory.getId()).thenReturn(42L);
+        when(memory.getCollectionId()).thenReturn(1L);
+        when(memory.getAlbumIds()).thenReturn(java.util.Set.of(7L));
+        when(memory.getPurgeAt()).thenReturn(Instant.now().plusSeconds(3600));
+        when(memories.findByIdAndDeletedAtIsNotNull(42L)).thenReturn(Optional.of(memory));
+        when(memories.save(memory)).thenReturn(memory);
+        when(albums.externalIds(1L, java.util.Set.of(7L))).thenReturn(List.of(7L));
+
+        MemoryService service = new MemoryService(memories, assets, storage, collectionAccess, albums, 1_000_000L);
+        MemoryResponse response = service.restore(1L, 42L, actor);
+
+        verify(collectionAccess).requireContribute(1L, actor);
+        verify(memory).restore();
+        assertThat(response.albumIds()).containsExactly(7L);
+    }
+
+    @Test
+    void rejectsRestoreAfterTheSevenDayDeadline() {
+        MemoryRepository memories = mock(MemoryRepository.class);
+        MemoryAssetRepository assets = mock(MemoryAssetRepository.class);
+        MediaStorage storage = mock(MediaStorage.class);
+        CollectionAccessService collectionAccess = mock(CollectionAccessService.class);
+        AlbumService albums = mock(AlbumService.class);
+        Memory memory = mock(Memory.class);
+        RequestActor actor = new RequestActor("contributor@gugum.local", UserRole.MEMBER);
+        when(memory.getCollectionId()).thenReturn(1L);
+        when(memory.getPurgeAt()).thenReturn(Instant.now().minusSeconds(1));
+        when(memories.findByIdAndDeletedAtIsNotNull(42L)).thenReturn(Optional.of(memory));
+
+        MemoryService service = new MemoryService(memories, assets, storage, collectionAccess, albums, 1_000_000L);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.restore(1L, 42L, actor))
+                .isInstanceOf(MemoryService.DeletedMemoryExpiredException.class);
+        verify(memory, never()).restore();
+    }
+
+    @Test
+    void keepsMetadataWhenPermanentMediaDeletionFails() {
+        MemoryRepository memories = mock(MemoryRepository.class);
+        MemoryAssetRepository assets = mock(MemoryAssetRepository.class);
+        MediaStorage storage = mock(MediaStorage.class);
+        CollectionAccessService collectionAccess = mock(CollectionAccessService.class);
+        AlbumService albums = mock(AlbumService.class);
+        Memory memory = mock(Memory.class);
+        MemoryAsset asset = mock(MemoryAsset.class);
+        RequestActor actor = new RequestActor("contributor@gugum.local", UserRole.MEMBER);
+        when(memory.getId()).thenReturn(42L);
+        when(memory.getCollectionId()).thenReturn(1L);
+        when(memories.findByIdAndDeletedAtIsNotNull(42L)).thenReturn(Optional.of(memory));
+        when(assets.findAllByMemoryIdOrderByCreatedAtAsc(42L)).thenReturn(List.of(asset));
+        String objectKey = "families/single/memories/42/asset";
+        when(asset.getObjectKey()).thenReturn(objectKey);
+        doThrow(new MediaStorageException("Unavailable", new RuntimeException()))
+                .when(storage).delete(objectKey);
+
+        MemoryService service = new MemoryService(memories, assets, storage, collectionAccess, albums, 1_000_000L);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.permanentlyDelete(1L, 42L, actor))
+                .isInstanceOf(MediaStorageException.class);
+
+        verify(assets, never()).deleteAllByMemoryId(42L);
+        verify(memories, never()).delete(memory);
     }
 }

@@ -9,6 +9,8 @@ import java.util.zip.ZipOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import com.gugum.familyservice.collection.CollectionAccessService;
 import com.gugum.familyservice.album.AlbumService;
 import com.gugum.familyservice.collection.RequestActor;
@@ -18,6 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class MemoryService {
+
+    private static final long DELETED_MEMORY_RETENTION_DAYS = 7;
 
     private final MemoryRepository memoryRepository;
     private final MemoryAssetRepository assetRepository;
@@ -46,8 +50,16 @@ public class MemoryService {
 
     public List<MemoryResponse> list(Long collectionId, RequestActor actor) {
         collectionAccess.requireView(collectionId, actor);
-        return memoryRepository.findAllByCollectionIdOrderByCreatedAtDesc(collectionId).stream()
+        return memoryRepository.findAllByCollectionIdAndDeletedAtIsNullOrderByCreatedAtDesc(collectionId).stream()
                 .map(memory -> toResponse(memory, assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memory.getId())))
+                .toList();
+    }
+
+    public List<DeletedMemoryResponse> listDeleted(Long collectionId, RequestActor actor) {
+        collectionAccess.requireContribute(collectionId, actor);
+        return memoryRepository.findAllByCollectionIdAndDeletedAtIsNotNullOrderByDeletedAtDesc(collectionId).stream()
+                .map(memory -> toDeletedResponse(memory,
+                        assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memory.getId())))
                 .toList();
     }
 
@@ -162,14 +174,40 @@ public class MemoryService {
     public void delete(Long collectionId, Long memoryId, RequestActor actor) {
         collectionAccess.requireContribute(collectionId, actor);
         Memory memory = memoryInCollection(collectionId, memoryId);
-        List<MemoryAsset> assets = assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memoryId);
-        for (MemoryAsset asset : assets) {
-            if (asset.getStatus() == MemoryAssetStatus.READY) {
-                mediaStorage.delete(asset.getObjectKey());
-            }
+        Instant deletedAt = Instant.now();
+        memory.moveToDeleted(actor.email(), deletedAt, deletedAt.plus(DELETED_MEMORY_RETENTION_DAYS, ChronoUnit.DAYS));
+        memoryRepository.save(memory);
+    }
+
+    @Transactional
+    public MemoryResponse restore(Long collectionId, Long memoryId, RequestActor actor) {
+        collectionAccess.requireContribute(collectionId, actor);
+        Memory memory = deletedMemoryInCollection(collectionId, memoryId);
+        if (!memory.getPurgeAt().isAfter(Instant.now())) {
+            throw new DeletedMemoryExpiredException();
         }
-        assetRepository.deleteAllByMemoryId(memoryId);
-        memoryRepository.delete(memory);
+        if (memory.getAlbumIds().isEmpty()) {
+            memory.replaceAlbumIds(Set.of(albums.noAlbumId(collectionId)));
+        }
+        memory.restore();
+        return toResponse(memoryRepository.save(memory),
+                assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memoryId));
+    }
+
+    @Transactional
+    public void permanentlyDelete(Long collectionId, Long memoryId, RequestActor actor) {
+        collectionAccess.requireContribute(collectionId, actor);
+        deletePermanently(deletedMemoryInCollection(collectionId, memoryId));
+    }
+
+    @Transactional
+    public void purgeExpired(Long memoryId, Instant cleanupTime) {
+        Memory memory = memoryRepository.findByIdAndDeletedAtIsNotNull(memoryId)
+                .orElseThrow(MemoryNotFoundException::new);
+        if (memory.getPurgeAt().isAfter(cleanupTime)) {
+            return;
+        }
+        deletePermanently(memory);
     }
 
     private void ensureSupportedMedia(String contentType, long sizeBytes) {
@@ -196,12 +234,38 @@ public class MemoryService {
                 asset.getStatus(), viewUrl, downloadUrl);
     }
 
+    private DeletedMemoryResponse toDeletedResponse(Memory memory, List<MemoryAsset> assets) {
+        return new DeletedMemoryResponse(memory.getId(),
+                albums.externalIds(memory.getCollectionId(), memory.getAlbumIds()),
+                memory.getTitle(), memory.getDescription(), memory.getCreatedByEmail(), memory.getCreatedAt(),
+                memory.getDeletedByEmail(), memory.getDeletedAt(), memory.getPurgeAt(),
+                assets.stream().map(this::toAssetResponse).toList());
+    }
+
     private Memory memoryInCollection(Long collectionId, Long memoryId) {
-        Memory memory = memoryRepository.findById(memoryId).orElseThrow(MemoryNotFoundException::new);
+        Memory memory = memoryRepository.findByIdAndDeletedAtIsNull(memoryId).orElseThrow(MemoryNotFoundException::new);
         if (!collectionId.equals(memory.getCollectionId())) {
             throw new MemoryNotFoundException();
         }
         return memory;
+    }
+
+    private Memory deletedMemoryInCollection(Long collectionId, Long memoryId) {
+        Memory memory = memoryRepository.findByIdAndDeletedAtIsNotNull(memoryId)
+                .orElseThrow(MemoryNotFoundException::new);
+        if (!collectionId.equals(memory.getCollectionId())) {
+            throw new MemoryNotFoundException();
+        }
+        return memory;
+    }
+
+    private void deletePermanently(Memory memory) {
+        List<MemoryAsset> assets = assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memory.getId());
+        for (MemoryAsset asset : assets) {
+            mediaStorage.delete(asset.getObjectKey());
+        }
+        assetRepository.deleteAllByMemoryId(memory.getId());
+        memoryRepository.delete(memory);
     }
 
     private String safeArchiveFilename(String filename) {
@@ -218,4 +282,5 @@ public class MemoryService {
     static class InvalidAlbumMembershipException extends RuntimeException {
         InvalidAlbumMembershipException(String message) { super(message); }
     }
+    static class DeletedMemoryExpiredException extends RuntimeException { }
 }

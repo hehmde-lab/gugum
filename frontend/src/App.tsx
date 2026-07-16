@@ -1,14 +1,14 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { api, Album, ApiError, Asset, Collection, Memory, Session, User } from './api';
+import { api, Album, ApiError, Asset, Collection, DeletedMemory, Memory, Session, User } from './api';
 
 const sessionStorageKey = 'gugum-session';
 const formatDate = (value: string) => new Intl.DateTimeFormat('uk-UA', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 const formatSize = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} МБ`;
 const desktopAlbumsPerPage = 4;
 const mobileViewportQuery = '(max-width: 700px)';
-type MemoryView = 'LATEST' | 'ALL';
+type MemoryView = 'LATEST' | 'ALL' | 'DELETED';
 type MediaTypeFilter = 'ALL' | 'IMAGE' | 'VIDEO';
-type ActiveDialog = 'MEMORY' | 'COLLECTION' | 'ACCESS' | 'DELETE_MEMORY' | 'DELETE_MEMORY_FROM_ALBUM' | 'DELETE_MEMORIES' | 'DELETE_ACCESS' | 'ALBUM_MEMBERSHIP' | undefined;
+type ActiveDialog = 'MEMORY' | 'COLLECTION' | 'ACCESS' | 'DELETE_MEMORY' | 'DELETE_MEMORY_FROM_ALBUM' | 'DELETE_MEMORIES' | 'DELETE_ACCESS' | 'ALBUM_MEMBERSHIP' | 'BULK_ALBUM_MEMBERSHIP' | 'PERMANENTLY_DELETE_MEMORY' | 'PERMANENTLY_DELETE_MEMORIES' | undefined;
 type MemoryTouchDrag = { memory: Memory; x: number; y: number };
 type AlbumSummary = { album: Album; memories: Memory[] };
 
@@ -76,6 +76,10 @@ function DeleteIcon() {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="13.5" height="11.5" rx="2.1" /><circle cx="7.2" cy="7.7" r="1.15" /><path d="m5.4 13 3.25-3.1 2.25 2.05 2.2-2.1 2.1 2.15" /><path d="m15.2 16.1 5.3 5.3m0-5.3-5.3 5.3" /></svg>;
 }
 
+function RestoreIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8V3m0 0h5M5 3l4.2 4.2A7 7 0 1 1 5.8 13" /><path d="M12 8v4l2.5 1.5" /></svg>;
+}
+
 function EraserIcon() {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.8 4.2 5 5a2 2 0 0 1 0 2.8l-6.5 6.5H6.2L3.5 15.8a2 2 0 0 1 0-2.8l8.5-8.8a2 2 0 0 1 2.8 0Z" /><path d="m8.7 18.5 5.2-5.2M12 21h8" /></svg>;
 }
@@ -92,6 +96,10 @@ function ExpandIcon({ expanded }: { expanded: boolean }) {
 
 function ClearSelectionIcon() {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" /></svg>;
+}
+
+function AlbumMembershipIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h4l1.6 2h6.9a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2Z" /><path d="M12 10v6m-3-3h6" /></svg>;
 }
 
 function MediaUploadIcon() {
@@ -132,7 +140,8 @@ function MemoryPreview({ memory, asset, onOpen, onDelete, selected, onToggleSele
   const useNativeDrag = draggable && !window.matchMedia('(hover: none), (pointer: coarse)').matches;
   const cardRef = useRef<HTMLElement>(null);
   const touchDrag = useRef<{ pointerId: number; x: number; y: number; timer?: number; active: boolean }>();
-  const clearTouchDrag = () => { if (touchDrag.current?.timer) window.clearTimeout(touchDrag.current.timer); touchDrag.current = undefined; };
+  const [isSending, setIsSending] = useState(false);
+  const clearTouchDrag = () => { if (touchDrag.current?.timer) window.clearTimeout(touchDrag.current.timer); touchDrag.current = undefined; setIsSending(false); };
   useEffect(() => {
     const card = cardRef.current;
     const blockNativeScrollDuringDrag = (event: TouchEvent) => { if (touchDrag.current?.active) event.preventDefault(); };
@@ -145,6 +154,7 @@ function MemoryPreview({ memory, asset, onOpen, onDelete, selected, onToggleSele
     const drag: NonNullable<typeof touchDrag.current> = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, active: false };
     drag.timer = window.setTimeout(() => {
       drag.active = true; drag.timer = undefined;
+      setIsSending(true);
       if (!card.hasPointerCapture(event.pointerId)) card.setPointerCapture(event.pointerId);
       const detail: MemoryTouchDrag = { memory, x: drag.x, y: drag.y };
       window.dispatchEvent(new CustomEvent<Memory>('gugum-memory-drag', { detail: memory }));
@@ -167,7 +177,7 @@ function MemoryPreview({ memory, asset, onOpen, onDelete, selected, onToggleSele
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     if (cancelled) window.dispatchEvent(new Event('gugum-memory-drag-end'));
   };
-  return <article ref={cardRef} className={draggable ? 'memory-preview-card draggable-memory' : 'memory-preview-card'} draggable={useNativeDrag} onContextMenu={(event) => { if (draggable) event.preventDefault(); }} onPointerDown={beginTouchDrag} onPointerMove={moveTouchDrag} onPointerUp={endTouchDrag} onPointerCancel={(event) => endTouchDrag(event, true)} onDragStart={(event) => { const dragImage = document.createElement('canvas'); dragImage.width = 1; dragImage.height = 1; event.dataTransfer.setDragImage(dragImage, 0, 0); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(memory.id)); window.dispatchEvent(new CustomEvent<Memory>('gugum-memory-drag', { detail: memory })); window.dispatchEvent(new CustomEvent<MemoryTouchDrag>('gugum-memory-drag-preview', { detail: { memory, x: event.clientX, y: event.clientY } })); onDragStart?.(); }} onDragEnd={() => window.dispatchEvent(new Event('gugum-memory-drag-end'))}>
+  return <article ref={cardRef} className={`${draggable ? 'memory-preview-card draggable-memory' : 'memory-preview-card'}${isSending ? ' memory-is-sending' : ''}`} draggable={useNativeDrag} onContextMenu={(event) => { if (draggable) event.preventDefault(); }} onPointerDown={beginTouchDrag} onPointerMove={moveTouchDrag} onPointerUp={endTouchDrag} onPointerCancel={(event) => endTouchDrag(event, true)} onDragStart={(event) => { setIsSending(true); const dragImage = document.createElement('canvas'); dragImage.width = 1; dragImage.height = 1; event.dataTransfer.setDragImage(dragImage, 0, 0); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(memory.id)); window.dispatchEvent(new CustomEvent<Memory>('gugum-memory-drag', { detail: memory })); window.dispatchEvent(new CustomEvent<MemoryTouchDrag>('gugum-memory-drag-preview', { detail: { memory, x: event.clientX, y: event.clientY } })); onDragStart?.(); }} onDragEnd={() => { setIsSending(false); window.dispatchEvent(new Event('gugum-memory-drag-end')); }}>
     {onToggleSelection && <button type="button" className={selected ? 'memory-selection-toggle selected' : 'memory-selection-toggle'} onClick={(event) => { event.stopPropagation(); onToggleSelection(); }} aria-label={selected ? `Прибрати спогад ${memory.title} з вибраних` : `Додати спогад ${memory.title} до вибраних`} aria-pressed={selected} title={selected ? 'Прибрати з вибраних' : 'Вибрати спогад'}><span aria-hidden="true">✓</span></button>}
     <button type="button" className="memory-preview-open" onClick={onOpen} aria-label={`Відкрити спогад ${memory.title}`}>
       <span className="memory-preview-image">
@@ -447,7 +457,7 @@ function AlbumCard({ album, memories, selected, allSelected, onOpen }: { album: 
       <div className="album-strip">{previews.slice(1, 5).map((asset) => <span key={asset.id}>{asset.contentType.startsWith('image/') ? <img src={asset.viewUrl!} alt="" /> : <video muted preload="metadata" src={asset.viewUrl!} />}</span>)}</div>
       <span className="album-memory-count">{memories.length}</span>
       {isNoAlbum && <span className="no-album-badge">Вільні спогади</span>}
-      <span className="album-drop-invitation" aria-hidden="true">Відпустіть, щоб додати</span>
+      <span className="album-letter-slot" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7.5h16v10H4z" /><path d="m4 8 8 6 8-6" /><path d="M12 14v5" /></svg><span>Відпустіть листа тут</span></span>
     </div>
     <div className="album-text"><strong>{album.name}</strong><small>Добірка спогадів</small>{selected && <span className="selected-album-label">Переглядаєте цей альбом</span>}</div>
   </button>;
@@ -576,10 +586,71 @@ function MobileAlbumSlider({ albums, selectedAlbumId, allSelected, onOpen }: { a
   </div>;
 }
 
+function DeletedMemoriesBucket({ memories, selectedIds, busy, onToggle, onRestore, onRestoreSelected, onDelete, onDeleteSelected }: {
+  memories: DeletedMemory[];
+  selectedIds: Set<number>;
+  busy: boolean;
+  onToggle: (memoryId: number) => void;
+  onRestore: (memoryId: number) => void;
+  onRestoreSelected: () => void;
+  onDelete: (memory: DeletedMemory) => void;
+  onDeleteSelected: () => void;
+}) {
+  if (memories.length === 0) {
+    return <p className="empty-state deleted-memory-empty">У видалених спогадах поки порожньо.</p>;
+  }
+
+  return <div className="deleted-memory-bucket">
+    <div className="deleted-memory-toolbar">
+      <p><strong>{memories.length}</strong> спогадів очікують остаточного видалення</p>
+      <div className="deleted-memory-selection">
+        <span aria-live="polite">{selectedIds.size}</span>
+        <button type="button" className="secondary" onClick={onRestoreSelected} disabled={busy || selectedIds.size === 0}>
+          <RestoreIcon /> Відновити вибрані
+        </button>
+        <button type="button" className="danger-button" onClick={onDeleteSelected} disabled={busy || selectedIds.size === 0}>
+          <DeleteIcon /> Видалити назавжди
+        </button>
+      </div>
+    </div>
+    <div className="deleted-memory-grid">
+      {memories.map((memory) => {
+        const asset = previewAsset(memory);
+        return <article className={selectedIds.has(memory.id) ? 'deleted-memory-card selected' : 'deleted-memory-card'} key={memory.id}>
+          <button type="button" className="deleted-memory-select" onClick={() => onToggle(memory.id)}
+            aria-pressed={selectedIds.has(memory.id)} aria-label={`Вибрати спогад ${memory.title}`}>
+            {selectedIds.has(memory.id) ? '✓' : ''}
+          </button>
+          <div className="deleted-memory-preview">
+            {asset?.contentType.startsWith('image/') && asset.viewUrl
+              ? <img src={asset.viewUrl} alt="" />
+              : asset?.contentType.startsWith('video/') && asset.viewUrl
+                ? <video src={asset.viewUrl} muted preload="metadata" />
+                : <span aria-hidden="true">✦</span>}
+          </div>
+          <div className="deleted-memory-details">
+            <h3>{memory.title}</h3>
+            <p>Видалив(-ла): <strong>{memory.deletedByEmail}</strong></p>
+            <p>Переміщено: {formatDate(memory.deletedAt)}</p>
+            <p className="deleted-memory-deadline">Назавжди: {formatDate(memory.purgeAt)}</p>
+            <button type="button" className="secondary deleted-memory-restore" onClick={() => onRestore(memory.id)} disabled={busy}>
+              <RestoreIcon /> Відновити
+            </button>
+            <button type="button" className="danger-button deleted-memory-permanent" onClick={() => onDelete(memory)} disabled={busy}>
+              <DeleteIcon /> Видалити назавжди
+            </button>
+          </div>
+        </article>;
+      })}
+    </div>
+  </div>;
+}
+
 function Workspace({ session, onLogout, onUnauthorized }: { session: Session; onLogout: () => void; onUnauthorized: () => void }) {
   const [collections, setCollections] = useState<Collection[]>([]);
   const [selectedCollectionId, setSelectedCollectionId] = useState<number>();
   const [memories, setMemories] = useState<Memory[]>([]);
+  const [deletedMemories, setDeletedMemories] = useState<DeletedMemory[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [selectedAlbumId, setSelectedAlbumId] = useState<number>();
   const [albumPage, setAlbumPage] = useState(0);
@@ -588,13 +659,18 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
   const [activeDialog, setActiveDialog] = useState<ActiveDialog>();
   const [memoryToView, setMemoryToView] = useState<{ memory: Memory; assetId?: string }>();
   const [memoryToDelete, setMemoryToDelete] = useState<Memory>();
+  const [deletedMemoryToDelete, setDeletedMemoryToDelete] = useState<DeletedMemory>();
   const [albumMembershipChange, setAlbumMembershipChange] = useState<{ memory: Memory; target: Album; mode: 'FROM_NO_ALBUM' | 'TO_NO_ALBUM' | 'CHOICE' | 'ALREADY_THERE' }>();
+  const [bulkAlbumTargetId, setBulkAlbumTargetId] = useState(0);
+  const [bulkAlbumOperation, setBulkAlbumOperation] = useState<'ADD' | 'MOVE'>('ADD');
   const draggedMemoryRef = useRef<Memory>();
   const [dragPreview, setDragPreview] = useState<{ memory: Memory; x: number; y: number }>();
   const [selectedMemoryIds, setSelectedMemoryIds] = useState<Set<number>>(new Set());
+  const [selectedDeletedMemoryIds, setSelectedDeletedMemoryIds] = useState<Set<number>>(new Set());
   const [accessGrantToDelete, setAccessGrantToDelete] = useState<Collection['accessList'][number]>();
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingDeleted, setLoadingDeleted] = useState(false);
   const [error, setError] = useState<string>();
   const [title, setTitle] = useState(''); const [description, setDescription] = useState('');
   const [files, setFiles] = useState<File[]>([]); const fileInput = useRef<HTMLInputElement>(null);
@@ -639,7 +715,7 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
   const existingRoleAccess = selected?.accessList.find((grant) => grant.role === role);
   const roleAccessBlockReason = selected?.global ? 'Усі авторизовані користувачі вже мають доступ до сімейної колекції.'
     : existingRoleAccess ? 'Для цієї ролі вже налаштовано доступ.' : undefined;
-  const closeDialog = () => { setActiveDialog(undefined); setMemoryToDelete(undefined); setAlbumMembershipChange(undefined); setAccessGrantToDelete(undefined); setError(undefined); };
+  const closeDialog = () => { setActiveDialog(undefined); setMemoryToDelete(undefined); setDeletedMemoryToDelete(undefined); setAlbumMembershipChange(undefined); setAccessGrantToDelete(undefined); setError(undefined); };
   const openMemoryViewer = (memory: Memory, asset?: Asset) => setMemoryToView({ memory, assetId: asset?.id });
   const selectAlbum = (albumId: number) => { setSelectedAlbumId(albumId); setMemoryView('ALL'); };
   const showAllMemories = () => { setSelectedAlbumId(undefined); setMemoryView('ALL'); };
@@ -661,13 +737,34 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
     catch (reason) { handleRequestError(reason, 'Не вдалося завантажити спогади.'); }
     finally { setLoading(false); }
   }, [handleRequestError, session.accessToken]);
+  const loadDeletedMemories = useCallback(async (collectionId: number, preserveError = false) => {
+    setLoadingDeleted(true);
+    try {
+      setDeletedMemories(await api.listDeletedMemories(session.accessToken, collectionId));
+      if (!preserveError) setError(undefined);
+    } catch (reason) {
+      handleRequestError(reason, 'Не вдалося завантажити видалені спогади.');
+    } finally {
+      setLoadingDeleted(false);
+    }
+  }, [handleRequestError, session.accessToken]);
   const loadAlbums = useCallback(async (collectionId: number) => { setAlbums(await api.listAlbums(session.accessToken, collectionId)); }, [session.accessToken]);
 
   useEffect(() => { void (async () => { try { await Promise.all([loadCollections(), api.listUsers(session.accessToken).then(setUsers)]); } catch (reason) { handleRequestError(reason, 'Не вдалося завантажити колекції.'); setLoading(false); } })(); }, [handleRequestError, loadCollections, session.accessToken]);
-  useEffect(() => { setSelectedAlbumId(undefined); setAlbumPage(0); setSelectedMemoryIds(new Set()); }, [selectedCollectionId]);
+  useEffect(() => {
+    setSelectedAlbumId(undefined);
+    setAlbumPage(0);
+    setSelectedMemoryIds(new Set());
+    setSelectedDeletedMemoryIds(new Set());
+    setDeletedMemories([]);
+    setMemoryView('LATEST');
+  }, [selectedCollectionId]);
   useEffect(() => { setAlbumPage((current) => Math.min(current, albumPageCount - 1)); }, [albumPageCount]);
   useEffect(() => { if (selectedCollectionId) void loadMemories(selectedCollectionId); }, [loadMemories, selectedCollectionId]);
   useEffect(() => { if (selectedCollectionId) void loadAlbums(selectedCollectionId); }, [loadAlbums, selectedCollectionId]);
+  useEffect(() => {
+    if (selectedCollectionId && memoryView === 'DELETED') void loadDeletedMemories(selectedCollectionId);
+  }, [loadDeletedMemories, memoryView, selectedCollectionId]);
 
   async function createCollection(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError(undefined);
@@ -814,8 +911,84 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
       return next;
     });
   }
+  function toggleDeletedMemorySelection(memoryId: number) {
+    setSelectedDeletedMemoryIds((current) => {
+      const next = new Set(current);
+      if (next.has(memoryId)) next.delete(memoryId); else next.add(memoryId);
+      return next;
+    });
+  }
+  async function restoreDeletedMemories(memoryIds: number[]) {
+    if (!selected || memoryIds.length === 0) return;
+    setSaving(true);
+    setError(undefined);
+    try {
+      await Promise.all(memoryIds.map((memoryId) =>
+        api.restoreMemory(session.accessToken, selected.id, memoryId)));
+      setSelectedDeletedMemoryIds(new Set());
+      await Promise.all([loadMemories(selected.id), loadDeletedMemories(selected.id)]);
+    } catch (reason) {
+      handleRequestError(reason, 'Не вдалося відновити вибрані спогади.');
+      await loadDeletedMemories(selected.id, true);
+    } finally {
+      setSaving(false);
+    }
+  }
+  function requestPermanentDeletion(memory: DeletedMemory) {
+    setDeletedMemoryToDelete(memory);
+    setError(undefined);
+    setActiveDialog('PERMANENTLY_DELETE_MEMORY');
+  }
+  function requestSelectedPermanentDeletion() {
+    if (selectedDeletedMemoryIds.size === 0) return;
+    setError(undefined);
+    setActiveDialog('PERMANENTLY_DELETE_MEMORIES');
+  }
+  async function permanentlyDeleteMemories(memoryIds: number[]) {
+    if (!selected || memoryIds.length === 0) return;
+    setSaving(true);
+    setError(undefined);
+    try {
+      await Promise.all(memoryIds.map((memoryId) =>
+        api.permanentlyDeleteMemory(session.accessToken, selected.id, memoryId)));
+      setSelectedDeletedMemoryIds(new Set());
+      setDeletedMemoryToDelete(undefined);
+      setActiveDialog(undefined);
+      await loadDeletedMemories(selected.id);
+    } catch (reason) {
+      handleRequestError(reason, 'Не вдалося остаточно видалити спогади. Спробуйте ще раз.');
+      await loadDeletedMemories(selected.id, true);
+    } finally {
+      setSaving(false);
+    }
+  }
   function requestSelectedMemoriesDeletion() {
     if (selectedMemoryIds.size > 0) setActiveDialog('DELETE_MEMORIES');
+  }
+  function requestBulkAlbumMembership() {
+    if (selectedMemoryIds.size === 0) return;
+    const firstNamedAlbum = albums.find((album) => !album.noAlbum);
+    setBulkAlbumTargetId(firstNamedAlbum?.id ?? 0);
+    setBulkAlbumOperation(firstNamedAlbum ? 'ADD' : 'MOVE');
+    setError(undefined);
+    setActiveDialog('BULK_ALBUM_MEMBERSHIP');
+  }
+  async function changeSelectedAlbumMemberships() {
+    if (!selected || selectedMemoryIds.size === 0) return;
+    const target = albums.find((album) => album.id === bulkAlbumTargetId);
+    if (!target) return;
+    const operation = target.noAlbum ? 'MOVE' : bulkAlbumOperation;
+    const memoryIds = [...selectedMemoryIds];
+    setSaving(true); setError(undefined);
+    try {
+      const updated = await Promise.all(memoryIds.map((memoryId) => api.updateAlbumMembership(session.accessToken, selected.id, memoryId, target.id, operation)));
+      const updatedById = new Map(updated.map((memory) => [memory.id, memory]));
+      setMemories((current) => current.map((memory) => updatedById.get(memory.id) ?? memory));
+      setMemoryToView((current) => current && updatedById.has(current.memory.id)
+        ? { ...current, memory: updatedById.get(current.memory.id)! } : current);
+      setActiveDialog(undefined);
+    } catch (reason) { handleRequestError(reason, 'Не вдалося змінити альбоми вибраних спогадів.'); await loadMemories(selected.id, true); }
+    finally { setSaving(false); }
   }
   function downloadSelectedMemories() {
     if (!selected || selectedDownloadCount === 0) return;
@@ -887,22 +1060,41 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
           <section className={memoryView === 'LATEST' ? 'memory-feed latest-memory-feed' : 'memory-feed'} aria-label={`Спогади в колекції ${selected.name}`}>
             <div className="section-heading memories-heading">
               <div><p className="eyebrow">Огляд колекції</p></div>
-              <div className="collection-overview-actions">{memoryView === 'ALL' && <div className="bulk-action-controls" aria-label="Дії з вибраними спогадами"><span className="bulk-selection-count" aria-live="polite">{selectedMemoryIds.size}</span><button type="button" className="bulk-icon-action" onClick={() => setSelectedMemoryIds(new Set())} disabled={selectedMemoryIds.size === 0} aria-label="Очистити вибір" title="Очистити вибір"><ClearSelectionIcon /></button><button type="button" className="bulk-icon-action download" onClick={downloadSelectedMemories} disabled={selectedDownloadCount === 0} aria-label={`Завантажити файли з вибраних спогадів: ${selectedDownloadCount}`} title="Завантажити вибрані"><DownloadIcon /></button>{selected.canContribute && <button type="button" className="bulk-icon-action danger" onClick={requestSelectedMemoriesDeletion} disabled={selectedMemoryIds.size === 0} aria-label={`Видалити вибрані спогади: ${selectedMemoryIds.size}`} title="Видалити вибрані"><DeleteIcon /></button>}</div>}<button type="button" className="secondary collection-refresh-button overview-refresh-button" onClick={() => void loadMemories(selected.id)} disabled={loading} aria-label="Оновити колекцію" title="Оновити колекцію"><span className="collection-refresh-icon" aria-hidden="true">↻</span></button>{!loading && <span className="memory-count">{memories.length}</span>}</div>
+              <div className="collection-overview-actions">{memoryView === 'ALL' && <div className="bulk-action-controls" aria-label="Дії з вибраними спогадами"><span className="bulk-selection-count" aria-live="polite">{selectedMemoryIds.size}</span><button type="button" className="bulk-icon-action" onClick={() => setSelectedMemoryIds(new Set())} disabled={selectedMemoryIds.size === 0} aria-label="Очистити вибір" title="Очистити вибір"><ClearSelectionIcon /></button><button type="button" className="bulk-icon-action download" onClick={downloadSelectedMemories} disabled={selectedDownloadCount === 0} aria-label={`Завантажити файли з вибраних спогадів: ${selectedDownloadCount}`} title="Завантажити вибрані"><DownloadIcon /></button>{selected.canContribute && <button type="button" className="bulk-icon-action album" onClick={requestBulkAlbumMembership} disabled={selectedMemoryIds.size === 0} aria-label={`Додати або перемістити вибрані спогади до альбому: ${selectedMemoryIds.size}`} title="Додати або перемістити до альбому"><AlbumMembershipIcon /></button>}{selected.canContribute && <button type="button" className="bulk-icon-action danger" onClick={requestSelectedMemoriesDeletion} disabled={selectedMemoryIds.size === 0} aria-label={`Видалити вибрані спогади: ${selectedMemoryIds.size}`} title="Видалити вибрані"><DeleteIcon /></button>}</div>}<button type="button" className="secondary collection-refresh-button overview-refresh-button" onClick={() => void (memoryView === 'DELETED' ? loadDeletedMemories(selected.id) : loadMemories(selected.id))} disabled={loading || loadingDeleted} aria-label="Оновити колекцію" title="Оновити колекцію"><span className="collection-refresh-icon" aria-hidden="true">↻</span></button>{!loading && !loadingDeleted && <span className="memory-count">{memoryView === 'DELETED' ? deletedMemories.length : memories.length}</span>}</div>
             </div>
             <div className="memory-view-controls">
-              <div className="view-tabs" role="tablist" aria-label="Вигляд спогадів"><button type="button" role="tab" aria-selected={memoryView === 'LATEST'} className={memoryView === 'LATEST' ? 'active' : ''} onClick={() => setMemoryView('LATEST')}>Останні</button><button type="button" role="tab" aria-selected={memoryView === 'ALL'} className={memoryView === 'ALL' ? 'active' : ''} onClick={() => setMemoryView('ALL')} title={selectedAlbumName}>{selectedAlbumName ?? 'Усі спогади'}</button></div>
+              <div className="view-tabs" role="tablist" aria-label="Вигляд спогадів"><button type="button" role="tab" aria-selected={memoryView === 'LATEST'} className={memoryView === 'LATEST' ? 'active' : ''} onClick={() => setMemoryView('LATEST')}>Останні</button><button type="button" role="tab" aria-selected={memoryView === 'ALL'} className={memoryView === 'ALL' ? 'active' : ''} onClick={() => setMemoryView('ALL')} title={selectedAlbumName}>{selectedAlbumName ?? 'Усі спогади'}</button>{selected.canContribute && <button type="button" role="tab" aria-selected={memoryView === 'DELETED'} className={memoryView === 'DELETED' ? 'active deleted-tab' : 'deleted-tab'} onClick={() => setMemoryView('DELETED')}>Видалені спогади</button>}</div>
               {memoryView === 'ALL' && <label className="media-filter">Тип медіа<select value={mediaTypeFilter} onChange={(event) => setMediaTypeFilter(event.target.value as MediaTypeFilter)}><option value="ALL">Усі типи</option><option value="IMAGE">Зображення</option><option value="VIDEO">Відео</option></select></label>}
             </div>
             {error && <p className="form-error" role="alert">{error}</p>}
-            {loading ? <p className="muted">Завантажуємо спогади…</p> : memoryView === 'LATEST' ? latestMemories.length === 0 ? <p className="empty-state">У вибраному альбомі ще немає спогадів.</p> : <MemoryList memories={latestMemories} onOpen={openMemoryViewer} /> : allMemoryGridItems.length === 0 ? <p className="empty-state">У вибраному альбомі ще немає спогадів.</p> : <MemoryGrid key={`${selectedCollectionId}-${selectedAlbumId ?? 'all'}-${mediaTypeFilter}`} items={allMemoryGridItems} onOpen={openMemoryViewer} canDelete={selected.canContribute} onDelete={requestMemoryDeletion} selectedMemoryIds={selectedMemoryIds} onToggleSelection={toggleMemorySelection} />}
+            {memoryView === 'DELETED'
+              ? loadingDeleted
+                ? <p className="muted">Завантажуємо видалені спогади…</p>
+                : <DeletedMemoriesBucket memories={deletedMemories} selectedIds={selectedDeletedMemoryIds} busy={saving}
+                    onToggle={toggleDeletedMemorySelection}
+                    onRestore={(memoryId) => void restoreDeletedMemories([memoryId])}
+                    onRestoreSelected={() => void restoreDeletedMemories([...selectedDeletedMemoryIds])}
+                    onDelete={requestPermanentDeletion}
+                    onDeleteSelected={requestSelectedPermanentDeletion} />
+              : loading
+                ? <p className="muted">Завантажуємо спогади…</p>
+                : memoryView === 'LATEST'
+                  ? latestMemories.length === 0
+                    ? <p className="empty-state">У вибраному альбомі ще немає спогадів.</p>
+                    : <MemoryList memories={latestMemories} onOpen={openMemoryViewer} />
+                  : allMemoryGridItems.length === 0
+                    ? <p className="empty-state">У вибраному альбомі ще немає спогадів.</p>
+                    : <MemoryGrid key={`${selectedCollectionId}-${selectedAlbumId ?? 'all'}-${mediaTypeFilter}`} items={allMemoryGridItems} onOpen={openMemoryViewer} canDelete={selected.canContribute} onDelete={requestMemoryDeletion} selectedMemoryIds={selectedMemoryIds} onToggleSelection={toggleMemorySelection} />}
           </section>
         </>}
       </div>
     </section>
   </main>
     {dragPreview && <div className="memory-drag-preview" style={{ left: dragPreview.x, top: dragPreview.y }} aria-hidden="true">
-      <span className="memory-drag-preview-image">{previewAsset(dragPreview.memory)?.contentType.startsWith('image/') ? <img src={previewAsset(dragPreview.memory)?.viewUrl!} alt="" /> : previewAsset(dragPreview.memory)?.viewUrl ? <video muted preload="metadata" src={previewAsset(dragPreview.memory)?.viewUrl ?? undefined} /> : <span>✦</span>}</span>
-      <span className="memory-drag-preview-copy"><strong>{dragPreview.memory.title}</strong><small>Перемістити до альбому</small></span>
+      <span className="memory-drag-airplane">
+        <span className="memory-drag-preview-image">{previewAsset(dragPreview.memory)?.contentType.startsWith('image/') ? <img src={previewAsset(dragPreview.memory)?.viewUrl!} alt="" /> : previewAsset(dragPreview.memory)?.viewUrl ? <video muted preload="metadata" src={previewAsset(dragPreview.memory)?.viewUrl ?? undefined} /> : <span>✦</span>}</span>
+        <svg className="memory-drag-airplane-shape" viewBox="0 0 240 160" aria-hidden="true"><path className="airplane-base" d="M10 78 230 8 137 151 105 103Z" /><path className="airplane-top-wing" d="M10 78 230 8 130 89Z" /><path className="airplane-bottom-wing" d="m10 78 120 11-25 14Z" /><path className="airplane-fold-line" d="M10 78 130 89 230 8M130 89l7 62" /></svg>
+      </span>
     </div>}
     {activeDialog === 'ALBUM_MEMBERSHIP' && albumMembershipChange && <Dialog title="Змінити альбоми спогаду" onClose={closeDialog}><div className="dialog-form">
       {albumMembershipChange.mode === 'FROM_NO_ALBUM' && <><p>Додати спогад <strong>«{albumMembershipChange.memory.title}»</strong> до альбому <strong>«{albumMembershipChange.target.name}»</strong>?</p><p className="muted">Спогад буде прибрано зі «Спогадів без альбому». Медіафайли не копіюватимуться.</p></>}
@@ -916,17 +1108,27 @@ function Workspace({ session, onLogout, onUnauthorized }: { session: Session; on
         {albumMembershipChange.mode !== 'FROM_NO_ALBUM' && <button type="button" onClick={() => void changeAlbumMembership('MOVE')} disabled={saving}>{saving ? 'Зберігаємо…' : 'Перемістити сюди'}</button>}
       </div>
     </div></Dialog>}
+    {activeDialog === 'BULK_ALBUM_MEMBERSHIP' && selected && <Dialog title="Альбом для вибраних спогадів" onClose={closeDialog}><div className="dialog-form">
+      <p>Оберіть альбом і дію для <strong>{selectedMemoryIds.size}</strong> спогадів.</p>
+      <label>Альбом<select value={bulkAlbumTargetId} onChange={(event) => { const targetId = Number(event.target.value); setBulkAlbumTargetId(targetId); if (albums.find((album) => album.id === targetId)?.noAlbum) setBulkAlbumOperation('MOVE'); }}><option value={0}>Спогади без альбому</option>{albums.filter((album) => !album.noAlbum).map((album) => <option key={album.id} value={album.id}>{album.name}</option>)}</select></label>
+      {bulkAlbumTargetId === 0 ? <p className="muted">Спогади буде переміщено до «Спогадів без альбому».</p> : <label>Дія<select value={bulkAlbumOperation} onChange={(event) => setBulkAlbumOperation(event.target.value as 'ADD' | 'MOVE')}><option value="ADD">Додати</option><option value="MOVE">Перемістити</option></select></label>}
+      {bulkAlbumTargetId !== 0 && <p className="muted">{bulkAlbumOperation === 'ADD' ? 'Додати спогади до обраного альбому.' : 'Перемістити спогади до обраного альбому.'}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" onClick={() => void changeSelectedAlbumMemberships()} disabled={saving || selectedMemoryIds.size === 0}>{saving ? 'Зберігаємо…' : bulkAlbumTargetId === 0 || bulkAlbumOperation === 'MOVE' ? 'Перемістити' : 'Додати'}</button></div>
+    </div></Dialog>}
     {activeDialog === 'DELETE_MEMORY_FROM_ALBUM' && memoryToDelete && <Dialog title="Прибрати або видалити спогад" onClose={closeDialog}><div className="dialog-form">
       <p>Спогад <strong>«{memoryToDelete.title}»</strong> є ще в інших альбомах.</p><p className="muted">Можна прибрати його лише з цього альбому або назавжди видалити спогад і всі медіафайли звідусіль.</p>{error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" className="secondary" onClick={() => void removeMemoryFromAlbum()} disabled={saving}>{saving ? 'Прибираємо…' : 'Прибрати лише з цього альбому'}</button><button type="button" className="danger-button" onClick={() => void deleteMemory()} disabled={saving}>{saving ? 'Видаляємо…' : 'Видалити звідусіль'}</button></div>
+      <div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" className="secondary" onClick={() => void removeMemoryFromAlbum()} disabled={saving}>{saving ? 'Прибираємо…' : 'Прибрати лише з цього альбому'}</button><button type="button" className="danger-button" onClick={() => void deleteMemory()} disabled={saving}>{saving ? 'Переміщуємо…' : 'Перемістити у видалені'}</button></div>
     </div></Dialog>}
     {memoryToView && <MemoryViewer memory={memoryToView.memory} memories={memoryView === 'LATEST' ? latestMemories : allMemories} albumName={albums.filter((album) => memoryToView.memory.albumIds.includes(album.id)).map((album) => album.name).join(', ')} selectedAssetId={memoryToView.assetId} canEdit={Boolean(selected?.canContribute)} canDelete={Boolean(selected?.canContribute)} onClose={() => setMemoryToView(undefined)} onSelectMemory={(memory) => openMemoryViewer(memory)} onUpdate={(updatedTitle, updatedDescription) => updateMemoryDetails(memoryToView.memory.id, updatedTitle, updatedDescription)} onDelete={() => { requestMemoryDeletion(memoryToView.memory); setMemoryToView(undefined); }} />}
     {activeDialog === 'COLLECTION' && <Dialog title="Нова колекція" onClose={closeDialog}><form onSubmit={createCollection} className="form-stack dialog-form"><p className="muted">Створіть окремий простір для приватних або тематичних спогадів. Ви зможете налаштувати доступ після створення.</p><label>Назва<input value={newCollectionName} onChange={(event) => setNewCollectionName(event.target.value)} required maxLength={255} autoFocus /></label><label>Опис<textarea value={newCollectionDescription} onChange={(event) => setNewCollectionDescription(event.target.value)} maxLength={1000} rows={3} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="submit" disabled={saving}>{saving ? 'Створюємо…' : 'Створити колекцію'}</button></div></form></Dialog>}
     {activeDialog === 'MEMORY' && selected && <Dialog title="Новий спогад" onClose={closeDialog}><form onSubmit={createMemory} className="form-stack dialog-form"><p className="muted">Спогад буде додано до колекції «{selected.name}». Оберіть наявний альбом або створіть новий.</p><label>Альбом<select value={memoryAlbumChoice} onChange={(event) => setMemoryAlbumChoice(event.target.value === 'NEW' ? 'NEW' : Number(event.target.value))}><option value="NEW">Створити новий альбом</option>{albums.map((album) => <option key={album.id} value={album.id}>{album.name}</option>)}</select></label>{memoryAlbumChoice === 'NEW' && <label>Назва нового альбому<input value={newAlbumName} onChange={(event) => setNewAlbumName(event.target.value)} required maxLength={255} autoFocus /></label>}<label>Назва спогаду<input value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={255} autoFocus={memoryAlbumChoice !== 'NEW'} /></label><label>Опис (необов’язково)<textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4000} rows={4} /></label><label className={files.length > 0 ? 'media-upload-field has-files' : 'media-upload-field'}><span className="media-upload-label">Зображення або відео</span><span className="media-upload-dropzone"><span className="media-upload-icon"><MediaUploadIcon /></span><span className="media-upload-copy"><strong>{files.length > 0 ? `Вибрано файлів: ${files.length}` : 'Оберіть медіафайли'}</strong><small>{files.length > 0 ? files.slice(0, 2).map((file) => file.name).join(' · ') + (files.length > 2 ? ` та ще ${files.length - 2}` : '') : 'Фото й відео — можна вибрати кілька'}</small></span><span className="media-upload-action">Обрати</span></span><input ref={fileInput} className="media-upload-native-input" type="file" accept="image/*,video/*" multiple onChange={(event) => setFiles(Array.from(event.target.files ?? []))} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="submit" disabled={saving}>{saving ? 'Завантажуємо медіа…' : files.length > 1 ? 'Зберегти спогади' : 'Зберегти спогад'}</button></div></form></Dialog>}
     {activeDialog === 'ACCESS' && selected && <Dialog title="Доступ до колекції" onClose={closeDialog}><div className="dialog-form"><p className="muted">Надайте перегляд або можливість додавати спогади. Зміни застосовуються одразу.</p><section className="current-access"><h3>Поточний доступ</h3><ul><li><strong>{selected.global ? 'Уся сім’я' : selected.createdByEmail}</strong> — {selected.global ? 'перегляд і додавання за замовчуванням' : 'власник колекції'}</li>{selected.accessList.map((grant) => <li className="current-access-grant" key={grant.id}><span><strong>{grant.userEmail ?? (grant.role === 'MEMBER' ? 'Усі учасники' : 'Усі власники')}</strong> — {permissionLabel(grant.permission)}</span><button type="button" className="danger-link" onClick={() => requestAccessRevocation(grant)}>Видалити</button></li>)}</ul></section><section className="dialog-access-section"><h3>Користувач за email</h3><form onSubmit={grantUser} className="form-stack"><label>Електронна пошта<input list="family-users" type="email" placeholder="user@example.com" value={accessEmail} onChange={(event) => setAccessEmail(event.target.value)} required autoFocus /></label><datalist id="family-users">{users.map((user) => <option key={user.id} value={user.email}>{user.role === 'OWNER' ? 'Власник' : 'Учасник'}</option>)}</datalist><label>Рівень доступу<select value={accessPermission} onChange={(event) => setAccessPermission(event.target.value as 'VIEW' | 'CONTRIBUTE')}><option value="VIEW">Лише перегляд</option><option value="CONTRIBUTE">Перегляд і додавання</option></select></label>{userAccessBlockReason && <p className="access-notice" role="status">{userAccessBlockReason}</p>}<button disabled={saving || Boolean(userAccessBlockReason)}>Додати користувача</button></form></section><section className="dialog-access-section"><h3>Роль</h3><form onSubmit={grantRole} className="form-stack"><label>Кому<select value={role} onChange={(event) => setRole(event.target.value as 'OWNER' | 'MEMBER')}><option value="MEMBER">Усі учасники</option><option value="OWNER">Усі власники</option></select></label><label>Рівень доступу<select value={rolePermission} onChange={(event) => setRolePermission(event.target.value as 'VIEW' | 'CONTRIBUTE')}><option value="VIEW">Лише перегляд</option><option value="CONTRIBUTE">Перегляд і додавання</option></select></label>{roleAccessBlockReason && <p className="access-notice" role="status">{roleAccessBlockReason}</p>}<button className="secondary" disabled={saving || Boolean(roleAccessBlockReason)}>Додати роль</button></form></section>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Готово</button></div></div></Dialog>}
     {activeDialog === 'DELETE_ACCESS' && accessGrantToDelete && <Dialog title="Прибрати доступ" onClose={closeDialog}><div className="dialog-form"><p>Прибрати право <strong>{permissionLabel(accessGrantToDelete.permission)}</strong> для <strong>{accessGrantToDelete.userEmail ?? (accessGrantToDelete.role === 'MEMBER' ? 'усіх учасників' : 'усіх власників')}</strong>?</p><p className="muted">Користувачі, які мають доступ через інші права, збережуть його.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" className="danger-button" onClick={() => void revokeAccess()} disabled={saving}>{saving ? 'Видаляємо…' : 'Так, прибрати'}</button></div></div></Dialog>}
-    {activeDialog === 'DELETE_MEMORY' && memoryToDelete && <Dialog title="Видалити спогад" onClose={closeDialog}><div className="dialog-form"><p>Видалити спогад <strong>«{memoryToDelete.title}»</strong>?</p><p className="muted">Буде видалено сам спогад і всі прикріплені до нього медіафайли. Цю дію неможливо скасувати.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" className="danger-button" onClick={() => void deleteMemory()} disabled={saving}>{saving ? 'Видаляємо…' : 'Так, видалити'}</button></div></div></Dialog>}
-    {activeDialog === 'DELETE_MEMORIES' && <Dialog title="Видалити вибрані спогади" onClose={closeDialog}><div className="dialog-form"><p>Видалити вибрані спогади: <strong>{selectedMemoryIds.size}</strong>?</p><p className="muted">Буде видалено кожен спогад і всі прикріплені до нього медіафайли. Цю дію неможливо скасувати.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" className="danger-button" onClick={() => void deleteSelectedMemories()} disabled={saving}>{saving ? 'Видаляємо…' : 'Так, видалити вибрані'}</button></div></div></Dialog>}
+    {activeDialog === 'DELETE_MEMORY' && memoryToDelete && <Dialog title="Перемістити у видалені" onClose={closeDialog}><div className="dialog-form"><p>Перемістити спогад <strong>«{memoryToDelete.title}»</strong> у видалені?</p><p className="muted">Спогад і його медіафайли зникнуть зі звичайного перегляду. Їх можна буде відновити протягом 7 днів, після чого вони будуть видалені назавжди.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" className="danger-button" onClick={() => void deleteMemory()} disabled={saving}>{saving ? 'Переміщуємо…' : 'Так, перемістити'}</button></div></div></Dialog>}
+    {activeDialog === 'DELETE_MEMORIES' && <Dialog title="Перемістити вибрані у видалені" onClose={closeDialog}><div className="dialog-form"><p>Перемістити вибрані спогади: <strong>{selectedMemoryIds.size}</strong>?</p><p className="muted">Вони зникнуть зі звичайного перегляду. Їх можна буде відновити протягом 7 днів, після чого спогади та медіафайли будуть видалені назавжди.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" className="danger-button" onClick={() => void deleteSelectedMemories()} disabled={saving}>{saving ? 'Переміщуємо…' : 'Так, перемістити вибрані'}</button></div></div></Dialog>}
+    {activeDialog === 'PERMANENTLY_DELETE_MEMORY' && deletedMemoryToDelete && <Dialog title="Видалити назавжди" onClose={closeDialog}><div className="dialog-form"><p>Назавжди видалити спогад <strong>«{deletedMemoryToDelete.title}»</strong>?</p><p className="muted">Усі прикріплені медіафайли також буде видалено зі сховища. Відновити цей спогад після підтвердження неможливо.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" className="danger-button" onClick={() => void permanentlyDeleteMemories([deletedMemoryToDelete.id])} disabled={saving}>{saving ? 'Видаляємо назавжди…' : 'Так, видалити назавжди'}</button></div></div></Dialog>}
+    {activeDialog === 'PERMANENTLY_DELETE_MEMORIES' && <Dialog title="Видалити вибрані назавжди" onClose={closeDialog}><div className="dialog-form"><p>Назавжди видалити вибрані спогади: <strong>{selectedDeletedMemoryIds.size}</strong>?</p><p className="muted">Усі їхні медіафайли також буде видалено зі сховища. Цю дію неможливо скасувати.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" className="danger-button" onClick={() => void permanentlyDeleteMemories([...selectedDeletedMemoryIds])} disabled={saving}>{saving ? 'Видаляємо назавжди…' : 'Так, видалити вибрані'}</button></div></div></Dialog>}
   </>;
 }
 

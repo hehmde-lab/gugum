@@ -44,6 +44,12 @@ public class Memory {
     @Column(nullable = false)
     private Instant createdAt;
 
+    private Instant deletedAt;
+
+    private String deletedByEmail;
+
+    private Instant purgeAt;
+
     protected Memory() {
     }
 
@@ -91,5 +97,33 @@ public class Memory {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Instant getDeletedAt() {
+        return deletedAt;
+    }
+
+    public String getDeletedByEmail() {
+        return deletedByEmail;
+    }
+
+    public Instant getPurgeAt() {
+        return purgeAt;
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
+
+    public void moveToDeleted(String deletedByEmail, Instant deletedAt, Instant purgeAt) {
+        this.deletedByEmail = deletedByEmail;
+        this.deletedAt = deletedAt;
+        this.purgeAt = purgeAt;
+    }
+
+    public void restore() {
+        this.deletedByEmail = null;
+        this.deletedAt = null;
+        this.purgeAt = null;
     }
 }

@@ -22,6 +22,12 @@ public class MemoryExceptionHandler {
         return Map.of("error", exception.getMessage());
     }
 
+    @ExceptionHandler(MemoryService.DeletedMemoryExpiredException.class)
+    @ResponseStatus(HttpStatus.GONE)
+    public Map<String, String> handleDeletedMemoryExpired() {
+        return Map.of("error", "The deleted memory retention period has expired");
+    }
+
     @ExceptionHandler(MediaStorageException.class)
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
     public Map<String, String> handleStorageFailure(RuntimeException exception) {

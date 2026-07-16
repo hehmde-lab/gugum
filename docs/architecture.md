@@ -80,7 +80,7 @@ memory     1 ── * memory_asset
 - `memory_assets` holds the object key, original filename, declared and uploaded media details, status, and time. Its server-generated key is `families/single/memories/{memoryId}/{assetId}`.
 - Asset status is either `PENDING_UPLOAD` or `READY`.
 
-Flyway migrations currently progress from `V1` through `V9`: initial memories; users/audit fields; assets; collections/grants; albums and `memories.album_id`; required album assignment with a legacy album for existing memories; optional memory descriptions; the persisted system no-album marker/backfill; and `memory_albums` for multiple album memberships.
+Flyway migrations currently progress from `V1` through `V10`: initial memories; users/audit fields; assets; collections/grants; albums and `memories.album_id`; required album assignment with a legacy album for existing memories; optional memory descriptions; the persisted system no-album marker/backfill; `memory_albums` for multiple album memberships; and deleted-memory audit and retention fields.
 
 ## Media upload, viewing, and deletion lifecycle
 
@@ -92,7 +92,9 @@ Only `image/*` and `video/*` MIME types are accepted. The maximum configured dec
 4. The UI calls the completion endpoint. The backend `stat`s the object, verifies the expected byte count, and marks the asset `READY`.
 5. On memory listing, the backend gives each ready asset a 15-minute signed view URL and a signed download URL. The frontend displays or downloads these URLs directly.
 
-`PENDING_UPLOAD` is not automatically synchronized with MinIO. A failed upload, closed browser, or failed completion can therefore leave stale metadata or an orphan object; reconciliation is intentionally tracked in the backlog. Deleting a memory requires `CONTRIBUTE`: the backend deletes ready objects from MinIO, removes all associated metadata (including pending assets), and then deletes the memory. The UI asks for confirmation and preserves the scroll position after success.
+`PENDING_UPLOAD` is not automatically synchronized with MinIO. A failed upload, closed browser, or failed completion can therefore leave stale metadata or an orphan object; reconciliation is intentionally tracked in the backlog.
+
+Deleting an active memory requires `CONTRIBUTE` and is recoverable: the backend records the deletion actor and time, sets a seven-day purge deadline, and excludes the memory from active collection queries without deleting metadata, album memberships, or MinIO objects. Contributors can list the collection's deleted memories, restore one or many with their existing memberships, or permanently delete them. Permanent deletion removes every known MinIO object before deleting asset metadata, album relations, and the memory record; a storage failure leaves metadata available for retry. An hourly scheduled cleanup applies the same permanent-deletion path after the retention deadline.
 
 The S3 client uses `us-east-1` as an S3 request-signing region. This is a protocol compatibility value, not a physical cloud region or a statement about where the home server is located.
 
@@ -104,7 +106,8 @@ The S3 client uses `us-east-1` as an S3 request-signing region. This is a protoc
 - Album cards show a large primary preview and a strip of the next previews. The desktop album grid pages through four albums with previous/next controls. On mobile, it shows a two-column, four-album viewport that scrolls horizontally through a compact drag slider. Albums are ordered by descending memory count. Contributors can drag an All memories card onto an album card; the focused confirmation dialog chooses whether it adds or moves a membership. The separate **All albums** action is active by default and visibly marks every displayed album; selecting an album opens its filtered **All memories** grid and visibly marks that album instead. **Latest** always shows updates from every album, and **All memories** clears the album filter and deduplicates memories with several memberships. Album names appear in the focused memory viewer, not on individual memory previews.
 - Every new memory must belong to an album. The new-memory dialog explicitly lets a contributor select an existing album or create a new one by name; this applies equally to one memory, a multi-file package, and a text-only memory. A new package album receives every created memory, while each file remains an individual memory with the entered memory title. Its original filename appears only in the focused viewer beside the download action.
 - Contributors can edit a focused memory's title and optional description inline; changes save when a field loses focus. They can also see deletion actions; viewers cannot. Individual asset deletion, retrying a failed download, and upload retry/cancel are not implemented yet.
-- In the **All memories** grid, viewers and contributors can mark one or more memories with the small circle in the card's upper-right corner. Compact icon controls beside **Manage access** show the selection, let users clear it or download every selected ready asset as one streamed ZIP archive, and let contributors delete all selected memories after one explicit confirmation. The backend authorizes every selected memory before streaming its private MinIO objects; the existing per-memory authorization and deletion lifecycle applies to every selected deletion.
+- In the **All memories** grid, viewers and contributors can mark one or more memories with the small circle in the card's upper-right corner. Compact icon controls beside **Manage access** show the selection, let users clear it or download every selected ready asset as one streamed ZIP archive, and let contributors add all selected memories to an album or move them to one through a focused dialog. Bulk album changes reuse the individual drag-and-drop membership rules: adding creates another album relation where allowed, while moving leaves each memory only in the target album. Contributors can also delete all selected memories after one explicit confirmation. The backend authorizes every selected memory before streaming its private MinIO objects; the existing per-memory authorization and deletion lifecycle applies to every selected deletion.
+- Contributors have a **Видалені спогади** tab for the selected collection. It shows previews, deletion actor/time, and the permanent-deletion deadline; supports individual and multi-selection restore; and requires a separate irreversible confirmation for individual or bulk permanent deletion. View-only users cannot see the tab or retrieve deleted records through the API.
 
 ## HTTP API summary
 
@@ -126,7 +129,10 @@ All endpoints except health and login require `Authorization: Bearer <token>`.
 | `GET`, `POST` | `/api/collections/{id}/memories` | `VIEW` / `CONTRIBUTE` | List deduplicated memories / create metadata. POST requires an `albumId` from the same collection; responses expose `albumIds`. |
 | `PATCH` | `/api/collections/{id}/memories/{memoryId}` | `CONTRIBUTE` | Update a memory's title and optional description. |
 | `POST` | `/api/collections/{id}/memories/{memoryId}/album-memberships` | `CONTRIBUTE` | Add, move, or remove a membership without copying media. |
-| `DELETE` | `/api/collections/{id}/memories/{memoryId}` | `CONTRIBUTE` | Remove memory and its assets. |
+| `DELETE` | `/api/collections/{id}/memories/{memoryId}` | `CONTRIBUTE` | Move an active memory to deleted memories for seven days. |
+| `GET` | `/api/collections/{id}/memories/deleted` | `CONTRIBUTE` | List recoverable deleted memories and their purge deadlines. |
+| `POST` | `/api/collections/{id}/memories/deleted/{memoryId}/restore` | `CONTRIBUTE` | Restore a deleted memory with its album memberships. |
+| `DELETE` | `/api/collections/{id}/memories/deleted/{memoryId}` | `CONTRIBUTE` | Permanently remove a deleted memory and its media. |
 | `POST` | `/api/collections/{id}/memories/{memoryId}/assets` | `CONTRIBUTE` | Create pending asset and signed upload URL. |
 | `POST` | `/api/collections/{id}/memories/{memoryId}/assets/{assetId}/complete` | `CONTRIBUTE` | Validate object and mark asset ready. |
 | `GET` | `/api/collections/{id}/memories/{memoryId}/assets/{assetId}/download-url` | `VIEW` | Issue a fresh signed download URL. |
@@ -148,6 +154,7 @@ The defaults in `application.properties` use an in-memory H2 database. The `k8s`
 | `GUGUM_MEDIA_ACCESS_KEY`, `GUGUM_MEDIA_SECRET_KEY` | Backend MinIO credentials. They are root credentials today and must become bucket-scoped service credentials before production. |
 | `GUGUM_MEDIA_BUCKET` | Private bucket, default `gugum-media`. |
 | `GUGUM_MEDIA_MAX_UPLOAD_BYTES` | Maximum declared media size, default 5 GiB. |
+| `GUGUM_DELETED_MEMORY_CLEANUP_INTERVAL_MS` | Interval between expired-memory cleanup runs, default one hour. |
 
 Useful local commands:
 

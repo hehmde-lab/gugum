@@ -2,7 +2,7 @@
 
 Gugum is a self-hosted family-memory service. It stores memory metadata and access rules in MySQL, while photos and videos live as private MinIO objects on local persistent storage.
 
-The current product supports bearer-token login, family and private collections, role- and user-based collection permissions, albums, direct signed media uploads/downloads, memory deletion, and a Ukrainian React UI.
+The current product supports bearer-token login, family and private collections, role- and user-based collection permissions, albums, direct signed media uploads/downloads, recoverable seven-day memory deletion, and a Ukrainian React UI.
 
 ## Read first
 

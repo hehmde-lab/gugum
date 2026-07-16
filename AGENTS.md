@@ -29,7 +29,7 @@ The repository currently contains:
 - persisted `OWNER` and `MEMBER` accounts, BCrypt password hashing, and signed bearer-token authentication
 - collection-based memory APIs: the global **Family memories** collection is available to everyone; users own private collections and grant `VIEW` or `CONTRIBUTE` access by email or role
 - albums that group independent memories within a collection; every memory belongs to an album, selected from existing albums or created while adding the memory/package
-- a protected memory API for creating/listing/deleting memory metadata and managing image/video upload completion within a collection
+- a protected memory API for creating/listing memories, moving them to a seven-day deleted-memory bucket, restoring or permanently deleting them, and managing image/video upload completion within a collection
 - a protected bulk-download API that streams selected ready memory media as one ZIP archive
 - a MinIO adapter that issues signed view/download URLs and validates completed uploads
 - Kubernetes manifests for backend, MySQL, MinIO, persistent media storage, ingress, and local Kind setup
@@ -51,6 +51,7 @@ The repository currently contains:
 - Prefer small, focused modules over large mixed components.
 - Use clear naming and descriptive package structure.
 - Add tests for new APIs and important business logic.
+- After completing and verifying a new feature, commit it and push it to the GitLab `main` branch.
 - After every backend change, automatically rebuild and restart the local backend before manual testing so the running service contains the current code.
 - Keep environment specific values in configuration files or environment variables.
 - Use Flyway migrations for every persistent schema change; do not rely on Hibernate schema updates.
