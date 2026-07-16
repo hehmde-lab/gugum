@@ -253,7 +253,10 @@ h1, h2 { color: #302b4c; font-family: Georgia, 'Times New Roman', serif; letter-
 .deleted-memory-empty { border-color: #e3cdd2; color: #806a72; background: #fff8f7; }
 
 @media (max-width: 700px) {
-  .deleted-memories-dialog-content { padding: 1rem; }
+  .dialog-backdrop:has(.deleted-memories-dialog) { padding: .5rem; }
+  .deleted-memories-dialog { display: flex; width: 100%; height: calc(100dvh - 1rem); max-height: none; flex-direction: column; overflow: hidden; }
+  .deleted-memories-dialog .dialog-header { flex: 0 0 auto; padding: 1rem; }
+  .deleted-memories-dialog-content { min-height: 0; flex: 1 1 auto; padding: 1rem; overflow-y: auto; overscroll-behavior: contain; }
   .deleted-memory-toolbar { align-items: stretch; flex-direction: column; }
   .deleted-memory-selection { justify-content: space-between; }
   .deleted-memory-grid { grid-template-columns: 1fr; }
