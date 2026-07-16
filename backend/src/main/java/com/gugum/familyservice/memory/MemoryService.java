@@ -379,8 +379,10 @@ public class MemoryService {
         List<MemoryAsset> assets = assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memory.getId());
         for (MemoryAsset asset : assets) {
             mediaStorage.delete(asset.getObjectKey());
-            if (asset.getPreviewSmallObjectKey() != null) mediaStorage.delete(asset.getPreviewSmallObjectKey());
-            if (asset.getPreviewMediumObjectKey() != null) mediaStorage.delete(asset.getPreviewMediumObjectKey());
+            mediaStorage.delete(asset.getPreviewSmallObjectKey() == null
+                    ? asset.getObjectKey() + ".preview-480.webp" : asset.getPreviewSmallObjectKey());
+            mediaStorage.delete(asset.getPreviewMediumObjectKey() == null
+                    ? asset.getObjectKey() + ".preview-1280.webp" : asset.getPreviewMediumObjectKey());
         }
         assetRepository.deleteAllByMemoryId(memory.getId());
         memoryRepository.delete(memory);
