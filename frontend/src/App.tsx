@@ -399,6 +399,22 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
     const bounds = element.getBoundingClientRect();
     setZoomOrigin({ x: Math.min(100, Math.max(0, (clientX - bounds.left) / bounds.width * 100)), y: Math.min(100, Math.max(0, (clientY - bounds.top) / bounds.height * 100)) });
   };
+  useEffect(() => {
+    const element = activeMedia.current;
+    if (!element || !activeAsset?.contentType.startsWith('image/')) return;
+    const zoomWithWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setZoomOriginAt(element, event.clientX, event.clientY);
+      setImageZoom((currentZoom) => {
+        const nextZoom = Math.min(3, Math.max(1, currentZoom + (event.deltaY < 0 ? .15 : -.15)));
+        setImagePan((currentPan) => nextZoom === 1 ? { x: 0, y: 0 } : constrainImagePan(currentPan, nextZoom));
+        return nextZoom;
+      });
+    };
+    element.addEventListener('wheel', zoomWithWheel, { passive: false });
+    return () => element.removeEventListener('wheel', zoomWithWheel);
+  }, [activeAsset?.contentType, activeAsset?.id]);
   const pinchDistance = () => {
     const [first, second] = Array.from(touchPoints.current.values());
     return first && second ? Math.hypot(second.x - first.x, second.y - first.y) : undefined;
@@ -460,7 +476,7 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
       <div className="memory-viewer-content">
         <div className="memory-viewer-media">
           {previousMemory && <div className="memory-viewer-adjacent previous" aria-hidden="true">{previewAsset(previousMemory)?.contentType.startsWith('image/') ? <img src={previewAsset(previousMemory)?.viewUrl!} alt="" /> : previewAsset(previousMemory)?.viewUrl ? <VideoPreviewPlaceholder /> : <span />}</div>}
-          {activeAsset?.contentType.startsWith('image/') ? <div ref={activeMedia} className="memory-viewer-active-media" aria-label="Масштабування зображення коліщатком миші або жестом двома пальцями" onWheel={(event) => { event.preventDefault(); event.stopPropagation(); setZoomOriginAt(event.currentTarget, event.clientX, event.clientY); setBoundedZoom(imageZoom + (event.deltaY < 0 ? .15 : -.15)); }} onPointerDown={(event) => { startTouchZoom(event); startImageDrag(event); }} onPointerMove={(event) => { moveTouchZoom(event); moveImageDrag(event); }} onPointerUp={(event) => { endTouchZoom(event); endImageDrag(event); }} onPointerCancel={(event) => { endTouchZoom(event); endImageDrag(event); }}><img ref={fullImage} className="memory-viewer-full-image" draggable={false} src={activeAsset.viewUrl!} alt={activeAsset.filename} style={{ cursor: imageZoom > 1 ? 'grab' : 'zoom-in', transform: `translate(${imagePan.x}px, ${imagePan.y}px) scale(${imageZoom})`, transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%` }} /></div>
+          {activeAsset?.contentType.startsWith('image/') ? <div ref={activeMedia} className="memory-viewer-active-media" aria-label="Масштабування зображення коліщатком миші або жестом двома пальцями" onPointerDown={(event) => { startTouchZoom(event); startImageDrag(event); }} onPointerMove={(event) => { moveTouchZoom(event); moveImageDrag(event); }} onPointerUp={(event) => { endTouchZoom(event); endImageDrag(event); }} onPointerCancel={(event) => { endTouchZoom(event); endImageDrag(event); }}><img ref={fullImage} className="memory-viewer-full-image" draggable={false} src={activeAsset.viewUrl!} alt={activeAsset.filename} style={{ cursor: imageZoom > 1 ? 'grab' : 'zoom-in', transform: `translate(${imagePan.x}px, ${imagePan.y}px) scale(${imageZoom})`, transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%` }} /></div>
             : activeAsset ? <div className="memory-viewer-active-media"><video className="memory-viewer-full-video" controls autoPlay playsInline preload="metadata" src={activeAsset.viewUrl!} /></div>
               : <div className="memory-viewer-empty">У цьому спогаді ще немає готового медіа.</div>}
           {nextMemory && <div className="memory-viewer-adjacent next" aria-hidden="true">{previewAsset(nextMemory)?.contentType.startsWith('image/') ? <img src={previewAsset(nextMemory)?.viewUrl!} alt="" /> : previewAsset(nextMemory)?.viewUrl ? <VideoPreviewPlaceholder /> : <span />}</div>}
