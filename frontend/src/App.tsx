@@ -2,6 +2,7 @@ import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from '
 import { api, Album, AlbumSummary, AlbumSummaryPage, ApiError, Asset, Collection, DeletedMemory, Memory, MemoryPreviewItem, Session, User } from './api';
 
 const sessionStorageKey = 'gugum-session';
+const navigationStorageKey = 'gugum-navigation';
 const formatDate = (value: string) => new Intl.DateTimeFormat('uk-UA', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 const formatSize = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} МБ`;
 const desktopAlbumsPerPage = 4;
@@ -10,6 +11,39 @@ type MemoryView = 'LATEST' | 'ALL';
 type MediaTypeFilter = 'ALL' | 'IMAGE' | 'VIDEO';
 type ActiveDialog = 'MEMORY' | 'COLLECTION' | 'ACCESS' | 'DELETED_MEMORIES' | 'DELETE_MEMORY' | 'DELETE_MEMORY_FROM_ALBUM' | 'DELETE_MEMORIES' | 'DELETE_ACCESS' | 'ALBUM_MEMBERSHIP' | 'BULK_ALBUM_MEMBERSHIP' | 'PERMANENTLY_DELETE_MEMORY' | 'PERMANENTLY_DELETE_MEMORIES' | undefined;
 type MemoryTouchDrag = { memory: Memory; x: number; y: number };
+type AppArea = 'HUB' | 'MEMORIES';
+type SavedNavigation = {
+  email: string;
+  area: AppArea;
+  collectionId?: number;
+  albumId?: number;
+  memoryView?: MemoryView;
+  mediaTypeFilter?: MediaTypeFilter;
+  albumPage?: number;
+};
+
+function readSavedNavigation(email: string | undefined): SavedNavigation | undefined {
+  if (!email) return undefined;
+  try {
+    const value = JSON.parse(sessionStorage.getItem(navigationStorageKey) ?? '') as Partial<SavedNavigation>;
+    if (value.email !== email || (value.area !== 'HUB' && value.area !== 'MEMORIES')) return undefined;
+    return {
+      email,
+      area: value.area,
+      collectionId: typeof value.collectionId === 'number' ? value.collectionId : undefined,
+      albumId: typeof value.albumId === 'number' ? value.albumId : undefined,
+      memoryView: value.memoryView === 'ALL' ? 'ALL' : 'LATEST',
+      mediaTypeFilter: value.mediaTypeFilter === 'IMAGE' || value.mediaTypeFilter === 'VIDEO' ? value.mediaTypeFilter : 'ALL',
+      albumPage: typeof value.albumPage === 'number' && value.albumPage >= 0 ? value.albumPage : 0,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function saveNavigation(navigation: SavedNavigation) {
+  sessionStorage.setItem(navigationStorageKey, JSON.stringify(navigation));
+}
 
 function useIsMobile() {
   const [isMobile, setIsMobile] = useState(() => window.matchMedia(mobileViewportQuery).matches);
@@ -685,9 +719,9 @@ function AppHub({ session, onOpenMemories, onLogout }: { session: Session; onOpe
   </main>;
 }
 
-function Workspace({ session, onLogout, onUnauthorized, onBackToHub }: { session: Session; onLogout: () => void; onUnauthorized: () => void; onBackToHub: () => void }) {
+function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBackToHub, onNavigationChange }: { session: Session; initialNavigation?: SavedNavigation; onLogout: () => void; onUnauthorized: () => void; onBackToHub: () => void; onNavigationChange: (navigation: SavedNavigation) => void }) {
   const [collections, setCollections] = useState<Collection[]>([]);
-  const [selectedCollectionId, setSelectedCollectionId] = useState<number>();
+  const [selectedCollectionId, setSelectedCollectionId] = useState<number | undefined>(initialNavigation?.collectionId);
   const [, setMemories] = useState<Memory[]>([]);
   const [latestMemories, setLatestMemories] = useState<Memory[]>([]);
   const [previewItems, setPreviewItems] = useState<MemoryPreviewItem[]>([]);
@@ -705,10 +739,10 @@ function Workspace({ session, onLogout, onUnauthorized, onBackToHub }: { session
   const [deletedMemories, setDeletedMemories] = useState<DeletedMemory[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [albumSummaryPage, setAlbumSummaryPage] = useState<AlbumSummaryPage>({ items: [], page: 0, size: desktopAlbumsPerPage, totalItems: 0, hasMore: false });
-  const [selectedAlbumId, setSelectedAlbumId] = useState<number>();
-  const [albumPage, setAlbumPage] = useState(0);
-  const [memoryView, setMemoryView] = useState<MemoryView>('LATEST');
-  const [mediaTypeFilter, setMediaTypeFilter] = useState<MediaTypeFilter>('ALL');
+  const [selectedAlbumId, setSelectedAlbumId] = useState<number | undefined>(initialNavigation?.albumId);
+  const [albumPage, setAlbumPage] = useState(initialNavigation?.albumPage ?? 0);
+  const [memoryView, setMemoryView] = useState<MemoryView>(initialNavigation?.memoryView ?? 'LATEST');
+  const [mediaTypeFilter, setMediaTypeFilter] = useState<MediaTypeFilter>(initialNavigation?.mediaTypeFilter ?? 'ALL');
   const [activeDialog, setActiveDialog] = useState<ActiveDialog>();
   const [memoryToView, setMemoryToView] = useState<{ memory: Memory; assetId?: string }>();
   const [memoryToDelete, setMemoryToDelete] = useState<Memory>();
@@ -736,6 +770,7 @@ function Workspace({ session, onLogout, onUnauthorized, onBackToHub }: { session
   const [accessEmail, setAccessEmail] = useState(''); const [accessPermission, setAccessPermission] = useState<'VIEW' | 'CONTRIBUTE'>('VIEW');
   const [role, setRole] = useState<'OWNER' | 'MEMBER'>('MEMBER');
   const [rolePermission, setRolePermission] = useState<'VIEW' | 'CONTRIBUTE'>('VIEW');
+  const preserveRestoredNavigation = useRef(Boolean(initialNavigation?.collectionId));
 
   const selected = collections.find((collection) => collection.id === selectedCollectionId);
   const selectedAlbumName = albumSummaryPage.items.find((album) => album.id === selectedAlbumId)?.name
@@ -864,8 +899,13 @@ function Workspace({ session, onLogout, onUnauthorized, onBackToHub }: { session
 
   useEffect(() => { void (async () => { try { await Promise.all([loadCollections(), api.listUsers(session.accessToken).then(setUsers)]); } catch (reason) { handleRequestError(reason, 'Не вдалося завантажити колекції.'); setLoading(false); } })(); }, [handleRequestError, loadCollections, session.accessToken]);
   useEffect(() => {
-    setSelectedAlbumId(undefined);
-    setAlbumPage(0);
+    const preserveNavigation = preserveRestoredNavigation.current;
+    preserveRestoredNavigation.current = false;
+    if (!preserveNavigation) {
+      setSelectedAlbumId(undefined);
+      setAlbumPage(0);
+      setMemoryView('LATEST');
+    }
     setSelectedMemoryIds(new Set());
     setSelectedDeletedMemoryIds(new Set());
     setMemories([]);
@@ -880,8 +920,18 @@ function Workspace({ session, onLogout, onUnauthorized, onBackToHub }: { session
     setDeletedMemories([]);
     setAlbums([]);
     setAlbumSummaryPage({ items: [], page: 0, size: albumsPerPage, totalItems: 0, hasMore: false });
-    setMemoryView('LATEST');
   }, [selectedCollectionId]);
+  useEffect(() => {
+    onNavigationChange({
+      email: session.email,
+      area: 'MEMORIES',
+      collectionId: selectedCollectionId,
+      albumId: selectedAlbumId,
+      memoryView,
+      mediaTypeFilter,
+      albumPage,
+    });
+  }, [albumPage, mediaTypeFilter, memoryView, onNavigationChange, selectedAlbumId, selectedCollectionId, session.email]);
   useEffect(() => { setAlbumPage((current) => Math.min(current, albumPageCount - 1)); }, [albumPageCount]);
   useEffect(() => { if (selectedCollectionId) void loadMemories(selectedCollectionId); }, [loadMemories, selectedCollectionId]);
   useEffect(() => { if (selectedCollectionId) void loadAlbumSummaries(selectedCollectionId, albumPage); }, [albumPage, loadAlbumSummaries, selectedCollectionId]);
@@ -1260,14 +1310,23 @@ function Workspace({ session, onLogout, onUnauthorized, onBackToHub }: { session
 
 const App = () => {
   const [session, setSession] = useState<Session | null>(() => { const stored = localStorage.getItem(sessionStorageKey); return stored ? JSON.parse(stored) as Session : null; });
-  const [activeArea, setActiveArea] = useState<'HUB' | 'MEMORIES'>('HUB');
+  const [activeArea, setActiveArea] = useState<AppArea>(() => readSavedNavigation(session?.email)?.area ?? 'HUB');
   const [loginNotice, setLoginNotice] = useState<string>();
-  function login(nextSession: Session) { localStorage.setItem(sessionStorageKey, JSON.stringify(nextSession)); setActiveArea('HUB'); setLoginNotice(undefined); setSession(nextSession); }
-  function logout() { localStorage.removeItem(sessionStorageKey); setActiveArea('HUB'); setLoginNotice(undefined); setSession(null); }
-  const expireSession = useCallback(() => { localStorage.removeItem(sessionStorageKey); setActiveArea('HUB'); setLoginNotice('Сеанс завершився або доступ більше не дійсний. Увійдіть ще раз.'); setSession(null); }, []);
+  function login(nextSession: Session) { localStorage.setItem(sessionStorageKey, JSON.stringify(nextSession)); sessionStorage.removeItem(navigationStorageKey); setActiveArea('HUB'); setLoginNotice(undefined); setSession(nextSession); }
+  function logout() { localStorage.removeItem(sessionStorageKey); sessionStorage.removeItem(navigationStorageKey); setActiveArea('HUB'); setLoginNotice(undefined); setSession(null); }
+  const expireSession = useCallback(() => { localStorage.removeItem(sessionStorageKey); sessionStorage.removeItem(navigationStorageKey); setActiveArea('HUB'); setLoginNotice('Сеанс завершився або доступ більше не дійсний. Увійдіть ще раз.'); setSession(null); }, []);
+  const openMemories = () => {
+    if (!session) return;
+    saveNavigation({ email: session.email, area: 'MEMORIES' });
+    setActiveArea('MEMORIES');
+  };
+  const backToHub = () => {
+    if (session) saveNavigation({ email: session.email, area: 'HUB' });
+    setActiveArea('HUB');
+  };
   if (!session) return <Login onLogin={login} notice={loginNotice} />;
   return activeArea === 'MEMORIES'
-    ? <Workspace session={session} onLogout={logout} onUnauthorized={expireSession} onBackToHub={() => setActiveArea('HUB')} />
-    : <AppHub session={session} onOpenMemories={() => setActiveArea('MEMORIES')} onLogout={logout} />;
+    ? <Workspace session={session} initialNavigation={readSavedNavigation(session.email)} onLogout={logout} onUnauthorized={expireSession} onBackToHub={backToHub} onNavigationChange={saveNavigation} />
+    : <AppHub session={session} onOpenMemories={openMemories} onLogout={logout} />;
 };
 export default App;
