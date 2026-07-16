@@ -687,11 +687,13 @@ function Workspace({ session, onLogout, onUnauthorized, onBackToHub }: { session
   const [, setMemories] = useState<Memory[]>([]);
   const [latestMemories, setLatestMemories] = useState<Memory[]>([]);
   const [previewItems, setPreviewItems] = useState<MemoryPreviewItem[]>([]);
-  const [previewCursor, setPreviewCursor] = useState<string | null>();
+  const [, setPreviewCursor] = useState<string | null>();
   const [previewHasMore, setPreviewHasMore] = useState(false);
   const [previewTotalItems, setPreviewTotalItems] = useState(0);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewLoadError, setPreviewLoadError] = useState<string>();
+  const previewCursorRef = useRef<string | null>();
+  const previewHasMoreRef = useRef(false);
   const previewRequestActive = useRef(false);
   const previewContext = useRef('');
   const previewRequest = useRef<{ collectionId: number; albumId?: number; mediaType: MediaTypeFilter }>();
@@ -780,7 +782,7 @@ function Workspace({ session, onLogout, onUnauthorized, onBackToHub }: { session
       if (reset) pendingPreviewReset.current = { collectionId, preserveError };
       return;
     }
-    if (!reset && (!previewHasMore || !previewCursor)) return;
+    if (!reset && (!previewHasMoreRef.current || !previewCursorRef.current)) return;
     previewRequestActive.current = true;
     setLoadingPreview(true);
     setPreviewLoadError(undefined);
@@ -789,13 +791,15 @@ function Workspace({ session, onLogout, onUnauthorized, onBackToHub }: { session
       const [latest, preview] = await Promise.all([
         reset ? api.listLatestMemories(session.accessToken, collectionId) : Promise.resolve<Memory[] | undefined>(undefined),
         api.listMemoryPreviews(session.accessToken, collectionId, {
-          albumId: request.albumId, mediaType: request.mediaType, cursor: reset ? undefined : previewCursor, size: 36,
+          albumId: request.albumId, mediaType: request.mediaType, cursor: reset ? undefined : previewCursorRef.current, size: 36,
         }),
       ]);
       if (previewContext.current !== context) return;
       if (latest) setLatestMemories(latest);
       setPreviewItems((current) => reset ? preview.items : [...current, ...preview.items]);
+      previewCursorRef.current = preview.nextCursor;
       setPreviewCursor(preview.nextCursor);
+      previewHasMoreRef.current = preview.hasMore;
       setPreviewHasMore(preview.hasMore);
       setPreviewTotalItems(preview.totalItems);
       if (!preserveError) setError(undefined);
@@ -810,7 +814,7 @@ function Workspace({ session, onLogout, onUnauthorized, onBackToHub }: { session
       pendingPreviewReset.current = undefined;
       if (pending) void loadMemoryFeeds(pending.collectionId, true, pending.preserveError);
     }
-  }, [handleRequestError, mediaTypeFilter, previewCursor, previewHasMore, selectedAlbumId, session.accessToken]);
+  }, [handleRequestError, mediaTypeFilter, selectedAlbumId, session.accessToken]);
   const loadMemories = useCallback(async (collectionId: number, preserveError = false) => {
     previewContext.current = `${collectionId}:${selectedAlbumId ?? 'all'}:${mediaTypeFilter}`;
     previewRequest.current = { collectionId, albumId: selectedAlbumId, mediaType: mediaTypeFilter };
@@ -863,7 +867,9 @@ function Workspace({ session, onLogout, onUnauthorized, onBackToHub }: { session
     setMemories([]);
     setLatestMemories([]);
     setPreviewItems([]);
+    previewCursorRef.current = undefined;
     setPreviewCursor(undefined);
+    previewHasMoreRef.current = false;
     setPreviewHasMore(false);
     setPreviewTotalItems(0);
     setPreviewLoadError(undefined);
