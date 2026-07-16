@@ -593,55 +593,67 @@ function CollectionSlider({ collections, selectedCollectionId, onSelect }: { col
   </div>;
 }
 
-function MobileAlbumSlider({ albums, page, pageCount, selectedAlbumId, allSelected, onOpen, onPageChange }: { albums: AlbumSummary[]; page: number; pageCount: number; selectedAlbumId?: number; allSelected: boolean; onOpen: (albumId: number) => void; onPageChange: (page: number) => void }) {
+function MobileAlbumSlider({ albums, selectedAlbumId, allSelected, hasMore, loadingMore, loadError, onNearEnd, onRetry, onOpen }: { albums: AlbumSummary[]; selectedAlbumId?: number; allSelected: boolean; hasMore: boolean; loadingMore: boolean; loadError?: string; onNearEnd: () => void; onRetry: () => void; onOpen: (albumId: number) => void }) {
+  const gridRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLDivElement>(null);
-  const sliderDrag = useRef<{ pointerId: number; startX: number; startPage: number }>();
-  const gridSwipe = useRef<{ pointerId: number; startX: number; startY: number }>();
-  const didSwipe = useRef(false);
-  const thumbWidthPercent = Math.max(20, 100 / pageCount);
-  const scrollProgress = pageCount > 1 ? page / (pageCount - 1) * (100 - thumbWidthPercent) : 0;
-  const setPageInRange = (nextPage: number) => onPageChange(Math.min(pageCount - 1, Math.max(0, nextPage)));
+  const sliderDrag = useRef<{ pointerId: number; startX: number; startScrollLeft: number }>();
+  const prefetchedFirstChunk = useRef(false);
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const thumbWidthPercent = 35;
+
+  const updateScrollProgress = () => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const maxScroll = grid.scrollWidth - grid.clientWidth;
+    setScrollProgress(maxScroll > 0 ? Math.min((grid.scrollLeft / maxScroll) * (100 - thumbWidthPercent), 100 - thumbWidthPercent) : 0);
+    if (hasMore && !loadingMore && !loadError && maxScroll > 0 && maxScroll - grid.scrollLeft <= grid.clientWidth) onNearEnd();
+  };
+
+  useEffect(() => {
+    if (prefetchedFirstChunk.current || albums.length === 0 || !hasMore || loadingMore || loadError) return;
+    prefetchedFirstChunk.current = true;
+    const frame = requestAnimationFrame(onNearEnd);
+    return () => cancelAnimationFrame(frame);
+  }, [albums.length, hasMore, loadError, loadingMore, onNearEnd]);
+
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (grid.scrollWidth <= grid.clientWidth) return;
+      event.preventDefault();
+      grid.scrollBy({ left: event.deltaY, behavior: 'auto' });
+    };
+    grid.addEventListener('wheel', handleWheel, { passive: false });
+    return () => grid.removeEventListener('wheel', handleWheel);
+  }, []);
 
   const beginSliderDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!event.isPrimary || pageCount < 2) return;
+    const grid = gridRef.current;
+    if (!event.isPrimary || !grid) return;
     event.preventDefault();
-    sliderDrag.current = { pointerId: event.pointerId, startX: event.clientX, startPage: page };
+    sliderDrag.current = { pointerId: event.pointerId, startX: event.clientX, startScrollLeft: grid.scrollLeft };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const moveSliderDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     const drag = sliderDrag.current;
+    const grid = gridRef.current;
     const track = trackRef.current;
     const thumb = thumbRef.current;
-    if (!drag || drag.pointerId !== event.pointerId || !track || !thumb) return;
+    if (!drag || drag.pointerId !== event.pointerId || !grid || !track || !thumb) return;
     const trackTravel = track.getBoundingClientRect().width - thumb.getBoundingClientRect().width;
-    if (trackTravel > 0) setPageInRange(Math.round(drag.startPage + ((event.clientX - drag.startX) / trackTravel) * (pageCount - 1)));
+    const maxScroll = grid.scrollWidth - grid.clientWidth;
+    if (trackTravel > 0 && maxScroll > 0) grid.scrollTo({ left: drag.startScrollLeft + ((event.clientX - drag.startX) / trackTravel) * maxScroll, behavior: 'auto' });
   };
   const endSliderDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     if (sliderDrag.current?.pointerId !== event.pointerId) return;
     sliderDrag.current = undefined;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
-  const beginGridSwipe = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!event.isPrimary || pageCount < 2) return;
-    didSwipe.current = false;
-    gridSwipe.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-  const endGridSwipe = (event: React.PointerEvent<HTMLDivElement>) => {
-    const swipe = gridSwipe.current;
-    gridSwipe.current = undefined;
-    if (!swipe || swipe.pointerId !== event.pointerId) return;
-    const horizontalDistance = event.clientX - swipe.startX;
-    if (Math.abs(horizontalDistance) >= 48 && Math.abs(horizontalDistance) > Math.abs(event.clientY - swipe.startY)) {
-      didSwipe.current = true;
-      setPageInRange(page + (horizontalDistance > 0 ? -1 : 1));
-    }
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-  };
 
-  return <div className="album-list-window"><div className="albums-grid album-list" aria-label="Список альбомів" onPointerDown={beginGridSwipe} onPointerUp={endGridSwipe} onPointerCancel={endGridSwipe} onClickCapture={(event) => { if (!didSwipe.current) return; event.preventDefault(); event.stopPropagation(); didSwipe.current = false; }}>{albums.map((album) => <AlbumCard key={album.id} album={album} selected={album.id === selectedAlbumId} allSelected={allSelected} onOpen={() => onOpen(album.id)} />)}</div>
-    <div className="album-slider" role="slider" tabIndex={0} aria-label="Гортання альбомів" aria-valuemin={1} aria-valuemax={pageCount} aria-valuenow={page + 1} onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); setPageInRange(page - 1); } if (event.key === 'ArrowRight') { event.preventDefault(); setPageInRange(page + 1); } }} onPointerDown={beginSliderDrag} onPointerMove={moveSliderDrag} onPointerUp={endSliderDrag} onPointerCancel={endSliderDrag}><div className="album-scroll-track" ref={trackRef}><div className="album-scroll-thumb" ref={thumbRef} style={{ left: `${scrollProgress}%`, width: `${thumbWidthPercent}%` }} /></div></div>
+  return <div className="album-list-window"><div className="albums-grid album-list" ref={gridRef} aria-label="Список альбомів" onScroll={updateScrollProgress}>{albums.map((album) => <AlbumCard key={album.id} album={album} selected={album.id === selectedAlbumId} allSelected={allSelected} onOpen={() => onOpen(album.id)} />)}{loadingMore && Array.from({ length: 4 }, (_, index) => <span className="album-loading-placeholder" key={`loading-${index}`} aria-hidden="true" />)}{loadError && <div className="album-feed-retry"><span>{loadError}</span><button type="button" onClick={onRetry}>Повторити</button></div>}</div>
+    <div className="album-slider" aria-label="Гортання альбомів" onPointerDown={beginSliderDrag} onPointerMove={moveSliderDrag} onPointerUp={endSliderDrag} onPointerCancel={endSliderDrag}><div className="album-scroll-track" ref={trackRef}><div className="album-scroll-thumb" ref={thumbRef} style={{ left: `${scrollProgress}%`, width: `${thumbWidthPercent}%` }} /></div></div>
   </div>;
 }
 
@@ -753,6 +765,14 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   const [deletedMemories, setDeletedMemories] = useState<DeletedMemory[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [albumSummaryPage, setAlbumSummaryPage] = useState<AlbumSummaryPage>({ items: [], page: 0, size: desktopAlbumsPerPage, totalItems: 0, hasMore: false });
+  const [mobileAlbumItems, setMobileAlbumItems] = useState<AlbumSummary[]>([]);
+  const [mobileAlbumHasMore, setMobileAlbumHasMore] = useState(false);
+  const [loadingMobileAlbums, setLoadingMobileAlbums] = useState(false);
+  const [mobileAlbumLoadError, setMobileAlbumLoadError] = useState<string>();
+  const mobileAlbumNextPage = useRef(0);
+  const mobileAlbumHasMoreRef = useRef(false);
+  const mobileAlbumRequestActive = useRef(false);
+  const mobileAlbumCollection = useRef<number>();
   const [selectedAlbumId, setSelectedAlbumId] = useState<number | undefined>(initialNavigation?.albumId);
   const [albumPage, setAlbumPage] = useState(initialNavigation?.albumPage ?? 0);
   const [memoryView, setMemoryView] = useState<MemoryView>(initialNavigation?.memoryView ?? 'LATEST');
@@ -901,7 +921,38 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     }
   }, [handleRequestError, session.accessToken]);
   const loadAlbums = useCallback(async (collectionId: number) => { setAlbums(await api.listAlbums(session.accessToken, collectionId)); }, [session.accessToken]);
+  const loadMobileAlbumChunk = useCallback(async (collectionId: number, reset = false) => {
+    if (mobileAlbumRequestActive.current || (!reset && !mobileAlbumHasMoreRef.current)) return;
+    const page = reset ? 0 : mobileAlbumNextPage.current;
+    mobileAlbumRequestActive.current = true;
+    setLoadingMobileAlbums(true);
+    setMobileAlbumLoadError(undefined);
+    try {
+      const next = await api.listAlbumSummaries(session.accessToken, collectionId, page);
+      if (mobileAlbumCollection.current !== collectionId) return;
+      setMobileAlbumItems((current) => reset ? next.items : [...current, ...next.items]);
+      mobileAlbumNextPage.current = page + 1;
+      mobileAlbumHasMoreRef.current = next.hasMore;
+      setMobileAlbumHasMore(next.hasMore);
+      if (reset) setAlbumSummaryPage(next);
+    } catch (reason) {
+      handleRequestError(reason, 'Не вдалося завантажити наступні альбоми.');
+      setMobileAlbumLoadError(reason instanceof Error ? reason.message : 'Не вдалося завантажити наступні альбоми.');
+    } finally {
+      mobileAlbumRequestActive.current = false;
+      setLoadingMobileAlbums(false);
+    }
+  }, [handleRequestError, session.accessToken]);
   const loadAlbumSummaries = useCallback(async (collectionId: number, page: number, preserveError = false) => {
+    if (isMobile) {
+      mobileAlbumCollection.current = collectionId;
+      mobileAlbumNextPage.current = 0;
+      mobileAlbumHasMoreRef.current = false;
+      setMobileAlbumItems([]);
+      setMobileAlbumHasMore(false);
+      await loadMobileAlbumChunk(collectionId, true);
+      return;
+    }
     try {
       const next = await api.listAlbumSummaries(session.accessToken, collectionId, page);
       setAlbumSummaryPage(next);
@@ -909,7 +960,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     } catch (reason) {
       handleRequestError(reason, 'Не вдалося завантажити альбоми.');
     }
-  }, [handleRequestError, session.accessToken]);
+  }, [handleRequestError, isMobile, loadMobileAlbumChunk, session.accessToken]);
 
   useEffect(() => { void (async () => { try { await Promise.all([loadCollections(), api.listUsers(session.accessToken).then(setUsers)]); } catch (reason) { handleRequestError(reason, 'Не вдалося завантажити колекції.'); setLoading(false); } })(); }, [handleRequestError, loadCollections, session.accessToken]);
   useEffect(() => {
@@ -934,6 +985,13 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     setDeletedMemories([]);
     setAlbums([]);
     setAlbumSummaryPage({ items: [], page: 0, size: albumsPerPage, totalItems: 0, hasMore: false });
+    mobileAlbumCollection.current = selectedCollectionId;
+    mobileAlbumNextPage.current = 0;
+    mobileAlbumHasMoreRef.current = false;
+    setMobileAlbumItems([]);
+    setMobileAlbumHasMore(false);
+    setLoadingMobileAlbums(false);
+    setMobileAlbumLoadError(undefined);
   }, [selectedCollectionId]);
   useEffect(() => {
     onNavigationChange({
@@ -948,7 +1006,17 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   }, [albumPage, mediaTypeFilter, memoryView, onNavigationChange, selectedAlbumId, selectedCollectionId, session.email]);
   useEffect(() => { setAlbumPage((current) => Math.min(current, albumPageCount - 1)); }, [albumPageCount]);
   useEffect(() => { if (selectedCollectionId) void loadMemories(selectedCollectionId); }, [loadMemories, selectedCollectionId]);
-  useEffect(() => { if (selectedCollectionId) void loadAlbumSummaries(selectedCollectionId, albumPage); }, [albumPage, loadAlbumSummaries, selectedCollectionId]);
+  useEffect(() => { if (selectedCollectionId && !isMobile) void loadAlbumSummaries(selectedCollectionId, albumPage); }, [albumPage, isMobile, loadAlbumSummaries, selectedCollectionId]);
+  useEffect(() => {
+    if (!selectedCollectionId || !isMobile) return;
+    mobileAlbumCollection.current = selectedCollectionId;
+    mobileAlbumNextPage.current = 0;
+    mobileAlbumHasMoreRef.current = false;
+    setMobileAlbumItems([]);
+    setMobileAlbumHasMore(false);
+    setMobileAlbumLoadError(undefined);
+    void loadMobileAlbumChunk(selectedCollectionId, true);
+  }, [isMobile, loadMobileAlbumChunk, selectedCollectionId]);
   useEffect(() => {
     if (selectedCollectionId && activeDialog === 'DELETED_MEMORIES') void loadDeletedMemories(selectedCollectionId);
   }, [activeDialog, loadDeletedMemories, selectedCollectionId]);
@@ -1257,7 +1325,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
         {!selected && loading && <p className="muted">Завантажуємо колекції…</p>}
         {selected && <><section className="section-heading collection-title"><div><p className="eyebrow">{selected.global ? 'Спільна колекція' : 'Колекція'}</p><h2>{selected.name}</h2>{selected.description && <p className="muted">{selected.description}</p>}</div>{(selected.canManage || selected.canContribute) && <div className="collection-title-actions">{selected.canContribute && <button type="button" className="workspace-icon-action deleted-memories-action" onClick={() => setActiveDialog('DELETED_MEMORIES')} aria-label="Відкрити видалені спогади" title="Видалені спогади"><DeletedMemoriesIcon /></button>}{selected.canManage && <button type="button" className="workspace-icon-action collection-access-button" onClick={() => setActiveDialog('ACCESS')} aria-label="Керувати доступом" title="Керувати доступом"><AccessIcon /></button>}</div>}</section>
           {selected.canContribute && <section className="action-banner"><div><p className="eyebrow">Новий спогад</p><h2>Збережіть момент</h2></div><button type="button" className="workspace-icon-action add-memory-action" onClick={() => { void loadAlbums(selected.id).then(() => { setMemoryAlbumChoice(selectedAlbumId ?? 0); setActiveDialog('MEMORY'); }); }} aria-label="Додати спогад" title="Додати спогад"><AddMemoryIcon /></button></section>}
-          <section className="albums-section"><div className="section-heading"><div><p className="eyebrow">Альбоми</p></div><div className="album-actions"><button type="button" className={allAlbumsSelected ? 'secondary all-albums-button active' : 'secondary all-albums-button'} onClick={showAllMemories} aria-pressed={allAlbumsSelected}>Усі альбоми</button><div className="album-page-controls" aria-label="Гортання альбомів"><button type="button" className="secondary icon-button" onClick={() => setAlbumPage((current) => Math.max(0, current - 1))} disabled={albumPage === 0} aria-label={`Попередні ${albumsPerPage} альбомів`}>‹</button><span aria-live="polite">{albumPage + 1} / {albumPageCount}</span><button type="button" className="secondary icon-button" onClick={() => setAlbumPage((current) => Math.min(albumPageCount - 1, current + 1))} disabled={albumPage >= albumPageCount - 1} aria-label={`Наступні ${albumsPerPage} альбомів`}>›</button></div></div></div>{isMobile ? <MobileAlbumSlider albums={visibleAlbums} page={albumPage} pageCount={albumPageCount} selectedAlbumId={selectedAlbumId} allSelected={allAlbumsSelected} onOpen={selectAlbum} onPageChange={setAlbumPage} /> : <div className="albums-grid">{visibleAlbums.map((album) => <AlbumCard key={album.id} album={album} selected={album.id === selectedAlbumId} allSelected={allAlbumsSelected} onOpen={() => selectAlbum(album.id)} />)}</div>}</section>
+          <section className="albums-section"><div className="section-heading"><div><p className="eyebrow">Альбоми</p></div><div className="album-actions"><button type="button" className={allAlbumsSelected ? 'secondary all-albums-button active' : 'secondary all-albums-button'} onClick={showAllMemories} aria-pressed={allAlbumsSelected}>Усі альбоми</button>{!isMobile && <div className="album-page-controls" aria-label="Гортання альбомів"><button type="button" className="secondary icon-button" onClick={() => setAlbumPage((current) => Math.max(0, current - 1))} disabled={albumPage === 0} aria-label={`Попередні ${albumsPerPage} альбомів`}>‹</button><span aria-live="polite">{albumPage + 1} / {albumPageCount}</span><button type="button" className="secondary icon-button" onClick={() => setAlbumPage((current) => Math.min(albumPageCount - 1, current + 1))} disabled={albumPage >= albumPageCount - 1} aria-label={`Наступні ${albumsPerPage} альбомів`}>›</button></div>}</div></div>{isMobile ? <MobileAlbumSlider key={selectedCollectionId} albums={mobileAlbumItems} selectedAlbumId={selectedAlbumId} allSelected={allAlbumsSelected} hasMore={mobileAlbumHasMore} loadingMore={loadingMobileAlbums} loadError={mobileAlbumLoadError} onNearEnd={() => { if (selectedCollectionId) void loadMobileAlbumChunk(selectedCollectionId); }} onRetry={() => { if (selectedCollectionId) void loadMobileAlbumChunk(selectedCollectionId); }} onOpen={selectAlbum} /> : <div className="albums-grid">{visibleAlbums.map((album) => <AlbumCard key={album.id} album={album} selected={album.id === selectedAlbumId} allSelected={allAlbumsSelected} onOpen={() => selectAlbum(album.id)} />)}</div>}</section>
           <section className={memoryView === 'LATEST' ? 'memory-feed latest-memory-feed' : 'memory-feed'} aria-label={`Спогади в колекції ${selected.name}`}>
             <div className="section-heading memories-heading">
               <div><p className="eyebrow">Огляд колекції</p></div>
