@@ -137,6 +137,10 @@ function VideoPlayOverlay({ asset }: { asset?: Asset }) {
   return <span className="video-play-overlay" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 7 7 5-7 5z" /></svg></span>;
 }
 
+function VideoPreviewPlaceholder() {
+  return <span className="video-preview-placeholder" aria-label="Відео"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2" /><path d="m16 10 4.5-2.5v9L16 14" /><path d="m8.5 9 4 3-4 3z" /></svg></span>;
+}
+
 function MemoryPreview({ memory, asset, onOpen, onDelete, selected, onToggleSelection, draggable, onDragStart }: { memory: Memory; asset?: Asset; onOpen: () => void; onDelete?: () => void; selected?: boolean; onToggleSelection?: () => void; draggable?: boolean; onDragStart?: () => void }) {
   const displayedAsset = asset ?? previewAsset(memory);
   const readyForPreview = displayedAsset?.status === 'READY' && displayedAsset.viewUrl;
@@ -185,7 +189,7 @@ function MemoryPreview({ memory, asset, onOpen, onDelete, selected, onToggleSele
     <button type="button" className="memory-preview-open" onClick={onOpen} aria-label={`Відкрити спогад ${memory.title}`}>
       <span className="memory-preview-image">
       {readyForPreview && displayedAsset.contentType.startsWith('image/') ? <img src={displayedAsset.viewUrl!} alt="" loading="lazy" decoding="async" />
-        : readyForPreview && displayedAsset ? <video muted preload="none" src={displayedAsset.viewUrl!} />
+        : readyForPreview && displayedAsset ? <VideoPreviewPlaceholder />
           : <span>{displayedAsset ? 'Очікує завантаження' : 'Без медіа'}</span>}
       <MediaTypeIndicator asset={displayedAsset} />
       <VideoPlayOverlay asset={displayedAsset} />
@@ -205,7 +209,7 @@ function MemoryUpdate({ memory, onOpen }: { memory: Memory; onOpen: () => void }
   return <button type="button" className="memory-preview-card memory-update" onClick={onOpen} aria-label={`Відкрити спогад ${memory.title}`}>
     <span className="memory-preview-image">
       {readyForPreview && displayedAsset.contentType.startsWith('image/') ? <img src={displayedAsset.viewUrl!} alt="" loading="lazy" decoding="async" />
-        : readyForPreview && displayedAsset ? <video muted preload="none" src={displayedAsset.viewUrl!} />
+        : readyForPreview && displayedAsset ? <VideoPreviewPlaceholder />
           : <span>{displayedAsset ? 'Очікує завантаження' : 'Без медіа'}</span>}
       <MediaTypeIndicator asset={displayedAsset} />
       <VideoPlayOverlay asset={displayedAsset} />
@@ -415,16 +419,16 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
   };
   return <div className="memory-viewer-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <section className={immersiveView ? 'memory-viewer immersive' : 'memory-viewer'} role="dialog" aria-modal="true" aria-label={`Спогад ${memory.title}`}>
-      {activeAsset?.viewUrl && <div className="memory-viewer-background" aria-hidden="true">{activeAsset.contentType.startsWith('image/') ? <img src={activeAsset.viewUrl} alt="" /> : <video muted preload="metadata" src={activeAsset.viewUrl} />}</div>}
+      {activeAsset?.viewUrl && activeAsset.contentType.startsWith('image/') && <div className="memory-viewer-background" aria-hidden="true"><img src={activeAsset.viewUrl} alt="" /></div>}
       <button type="button" className="memory-viewer-immersive-toggle" onClick={() => setImmersiveView((current) => !current)} aria-label={immersiveView ? 'Повернути деталі спогаду' : 'Переглянути зображення без деталей'} title={immersiveView ? 'Повернути деталі' : 'На весь екран'}><ExpandIcon expanded={immersiveView} /></button>
       <button type="button" className="memory-viewer-close" onClick={onClose} aria-label="Закрити перегляд спогаду">×</button>
       <div className="memory-viewer-content">
         <div className="memory-viewer-media">
-          {previousMemory && <div className="memory-viewer-adjacent previous" aria-hidden="true">{previewAsset(previousMemory)?.contentType.startsWith('image/') ? <img src={previewAsset(previousMemory)?.viewUrl!} alt="" /> : previewAsset(previousMemory)?.viewUrl ? <video muted preload="metadata" src={previewAsset(previousMemory)?.viewUrl ?? undefined} /> : <span />}</div>}
+          {previousMemory && <div className="memory-viewer-adjacent previous" aria-hidden="true">{previewAsset(previousMemory)?.contentType.startsWith('image/') ? <img src={previewAsset(previousMemory)?.viewUrl!} alt="" /> : previewAsset(previousMemory)?.viewUrl ? <VideoPreviewPlaceholder /> : <span />}</div>}
           {activeAsset?.contentType.startsWith('image/') ? <div ref={activeMedia} className="memory-viewer-active-media" aria-label="Масштабування зображення коліщатком миші або жестом двома пальцями" onWheel={(event) => { event.preventDefault(); event.stopPropagation(); setZoomOriginAt(event.currentTarget, event.clientX, event.clientY); setBoundedZoom(imageZoom + (event.deltaY < 0 ? .15 : -.15)); }} onPointerDown={(event) => { startTouchZoom(event); startImageDrag(event); }} onPointerMove={(event) => { moveTouchZoom(event); moveImageDrag(event); }} onPointerUp={(event) => { endTouchZoom(event); endImageDrag(event); }} onPointerCancel={(event) => { endTouchZoom(event); endImageDrag(event); }}><img ref={fullImage} className="memory-viewer-full-image" draggable={false} src={activeAsset.viewUrl!} alt={activeAsset.filename} style={{ cursor: imageZoom > 1 ? 'grab' : 'zoom-in', transform: `translate(${imagePan.x}px, ${imagePan.y}px) scale(${imageZoom})`, transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%` }} /></div>
-            : activeAsset ? <div className="memory-viewer-active-media"><video className="memory-viewer-full-video" controls autoPlay preload="metadata" src={activeAsset.viewUrl!} /></div>
+            : activeAsset ? <div className="memory-viewer-active-media"><video className="memory-viewer-full-video" controls autoPlay playsInline preload="metadata" src={activeAsset.viewUrl!} /></div>
               : <div className="memory-viewer-empty">У цьому спогаді ще немає готового медіа.</div>}
-          {nextMemory && <div className="memory-viewer-adjacent next" aria-hidden="true">{previewAsset(nextMemory)?.contentType.startsWith('image/') ? <img src={previewAsset(nextMemory)?.viewUrl!} alt="" /> : previewAsset(nextMemory)?.viewUrl ? <video muted preload="metadata" src={previewAsset(nextMemory)?.viewUrl ?? undefined} /> : <span />}</div>}
+          {nextMemory && <div className="memory-viewer-adjacent next" aria-hidden="true">{previewAsset(nextMemory)?.contentType.startsWith('image/') ? <img src={previewAsset(nextMemory)?.viewUrl!} alt="" /> : previewAsset(nextMemory)?.viewUrl ? <VideoPreviewPlaceholder /> : <span />}</div>}
           {previousMemory && <button type="button" className="memory-viewer-nav previous" onClick={() => onSelectMemory(previousMemory)} aria-label="Попередній спогад">‹</button>}
           {nextMemory && <button type="button" className="memory-viewer-nav next" onClick={() => onSelectMemory(nextMemory)} aria-label="Наступний спогад">›</button>}
         </div>
@@ -460,8 +464,8 @@ function AlbumCard({ album, selected, allSelected, onOpen }: { album: AlbumSumma
   return <button type="button" data-album-id={album.id} className={`${selected || allSelected ? 'album-card selected-album' : 'album-card'}${isNoAlbum ? ' no-album-card' : ''} drop-target${receivingDrop ? ' receiving-drop' : ''}`} onClick={onOpen} aria-pressed={selected || allSelected} onDragEnter={(event) => { event.preventDefault(); setReceivingDrop(true); }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setReceivingDrop(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setReceivingDrop(false); }} onDrop={(event) => { event.preventDefault(); setReceivingDrop(false); window.dispatchEvent(new CustomEvent<Album>('gugum-album-drop', { detail: album })); }}>
     <div className="album-cover">
       <span className="album-folder-tab" aria-hidden="true">{isNoAlbum ? 'БЕЗ АЛЬБОМУ' : 'АЛЬБОМ'}</span>
-      <div className="album-primary">{primary?.contentType.startsWith('image/') ? <img src={primary.viewUrl!} alt="" /> : primary ? <video muted preload="metadata" src={primary.viewUrl!} /> : <span>Без медіа</span>}</div>
-      <div className="album-strip">{previews.slice(1, 5).map((asset) => <span key={asset.assetId}>{asset.contentType.startsWith('image/') ? <img src={asset.viewUrl} alt="" /> : <video muted preload="metadata" src={asset.viewUrl} />}</span>)}</div>
+      <div className="album-primary">{primary?.contentType.startsWith('image/') ? <img src={primary.viewUrl!} alt="" /> : primary ? <VideoPreviewPlaceholder /> : <span>Без медіа</span>}</div>
+      <div className="album-strip">{previews.slice(1, 5).map((asset) => <span key={asset.assetId}>{asset.contentType.startsWith('image/') ? <img src={asset.viewUrl} alt="" /> : <VideoPreviewPlaceholder />}</span>)}</div>
       <span className="album-memory-count">{album.activeMemoryCount}</span>
       {isNoAlbum && <span className="no-album-badge">Вільні спогади</span>}
       <span className="album-letter-slot" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7.5h16v10H4z" /><path d="m4 8 8 6 8-6" /><path d="M12 14v5" /></svg><span>Відпустіть листа тут</span></span>
@@ -632,7 +636,7 @@ function DeletedMemoriesBucket({ memories, selectedIds, busy, onToggle, onRestor
             {asset?.contentType.startsWith('image/') && asset.viewUrl
               ? <img src={asset.viewUrl} alt="" />
               : asset?.contentType.startsWith('video/') && asset.viewUrl
-                ? <video src={asset.viewUrl} muted preload="metadata" />
+                ? <VideoPreviewPlaceholder />
                 : <span aria-hidden="true">✦</span>}
           </div>
           <div className="deleted-memory-details">
@@ -1203,7 +1207,7 @@ function Workspace({ session, onLogout, onUnauthorized, onBackToHub }: { session
   </main>
     {dragPreview && <div className="memory-drag-preview" style={{ left: dragPreview.x, top: dragPreview.y }} aria-hidden="true">
       <span className="memory-drag-airplane">
-        <span className="memory-drag-preview-image">{previewAsset(dragPreview.memory)?.contentType.startsWith('image/') ? <img src={previewAsset(dragPreview.memory)?.viewUrl!} alt="" /> : previewAsset(dragPreview.memory)?.viewUrl ? <video muted preload="metadata" src={previewAsset(dragPreview.memory)?.viewUrl ?? undefined} /> : <span>✦</span>}</span>
+        <span className="memory-drag-preview-image">{previewAsset(dragPreview.memory)?.contentType.startsWith('image/') ? <img src={previewAsset(dragPreview.memory)?.viewUrl!} alt="" /> : previewAsset(dragPreview.memory)?.viewUrl ? <VideoPreviewPlaceholder /> : <span>✦</span>}</span>
         <svg className="memory-drag-airplane-shape" viewBox="0 0 240 160" aria-hidden="true"><path className="airplane-base" d="M10 78 230 8 137 151 105 103Z" /><path className="airplane-top-wing" d="M10 78 230 8 130 89Z" /><path className="airplane-bottom-wing" d="m10 78 120 11-25 14Z" /><path className="airplane-fold-line" d="M10 78 130 89 230 8M130 89l7 62" /></svg>
       </span>
     </div>}
