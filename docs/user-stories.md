@@ -139,7 +139,7 @@ As a contributor, I can review and restore memories from a collection's deleted-
 
 Acceptance criteria:
 
-- A contributor can open **Видалені спогади** from the selected collection. A view-only user cannot open it or retrieve its contents through the API.
+- A contributor can open **Видалені спогади** from a compact icon in the selected collection header. It opens in a focused dialog; a view-only user cannot see the icon or retrieve its contents through the API.
 - The bucket shows only deleted memories from the selected collection, ordered from most recently deleted to least recently deleted.
 - Each item shows its preview when available, title, deletion date, the family member who deleted it, and the permanent-deletion date.
 - A contributor can restore one memory or several selected memories.

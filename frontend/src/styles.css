@@ -225,8 +225,10 @@ h1, h2 { color: #302b4c; font-family: Georgia, 'Times New Roman', serif; letter-
 .dialog-backdrop { background: rgba(43, 40, 69, .48); backdrop-filter: blur(8px); }.dialog { border-color: rgba(255,255,255,.78); background: #fffaf3; box-shadow: 0 1.5rem 4rem rgba(58, 40, 43, .34); }.dialog-header { border-bottom-color: #eee0d3; }.dialog-close { color: #6d6575; background: #f1e8df; }.current-access { background: #f7f0e9; }.dialog-access-section { border-top-color: #eee0d3; }.access-notice { color: #87542c; background: #fff0d7; }.download-link { color: #89503b; }
 @media (max-width: 700px) { .workspace { padding-top: .75rem; }.app-header { align-items: center; min-height: 0; padding: .85rem; }.app-logo { width: 2.3rem; height: 2.3rem; }.app-header > div:first-of-type { margin-right: 0; }.account { align-items: center; width: 100%; padding: .4rem .45rem .4rem .7rem; }.collection-title, .albums-section, .memory-feed { padding: .9rem; }.action-banner::after { width: 10rem; height: 10rem; } }
 
-.view-tabs .deleted-tab { color: #765e68; }
-.view-tabs .deleted-tab.active { color: #7b3045; background: #fff4f5; }
+.deleted-memories-action { color: #7c6570; background: rgba(255, 250, 248, .82); box-shadow: inset 0 0 0 1px rgba(144, 107, 119, .18); }
+.deleted-memories-action:hover:not(:disabled) { color: #724253; background: #fff6f6; box-shadow: inset 0 0 0 1px rgba(144, 107, 119, .28), 0 .22rem .5rem rgba(104, 62, 76, .12); }
+.deleted-memories-dialog { width: min(100%, 56rem); }
+.deleted-memories-dialog-content { display: grid; gap: 1rem; padding: 1.15rem 1.35rem 1.35rem; }
 .deleted-memory-bucket { display: grid; gap: 1rem; }
 .deleted-memory-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .85rem 1rem; border: 1px solid #ead7d9; border-radius: .9rem; background: linear-gradient(135deg, #fff9f7, #f8ecec); }
 .deleted-memory-toolbar p { margin: 0; color: #765e68; }
@@ -251,7 +253,7 @@ h1, h2 { color: #302b4c; font-family: Georgia, 'Times New Roman', serif; letter-
 .deleted-memory-empty { border-color: #e3cdd2; color: #806a72; background: #fff8f7; }
 
 @media (max-width: 700px) {
-  .view-tabs { flex-wrap: wrap; }
+  .deleted-memories-dialog-content { padding: 1rem; }
   .deleted-memory-toolbar { align-items: stretch; flex-direction: column; }
   .deleted-memory-selection { justify-content: space-between; }
   .deleted-memory-grid { grid-template-columns: 1fr; }
