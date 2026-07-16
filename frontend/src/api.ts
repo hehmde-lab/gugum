@@ -63,6 +63,7 @@ export type DeletedMemory = Memory & {
 };
 
 type UploadUrl = { assetId: string; uploadUrl: string };
+type DownloadUrl = { downloadUrl: string };
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? '';
 
@@ -175,6 +176,9 @@ export const api = {
   },
   downloadArchive(token: string, collectionId: number, memoryIds: number[]) {
     return download(`/api/collections/${collectionId}/memories/download-archive`, { memoryIds }, token, 'gugum-memories.zip');
+  },
+  downloadUrl(token: string, collectionId: number, memoryId: number, assetId: string) {
+    return request<DownloadUrl>(`/api/collections/${collectionId}/memories/${memoryId}/assets/${assetId}/download-url`, {}, token);
   },
   createUpload(token: string, collectionId: number, memoryId: number, file: File) {
     return request<UploadUrl>(`/api/collections/${collectionId}/memories/${memoryId}/assets`, {
