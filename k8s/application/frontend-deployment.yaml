@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gugum-frontend
+  namespace: gugum
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gugum-frontend
+  template:
+    metadata:
+      labels:
+        app: gugum-frontend
+    spec:
+      containers:
+        - name: gugum-frontend
+          image: gugum-frontend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gugum-frontend
+  namespace: gugum
+spec:
+  type: ClusterIP
+  selector:
+    app: gugum-frontend
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 8080

@@ -27,6 +27,9 @@ The `gugum` namespace must contain `gugum-platform-secret` with `MYSQL_USERNAME`
 `MINIO_ACCESS_KEY`, and `MINIO_SECRET_KEY`. These are restricted application credentials supplied for Gugum's
 provisioning flow.
 
+The platform ingress strips the `/gugum` prefix before forwarding to the `gugum-frontend` Service. That service
+serves the SPA and proxies browser-facing `/api/*` requests to the cluster-internal `gugum-backend` Service.
+
 After restricted Secrets have been supplied through the approved secret-management process, deployment order is:
 
 ```bash

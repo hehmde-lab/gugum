@@ -31,20 +31,19 @@ node-local persistent disk
   (PC directory for Kind, USB SSD/HDD on Raspberry Pi)
 ```
 
-The application Kubernetes manifests deploy the Gugum namespace and backend. Shared MySQL, MinIO, persistent
-storage, Kind, Raspberry Pi configuration, TLS, and ingress routing are owned by the separate `home-platform`
-workspace.
-The React frontend is run through Vite for local development; there is no frontend Kubernetes deployment or
-static-serving container yet.
+The application Kubernetes manifests deploy the Gugum backend and frontend in the `gugum` namespace. The frontend is
+a static Nginx container; it serves the SPA under `/gugum` and proxies its same-origin `/api` requests to the
+cluster-internal backend Service. Shared MySQL, MinIO, persistent storage, Kind, Raspberry Pi configuration, TLS,
+and ingress routing are owned by the separate `home-platform` workspace.
 
 ## Repository map
 
 | Path | Responsibility |
 | --- | --- |
-| `frontend/` | React 18, TypeScript, Vite single-page UI. `src/App.tsx` holds the current screen and dialog state; `src/api.ts` is the API client. |
+| `frontend/` | React 18, TypeScript, Vite single-page UI and its Nginx production container. `src/App.tsx` holds the current screen and dialog state; `src/api.ts` is the API client. |
 | `backend/` | Java 21 / Spring Boot 3.4 API, security, domain services, Flyway migrations, and tests. |
 | `backend/src/main/resources/db/migration/` | Ordered MySQL/H2 schema migrations. Never modify an applied migration; add a new one. |
-| `k8s/application/` | Gugum backend and Service. |
+| `k8s/application/` | Gugum backend and frontend Deployments and Services. |
 | `k8s/platform-resources/` | Gugum-owned provisioning Jobs, MinIO policy/quota, and namespace labels; selected resources run in `platform`. |
 | `k8s/README.md` | Deployment order and the contract for consuming `home-platform`. |
 | `docs/platform-integration.md` | Gugum's database, bucket, credential, endpoint, and deployment-order contract with `home-platform`. |
@@ -204,7 +203,7 @@ Read [the integration contract](platform-integration.md) and [k8s/README.md](../
 deployment files. The separate `home-platform` workspace is authoritative for cluster creation, Raspberry Pi storage,
 shared-service versions, ingress infrastructure, and backup procedures.
 
-- Gugum owns the `gugum` namespace labels, `gugum-backend` Service, and its database/bucket consumption manifests.
+- Gugum owns the `gugum` namespace labels, backend and frontend Services, and its database/bucket consumption manifests.
 - MySQL is reached at `mysql.platform.svc.cluster.local:3306`; Flyway migrates only the provisioned
   `family_service` database through the restricted `gugum_app` account.
 - MinIO is reached internally at `http://minio.platform.svc.cluster.local:9000`; the backend receives credentials
@@ -213,11 +212,12 @@ shared-service versions, ingress infrastructure, and backup procedures.
   Platform administrator credentials never enter the Gugum namespace.
 - `home-platform` owns the ingress manifests, TLS Secret references, and Traefik middleware. It serves Gugum at
   `http://hehmde-pi.local/gugum` on the LAN and at `https://hehmde.com/gugum` publicly; the middleware removes
-  `/gugum` before proxying to the existing backend routes. Signed media uses `https://media.hehmde.com` so S3 request
-  signatures keep a stable host and path.
+  `/gugum` before proxying to the frontend. The frontend serves static SPA routes and sends `/api` only to the backend
+  over cluster networking. Signed media uses `https://media.hehmde.com` so S3 request signatures keep a stable host
+  and path.
 - Local Kind host ports remain `8080` and `8443` when configured by the platform.
-- After building `gugum-backend:latest`, load it with
-  `kind load docker-image gugum-backend:latest --name home-platform` before applying the app manifests.
+- After building `gugum-backend:latest` and `gugum-frontend:latest`, load both with `kind load docker-image`, apply
+  `k8s/application`, then wait for both rollouts before browser verification.
 
 ## Known gaps and change guidance
 
@@ -226,9 +226,8 @@ The following are deliberately incomplete and should be considered before expand
 - There is no reconciliation, retry, cancellation, or expiry cleanup for `PENDING_UPLOAD` assets.
 - A contributor cannot delete a single asset from a memory; only the whole memory can be deleted.
 - The frontend has no retry for an expired/failed signed download URL even though the backend endpoint exists.
-- There is no frontend Kubernetes deployment, no refresh-token/session renewal, no automated application-aware
-  restore verification, and no multi-family partitioning. Album-card summaries are paginated; Latest and All memories
-  feeds are not yet paginated.
+- There is no refresh-token/session renewal, automated application-aware restore verification, or multi-family
+  partitioning. Album-card summaries are paginated; Latest and All memories feeds are not yet paginated.
 - Album movement/deletion is minimal. Albums are created while adding a memory or package; moving existing memories and deleting albums are not implemented.
 
 When implementing a feature, keep the authorization check at the service boundary, add tests for new business/API paths, add a Flyway migration for schema changes, update the relevant user story and this document if the architecture or product contract changes, and add deferred work to `docs/backlog.md`.

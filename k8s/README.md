@@ -67,19 +67,23 @@ kubectl delete job provision-gugum-mysql provision-gugum-minio -n platform --ign
 kubectl apply -k k8s/platform-resources
 ```
 
-## Build and deploy the backend
+## Build and deploy the application
 
 For local Kind:
 
 ```powershell
 docker build -t gugum-backend:latest backend
+docker build -t gugum-frontend:latest frontend
 kind load docker-image gugum-backend:latest --name home-platform
+kind load docker-image gugum-frontend:latest --name home-platform
 kubectl apply -k k8s/application
 kubectl rollout status deployment/gugum-backend -n gugum --timeout=300s
+kubectl rollout status deployment/gugum-frontend -n gugum --timeout=300s
 ```
 
-For Raspberry Pi, build or publish an ARM64 backend image and make it available to K3s. The deployment signs media
-URLs for the platform-owned `https://media.hehmde.com` endpoint.
+For Raspberry Pi, build or publish ARM64 backend and frontend images and make them available to K3s. The frontend
+serves the single-page application and proxies its same-origin `/api` requests to the backend Service. The backend
+signs media URLs for the platform-owned `https://media.hehmde.com` endpoint.
 
 The backend connects to shared services through:
 
@@ -108,6 +112,7 @@ kubectl get pods -n gugum
 kubectl logs -n platform job/provision-gugum-mysql
 kubectl logs -n platform job/provision-gugum-minio
 kubectl logs -n gugum deployment/gugum-backend
+kubectl logs -n gugum deployment/gugum-frontend
 ```
 
 Verify login, Flyway migration, collection listing, signed direct upload, preview generation, viewing, download,

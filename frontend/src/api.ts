@@ -67,7 +67,7 @@ export type DeletedMemory = Memory & {
 type UploadUrl = { assetId: string; uploadUrl: string };
 type DownloadUrl = { downloadUrl: string };
 
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? '';
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? import.meta.env.BASE_URL.replace(/\/$/, '');
 
 export class ApiError extends Error {
   constructor(public readonly status: number, message: string) {
