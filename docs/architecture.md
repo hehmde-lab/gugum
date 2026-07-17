@@ -43,7 +43,9 @@ static-serving container yet.
 | `frontend/` | React 18, TypeScript, Vite single-page UI. `src/App.tsx` holds the current screen and dialog state; `src/api.ts` is the API client. |
 | `backend/` | Java 21 / Spring Boot 3.4 API, security, domain services, Flyway migrations, and tests. |
 | `backend/src/main/resources/db/migration/` | Ordered MySQL/H2 schema migrations. Never modify an applied migration; add a new one. |
-| `k8s/` | Gugum namespace, backend/service, application ingress, and platform-consumer deployment guide. |
+| `k8s/application/` | Gugum backend/service and application ingress. |
+| `k8s/platform-resources/` | Gugum-owned provisioning Jobs, MinIO policy/quota, media ingress, and namespace labels; selected resources run in `platform`. |
+| `k8s/README.md` | Deployment order and the contract for consuming `home-platform`. |
 | `docs/platform-integration.md` | Gugum's database, bucket, credential, endpoint, and deployment-order contract with `home-platform`. |
 | `docs/user-stories.md` | Accepted product behaviour and UI requirements. |
 | `docs/backlog.md` | Deferred work; do not silently treat these as completed requirements. |
@@ -197,17 +199,18 @@ Docker Compose is an isolated application-development stack rather than the shar
 
 Read [the integration contract](platform-integration.md) and [k8s/README.md](../k8s/README.md) before changing
 deployment files. The separate `home-platform` workspace is authoritative for cluster creation, Raspberry Pi storage,
-shared-service versions, provisioning, ingress infrastructure, and backup procedures.
+shared-service versions, ingress infrastructure, and backup procedures.
 
-- Gugum owns the `gugum` namespace and `gugum-backend` Service.
+- Gugum owns the `gugum` namespace labels, `gugum-backend` Service, and its platform-consumption manifests.
 - MySQL is reached at `mysql.platform.svc.cluster.local:3306`; Flyway migrates only the provisioned
   `family_service` database through the restricted `gugum_app` account.
 - MinIO is reached internally at `http://minio.platform.svc.cluster.local:9000`; the backend receives credentials
   restricted to the private `gugum-media` bucket.
 - `gugum-platform-secret` supplies `MYSQL_USERNAME`, `MYSQL_PASSWORD`, `MINIO_ACCESS_KEY`, and `MINIO_SECRET_KEY`.
   Platform administrator credentials never enter the Gugum namespace.
-- The platform owns the browser-facing `media.gugum.local` ingress because Kubernetes Ingress backends reference
-  Services in their own namespace. Gugum owns only the `gugum.local` application ingress.
+- Gugum owns the browser-facing `media.gugum.local` ingress manifest. It is applied in `platform` because Kubernetes
+  Ingress backends reference Services in their own namespace; `home-platform` continues to own the reusable ingress
+  controller and network infrastructure. Gugum also owns the `gugum.local` application ingress.
 - Local Kind host ports remain `8080` and `8443`. The backend signs MinIO URLs for
   `http://media.gugum.local:8080`; the local LAN override uses the hostless media route supplied by `home-platform`.
 - After building `gugum-backend:latest`, load it with

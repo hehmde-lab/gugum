@@ -42,7 +42,7 @@ The repository currently contains:
 - The Raspberry Pi host provides shared MySQL and MinIO services through the separate `home-platform` workspace and `platform` Kubernetes namespace. Gugum consumes only its restricted database and bucket credentials.
 - Family images and videos are stored in the platform MinIO service, not MySQL. Gugum never mounts or directly manages the platform storage directories.
 - MinIO owns its data directory; no FTP, SMB, NFS, or other process may modify MinIO object files directly.
-- The reusable local Kind cluster, host storage mounts, and media ingress are managed by the `home-platform` workspace.
+- The reusable local Kind cluster, host storage mounts, ingress controller, and generic network configuration are managed by the `home-platform` workspace. Gugum owns its `media.gugum.local` ingress manifest and applies it in the `platform` namespace because it targets the platform MinIO Service.
 - Local browser hosts are `gugum.local` for the API and `media.gugum.local` for signed MinIO URLs. The media ingress is private-by-default: only signed URLs grant object access.
 - Keep deployment decisions compatible with containerized, self-hosted environments.
 
@@ -54,7 +54,7 @@ The repository currently contains:
 - Prefer small, focused modules over large mixed components.
 - Use clear naming and descriptive package structure.
 - Add tests for new APIs and important business logic.
-- After completing and verifying a new feature, commit it and push it to the GitLab `main` branch.
+- After completing and verifying a new feature, commit it and push it to the GitHub `main` branch.
 - After every backend change, automatically rebuild and restart the local backend before manual testing so the running service contains the current code.
 - Keep environment specific values in configuration files or environment variables.
 - Use Flyway migrations for every persistent schema change; do not rely on Hibernate schema updates.
