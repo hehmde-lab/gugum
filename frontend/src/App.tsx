@@ -106,7 +106,8 @@ function browseUrl(asset?: Asset) { return asset?.previewUrl ?? undefined; }
 function previewPlaceholder(asset?: Asset) {
   if (!asset) return 'Без медіа';
   if (asset.status === 'PENDING_UPLOAD') return 'Завантаження медіа…';
-  if (asset.previewStatus === 'PENDING' || asset.previewStatus === 'PROCESSING') return 'Створюємо перегляд…';
+  if (asset.previewStatus === 'PENDING') return 'У черзі створення перегляду…';
+  if (asset.previewStatus === 'PROCESSING') return 'Створюємо перегляд…';
   return 'Перегляд недоступний';
 }
 
