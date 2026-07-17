@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -25,6 +26,7 @@ public class MediaPreviewService {
     private final long maxSourceBytes;
     private final Duration timeout;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("gugum-preview-", 0).factory());
+    private final AtomicBoolean backfillRunning = new AtomicBoolean();
 
     public MediaPreviewService(MemoryAssetRepository assets, MediaStorage storage,
             @Value("${app.media.preview.max-source-bytes:1073741824}") long maxSourceBytes,
@@ -46,9 +48,12 @@ public class MediaPreviewService {
     /** A single job per interval provides resumable, CPU-safe backfill on a home server. */
     @Scheduled(fixedDelayString = "${app.media.preview.backfill-interval-ms:900000}")
     public void backfillOne() {
+        if (!backfillRunning.compareAndSet(false, true)) return;
         assets.findTopByStatusAndPreviewStatusInOrderByCreatedAtAsc(MemoryAssetStatus.READY,
                         List.of(PreviewStatus.PENDING, PreviewStatus.FAILED))
-                .ifPresent(asset -> enqueue(asset.getId()));
+                .ifPresentOrElse(asset -> worker.execute(() -> {
+                    try { process(asset.getId()); } finally { backfillRunning.set(false); }
+                }), () -> backfillRunning.set(false));
     }
 
     void process(String assetId) {

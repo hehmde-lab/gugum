@@ -103,6 +103,13 @@ function previewAsset(memory: Memory) {
 
 function browseUrl(asset?: Asset) { return asset?.previewUrl ?? undefined; }
 
+function previewPlaceholder(asset?: Asset) {
+  if (!asset) return 'Без медіа';
+  if (asset.status === 'PENDING_UPLOAD') return 'Завантаження медіа…';
+  if (asset.previewStatus === 'PENDING' || asset.previewStatus === 'PROCESSING') return 'Створюємо перегляд…';
+  return 'Перегляд недоступний';
+}
+
 function DownloadIcon() {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="13.5" height="11.5" rx="2.1" /><circle cx="7.2" cy="7.7" r="1.15" /><path d="m5.4 13 3.25-3.1 2.25 2.05 2.2-2.1 2.1 2.15" /><path d="M18.5 10.5v7m0 0 2.65-2.65m-2.65 2.65-2.65-2.65" /><path d="M14.7 20h6.1" /></svg>;
 }
@@ -222,7 +229,7 @@ function MemoryPreview({ memory, asset, onOpen, onDownload, onDelete, selected, 
     <button type="button" className="memory-preview-open" onClick={onOpen} aria-label={`Відкрити спогад ${memory.title}`}>
       <span className="memory-preview-image">
       {readyForPreview && displayedAsset ? <img src={browseUrl(displayedAsset)} alt="" loading="lazy" decoding="async" />
-          : <span>{displayedAsset ? 'Очікує завантаження' : 'Без медіа'}</span>}
+          : <span>{previewPlaceholder(displayedAsset)}</span>}
       <MediaTypeIndicator asset={displayedAsset} />
       <VideoPlayOverlay asset={displayedAsset} />
       </span>
@@ -241,7 +248,7 @@ function MemoryUpdate({ memory, onOpen }: { memory: Memory; onOpen: () => void }
   return <button type="button" className="memory-preview-card memory-update" onClick={onOpen} aria-label={`Відкрити спогад ${memory.title}`}>
     <span className="memory-preview-image">
       {readyForPreview && displayedAsset ? <img src={browseUrl(displayedAsset)} alt="" loading="lazy" decoding="async" />
-          : <span>{displayedAsset ? 'Очікує завантаження' : 'Без медіа'}</span>}
+          : <span>{previewPlaceholder(displayedAsset)}</span>}
       <MediaTypeIndicator asset={displayedAsset} />
       <VideoPlayOverlay asset={displayedAsset} />
     </span>
@@ -1032,6 +1039,14 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   }, [albumPage, mediaTypeFilter, memoryView, onNavigationChange, selectedAlbumId, selectedCollectionId, session.email]);
   useEffect(() => { setAlbumPage((current) => Math.min(current, albumPageCount - 1)); }, [albumPageCount]);
   useEffect(() => { if (selectedCollectionId) void loadMemories(selectedCollectionId); }, [loadMemories, selectedCollectionId]);
+  const hasPendingPreviews = [...latestMemories, ...previewItems.map((item) => item.memory)]
+    .some((memory) => memory.assets.some((asset) => asset.status === 'READY'
+      && (asset.previewStatus === 'PENDING' || asset.previewStatus === 'PROCESSING')));
+  useEffect(() => {
+    if (!selectedCollectionId || !hasPendingPreviews) return;
+    const refresh = window.setTimeout(() => void loadMemories(selectedCollectionId, true), 4_000);
+    return () => window.clearTimeout(refresh);
+  }, [hasPendingPreviews, loadMemories, selectedCollectionId]);
   useEffect(() => { if (selectedCollectionId && !isMobile) void loadAlbumSummaries(selectedCollectionId, albumPage); }, [albumPage, isMobile, loadAlbumSummaries, selectedCollectionId]);
   useEffect(() => {
     if (!selectedCollectionId || isMobile || !albumSummaryPage.hasMore) return;
