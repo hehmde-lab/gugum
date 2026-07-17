@@ -23,9 +23,8 @@ Thumbs.db
 .env.*
 !.env.example
 
-# Local object storage and Kind-specific configuration
+# Local Docker Compose object storage
 local-storage/
-kind/kind-config.local.yaml
 
 # Logs and temp files
 *.log

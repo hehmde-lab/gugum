@@ -38,29 +38,35 @@ spec:
             - name: SPRING_PROFILES_ACTIVE
               value: k8s
             - name: SPRING_DATASOURCE_URL
-              value: jdbc:mysql://gugum-mysql:3306/family_service?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+              value: jdbc:mysql://mysql.platform.svc.cluster.local:3306/family_service?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
             - name: SPRING_DATASOURCE_DRIVER_CLASS_NAME
               value: com.mysql.cj.jdbc.Driver
             - name: SPRING_DATASOURCE_USERNAME
-              value: family
+              valueFrom:
+                secretKeyRef:
+                  name: gugum-platform-secret
+                  key: MYSQL_USERNAME
             - name: SPRING_DATASOURCE_PASSWORD
-              value: family
+              valueFrom:
+                secretKeyRef:
+                  name: gugum-platform-secret
+                  key: MYSQL_PASSWORD
             - name: SERVER_PORT
               value: "8080"
             - name: GUGUM_MEDIA_S3_ENDPOINT
-              value: http://gugum-minio:9000
+              value: http://minio.platform.svc.cluster.local:9000
             - name: GUGUM_MEDIA_PUBLIC_ENDPOINT
               value: http://media.gugum.local:8080
             - name: GUGUM_MEDIA_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
-                  name: gugum-minio-secret
-                  key: MINIO_ROOT_USER
+                  name: gugum-platform-secret
+                  key: MINIO_ACCESS_KEY
             - name: GUGUM_MEDIA_SECRET_KEY
               valueFrom:
                 secretKeyRef:
-                  name: gugum-minio-secret
-                  key: MINIO_ROOT_PASSWORD
+                  name: gugum-platform-secret
+                  key: MINIO_SECRET_KEY
             - name: GUGUM_MEDIA_BUCKET
               value: gugum-media
           readinessProbe:

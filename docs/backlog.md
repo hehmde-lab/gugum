@@ -2,12 +2,10 @@
 
 ## Security
 
-- Replace the backend's MinIO root credentials with a dedicated, bucket-scoped service account. Grant it only the operations required for Gugum media objects in `gugum-media`, store its access key and secret in a separate Kubernetes Secret, and update the backend deployment to use that Secret.
-- Move the MySQL credentials out of the committed manifest into a separately created Kubernetes Secret. Use strong, unique passwords and restrict Secret read access to the workloads and administrators that require it.
-- Encrypt the host-side persistent storage at rest: use BitLocker for Windows local development and LUKS2 for the Raspberry Pi data volume holding `/var/lib/gugum/mysql` and `/var/lib/gugum/minio`. Document boot-time volume unlocking and an offline recovery-key procedure.
-- Restrict host access to the MySQL and MinIO storage directories: use dedicated non-admin accounts, do not expose the directories through SMB/NFS, and apply owner-only filesystem permissions on the Raspberry Pi. Document that host root/Docker/Kubernetes administrators remain trusted and can read mounted data.
-- Add encrypted, tested backups for both MySQL and MinIO. Keep at least one backup separate from the host, retain an offline recovery key, and document byte-preserving restore verification for Ukrainian text.
-- Evaluate application-level encryption at rest for the higher-threat deployment profile: MinIO server-side encryption backed by a separately hosted KMS and MySQL InnoDB encryption with durable key management. Do not enable either without a tested key backup, recovery, rotation, and restore process.
+- Add an integration test that proves the Kubernetes `gugum_app` account cannot access another application's database
+  and the Gugum MinIO account cannot list or read another application's bucket.
+- Add application-aware backup/restore verification that checks Flyway state, Ukrainian text, asset/object parity,
+  previews, signed URLs, and deleted-memory retention against backups produced by `home-platform`.
 
 ## Media reliability
 

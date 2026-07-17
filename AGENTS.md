@@ -5,9 +5,10 @@
 Before making a non-trivial change, read these documents in order:
 
 1. [Current architecture and product handoff](docs/architecture.md) — implemented architecture, API, media lifecycle, local/Kubernetes topology, and known gaps.
-2. [User stories](docs/user-stories.md) — accepted product and UI behaviour.
-3. [Backlog](docs/backlog.md) — intentionally deferred work.
-4. [Kubernetes guide](k8s/README.md) — when changing or diagnosing deployment.
+2. [Home platform integration](docs/platform-integration.md) — Gugum's contract with the separate shared-infrastructure workspace.
+3. [User stories](docs/user-stories.md) — accepted product and UI behaviour.
+4. [Backlog](docs/backlog.md) — intentionally deferred work.
+5. [Kubernetes guide](k8s/README.md) — when changing or diagnosing deployment.
 
 `docs/architecture.md` and this file are the entry points for future agents. Keep both current when a change modifies product behaviour, API contracts, storage, security, or deployment.
 
@@ -33,14 +34,15 @@ The repository currently contains:
 - a protected memory API for creating/listing memories, moving them to a seven-day deleted-memory bucket, restoring or permanently deleting them, and managing image/video upload completion within a collection
 - a protected bulk-download API that streams selected ready memory media as one ZIP archive
 - a MinIO adapter that issues signed view/download URLs and validates completed uploads
-- Kubernetes manifests for backend, MySQL, MinIO, persistent media storage, ingress, and local Kind setup
+- Kubernetes manifests for the Gugum namespace, backend, and application ingress; shared MySQL, MinIO, storage, and local Kind setup live in the separate `home-platform` workspace
 
 ## Deployment context
 - The service is intended to run on a home server, initially a local PC and later likely a Raspberry Pi 5.
 - All services are expected to run as Kubernetes containers.
-- Family images and videos are stored in MinIO, not MySQL. On the Raspberry Pi, mount the attached USB 3 SSD/HDD at `/var/lib/gugum/minio` before deploying MinIO.
+- The Raspberry Pi host provides shared MySQL and MinIO services through the separate `home-platform` workspace and `platform` Kubernetes namespace. Gugum consumes only its restricted database and bucket credentials.
+- Family images and videos are stored in the platform MinIO service, not MySQL. Gugum never mounts or directly manages the platform storage directories.
 - MinIO owns its data directory; no FTP, SMB, NFS, or other process may modify MinIO object files directly.
-- For local Kind, mount a PC media directory into the Kind node at `/var/lib/gugum/minio`, label that node `gugum.io/media-storage=true`, and expose ingress on host ports 8080/8443.
+- The reusable local Kind cluster, host storage mounts, and media ingress are managed by the `home-platform` workspace.
 - Local browser hosts are `gugum.local` for the API and `media.gugum.local` for signed MinIO URLs. The media ingress is private-by-default: only signed URLs grant object access.
 - Keep deployment decisions compatible with containerized, self-hosted environments.
 
@@ -61,7 +63,7 @@ The repository currently contains:
 - Keep signed URLs short-lived and authorize the API request before issuing them.
 - Every memory addition must select an existing album or create a new one. Multi-file additions create separate memories in that album; the **All memories** grid must render assets individually, not as a package card.
 - Design for a single-family first release, while keeping extension points for multi-family support later.
-- Use dedicated, bucket-scoped MinIO credentials for the backend before production; the current root-credential setup is tracked in `docs/backlog.md`.
+- Keep the backend on the dedicated `gugum-media` bucket-scoped credentials supplied through `gugum-platform-secret`; never replace them with platform root credentials.
 - Update this file when the repository direction changes.
 
 ## Suggested agent roles

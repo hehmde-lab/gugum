@@ -31,7 +31,10 @@ node-local persistent disk
   (PC directory for Kind, USB SSD/HDD on Raspberry Pi)
 ```
 
-The application currently has Kubernetes manifests for the backend, MySQL, MinIO, storage, and ingress. The React frontend is run through Vite for local development; there is no frontend Kubernetes deployment or static-serving container yet.
+The application Kubernetes manifests deploy the Gugum namespace, backend, and application ingress. Shared MySQL,
+MinIO, persistent storage, Kind, and Raspberry Pi configuration are owned by the separate `home-platform` workspace.
+The React frontend is run through Vite for local development; there is no frontend Kubernetes deployment or
+static-serving container yet.
 
 ## Repository map
 
@@ -40,8 +43,8 @@ The application currently has Kubernetes manifests for the backend, MySQL, MinIO
 | `frontend/` | React 18, TypeScript, Vite single-page UI. `src/App.tsx` holds the current screen and dialog state; `src/api.ts` is the API client. |
 | `backend/` | Java 21 / Spring Boot 3.4 API, security, domain services, Flyway migrations, and tests. |
 | `backend/src/main/resources/db/migration/` | Ordered MySQL/H2 schema migrations. Never modify an applied migration; add a new one. |
-| `k8s/` | Namespace, deployments/services, MinIO bucket job, persistent MinIO storage, ingress, and deployment guide. |
-| `kind/` | Kind cluster configuration template for host-port and PC-directory mounts. `kind-config.local.yaml` is machine-specific. |
+| `k8s/` | Gugum namespace, backend/service, application ingress, and platform-consumer deployment guide. |
+| `docs/platform-integration.md` | Gugum's database, bucket, credential, endpoint, and deployment-order contract with `home-platform`. |
 | `docs/user-stories.md` | Accepted product behaviour and UI requirements. |
 | `docs/backlog.md` | Deferred work; do not silently treat these as completed requirements. |
 
@@ -158,7 +161,7 @@ The defaults in `application.properties` use an in-memory H2 database. The `k8s`
 | `GUGUM_BOOTSTRAP_OWNER_EMAIL`, `GUGUM_BOOTSTRAP_OWNER_PASSWORD` | Initial owner account values. |
 | `GUGUM_MEDIA_S3_ENDPOINT` | Backend-reachable MinIO endpoint, for example internal service DNS. |
 | `GUGUM_MEDIA_PUBLIC_ENDPOINT` | Browser-reachable MinIO endpoint used while signing URLs. It must exactly match the host used by the browser. |
-| `GUGUM_MEDIA_ACCESS_KEY`, `GUGUM_MEDIA_SECRET_KEY` | Backend MinIO credentials. They are root credentials today and must become bucket-scoped service credentials before production. |
+| `GUGUM_MEDIA_ACCESS_KEY`, `GUGUM_MEDIA_SECRET_KEY` | Restricted credentials for the private `gugum-media` bucket. Kubernetes reads them from `gugum-platform-secret`; platform root credentials are never supplied to Gugum. |
 | `GUGUM_MEDIA_BUCKET` | Private bucket, default `gugum-media`. |
 | `GUGUM_MEDIA_MAX_UPLOAD_BYTES` | Maximum declared media size, default 5 GiB. |
 | `GUGUM_DELETED_MEMORY_CLEANUP_INTERVAL_MS` | Interval between expired-memory cleanup runs, default one hour. |
@@ -187,20 +190,28 @@ docker compose up --build
 ```
 
 The Vite proxy targets `http://gugum.local:8080`. For Compose development, map `gugum.local` to `127.0.0.1` in the hosts file or change the proxy deliberately; MinIO's Compose public endpoint is `http://localhost:9000` and permits the Vite origin `http://localhost:5173`.
-Docker Compose does not include the Kubernetes MinIO bucket-creation Job, so create the private `gugum-media` bucket through the local MinIO console at `http://localhost:9001` before testing uploads.
+Docker Compose is an isolated application-development stack rather than the shared home platform. Create its private
+`gugum-media` bucket through the local MinIO console at `http://localhost:9001` before testing uploads.
 
-## Kubernetes, Kind, and storage topology
+## Kubernetes and shared-platform topology
 
-Read [k8s/README.md](../k8s/README.md) before changing deployment files. Its commands are the source of truth for cluster creation and secrets.
+Read [the integration contract](platform-integration.md) and [k8s/README.md](../k8s/README.md) before changing
+deployment files. The separate `home-platform` workspace is authoritative for cluster creation, Raspberry Pi storage,
+shared-service versions, provisioning, ingress infrastructure, and backup procedures.
 
-- Kubernetes namespace: `gugum`.
-- Backend service is `gugum-backend`; MySQL service is `gugum-mysql`; MinIO service is `gugum-minio`.
-- MySQL uses a single `ReadWriteOnce` host-path PV named `gugum-mysql-data`, selected by node label `gugum.io/mysql-storage=true`. MinIO uses an independent `ReadWriteOnce` host-path PV named `gugum-minio-data`, selected by `gugum.io/media-storage=true`. Both PVs use `Retain` to avoid accidental deletion when their claims are removed.
-- On a Raspberry Pi, mount persistent storage at `/var/lib/gugum/mysql` and `/var/lib/gugum/minio` before deploying and label the hosting node for both volumes. Back up the MySQL database and MinIO media separately.
-- For Kind, the cluster must be created with the configured host-directory mount and ingress port mappings. Host `8080` maps to ingress port `80`; `8443` maps to `443`. This mapping belongs to the Kind cluster configuration and cannot be added to an existing cluster.
-- Kubernetes base manifests sign MinIO URLs for their ingress entry point, `http://media.gugum.local:8080`; non-local deployments must replace it with their browser-reachable MinIO hostname. Local Kind setup overrides the running backend's endpoint to `http://192.168.50.138:8080` and applies `k8s/local/local-minio-ingress.yaml`, whose hostless rule routes requests made to the PC's IP address to MinIO. Docker Compose signs MinIO URLs for `http://localhost:9000`.
-- MinIO CORS allows `http://localhost:5173`, `http://gugum.local:8080`, and the local-LAN Vite origin `http://192.168.50.138:5173`. If the browser origin changes, update CORS and the signed public endpoint together.
-- A Kind node does not automatically see images in the host Docker image store. After `docker build -t gugum-backend:latest backend`, use `kind load docker-image gugum-backend:latest --name gugum`, then restart or roll out the backend deployment when reusing the `latest` tag.
+- Gugum owns the `gugum` namespace and `gugum-backend` Service.
+- MySQL is reached at `mysql.platform.svc.cluster.local:3306`; Flyway migrates only the provisioned
+  `family_service` database through the restricted `gugum_app` account.
+- MinIO is reached internally at `http://minio.platform.svc.cluster.local:9000`; the backend receives credentials
+  restricted to the private `gugum-media` bucket.
+- `gugum-platform-secret` supplies `MYSQL_USERNAME`, `MYSQL_PASSWORD`, `MINIO_ACCESS_KEY`, and `MINIO_SECRET_KEY`.
+  Platform administrator credentials never enter the Gugum namespace.
+- The platform owns the browser-facing `media.gugum.local` ingress because Kubernetes Ingress backends reference
+  Services in their own namespace. Gugum owns only the `gugum.local` application ingress.
+- Local Kind host ports remain `8080` and `8443`. The backend signs MinIO URLs for
+  `http://media.gugum.local:8080`; the local LAN override uses the hostless media route supplied by `home-platform`.
+- After building `gugum-backend:latest`, load it with
+  `kind load docker-image gugum-backend:latest --name home-platform` before applying the app manifests.
 
 ## Known gaps and change guidance
 
@@ -209,8 +220,9 @@ The following are deliberately incomplete and should be considered before expand
 - There is no reconciliation, retry, cancellation, or expiry cleanup for `PENDING_UPLOAD` assets.
 - A contributor cannot delete a single asset from a memory; only the whole memory can be deleted.
 - The frontend has no retry for an expired/failed signed download URL even though the backend endpoint exists.
-- MinIO root credentials are still used by the backend. Replace them with a least-privilege `gugum-media` service account before a real deployment.
-- There is no frontend Kubernetes deployment, no refresh-token/session renewal, no automated backup/restore, and no multi-family partitioning. Album-card summaries are paginated; Latest and All memories feeds are not yet paginated.
+- There is no frontend Kubernetes deployment, no refresh-token/session renewal, no automated application-aware
+  restore verification, and no multi-family partitioning. Album-card summaries are paginated; Latest and All memories
+  feeds are not yet paginated.
 - Album movement/deletion is minimal. Albums are created while adding a memory or package; moving existing memories and deleting albums are not implemented.
 
 When implementing a feature, keep the authorization check at the service boundary, add tests for new business/API paths, add a Flyway migration for schema changes, update the relevant user story and this document if the architecture or product contract changes, and add deferred work to `docs/backlog.md`.

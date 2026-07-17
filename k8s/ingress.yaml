@@ -3,14 +3,8 @@ kind: Ingress
 metadata:
   name: gugum-ingress
   namespace: gugum
-  annotations:
-    nginx.ingress.kubernetes.io/proxy-body-size: "0"
-    nginx.ingress.kubernetes.io/proxy-buffering: "off"
-    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
 spec:
-  ingressClassName: nginx
+  ingressClassName: traefik
   rules:
     - host: gugum.local
       http:
@@ -22,13 +16,3 @@ spec:
                 name: gugum-backend
                 port:
                   number: 80
-    - host: media.gugum.local
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: gugum-minio
-                port:
-                  number: 9000
