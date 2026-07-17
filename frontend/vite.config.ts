@@ -5,11 +5,12 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: {
-      '/api': {
-        target: 'http://gugum.local:8080',
-        changeOrigin: true,
-      },
+        proxy: {
+            '/api': {
+                target: 'http://hehmde-pi.local:8080',
+                changeOrigin: true,
+                rewrite: (path) => `/gugum${path}`,
+            },
     },
   },
 });

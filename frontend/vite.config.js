@@ -6,8 +6,9 @@ export default defineConfig({
         port: 5173,
         proxy: {
             '/api': {
-                target: 'http://gugum.local:8080',
+                target: 'http://hehmde-pi.local:8080',
                 changeOrigin: true,
+                rewrite: function (path) { return "/gugum".concat(path); },
             },
         },
     },

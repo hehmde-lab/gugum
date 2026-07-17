@@ -5,4 +5,3 @@ resources:
   - mysql-provisioning.yaml
   - minio-policy.yaml
   - minio-provisioning.yaml
-  - minio-ingress.yaml

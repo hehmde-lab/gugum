@@ -6,10 +6,10 @@ namespace, generic network policy, Kind/K3s configuration, backup/restore runboo
 and base provisioning images.
 
 `platform-resources/` contains Gugum-specific resources that must run in the `platform` namespace: the
-`family_service` database and `gugum_app` account provisioning Job, the `gugum-media` bucket, its restricted MinIO
-user/policy and quota, and the `media.gugum.local` ingress. The resources remain in `platform` because they operate
-on platform services; their manifests stay with the application that owns their lifecycle. `application/` contains
-the Gugum workload and application ingress in the `gugum` namespace.
+`family_service` database and `gugum_app` account provisioning Job, the `gugum-media` bucket, and its restricted
+MinIO user/policy and quota. The resources remain in `platform` because they operate on platform services;
+`application/` contains the Gugum workload in the `gugum` namespace. `home-platform/k8s/ingress/` centrally owns
+the local and public ingress routes, their TLS Secret references, and path-rewrite middleware.
 
 Read [the platform integration contract](../docs/platform-integration.md) before deployment.
 
@@ -34,6 +34,8 @@ Provide matching restricted values through the approved secret-management proces
 | `platform` | `gugum-platform-provisioning` | `MYSQL_PASSWORD`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` |
 | `gugum` | `gugum-platform-secret` | `MYSQL_USERNAME`, `MYSQL_PASSWORD`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` |
 | `gugum` | `gugum-backend-secret` | `GUGUM_JWT_SECRET`, `GUGUM_BOOTSTRAP_OWNER_EMAIL`, `GUGUM_BOOTSTRAP_OWNER_PASSWORD` |
+| `gugum` | `hehmde-com-tls` | `tls.crt`, `tls.key` for `hehmde.com` |
+| `platform` | `media-hehmde-com-tls` | `tls.crt`, `tls.key` for `media.hehmde.com` |
 
 `MYSQL_USERNAME` is `gugum_app`. The two credential Secrets contain the same restricted MySQL password and MinIO
 access-key pair. The platform-side provisioning Jobs also reference the platform administrator Secrets
@@ -46,14 +48,15 @@ Apply resources in this order:
 ```bash
 kubectl apply -k ../home-platform/k8s/base
 kubectl apply -k k8s/platform-resources
-kubectl apply -k k8s/application
 ```
 
-Wait for provisioning before deploying or restarting the backend:
+Wait for provisioning, then apply the platform-managed ingress and Gugum workload:
 
 ```bash
 kubectl wait --for=condition=complete job/provision-gugum-mysql -n platform --timeout=300s
 kubectl wait --for=condition=complete job/provision-gugum-minio -n platform --timeout=300s
+kubectl apply -k ../home-platform/k8s/ingress
+kubectl apply -k k8s/application
 ```
 
 Kubernetes Job pod templates are immutable. When a provisioning manifest changes, delete only its completed Job and
@@ -62,12 +65,6 @@ then re-apply `k8s/platform-resources`:
 ```bash
 kubectl delete job provision-gugum-mysql provision-gugum-minio -n platform --ignore-not-found
 kubectl apply -k k8s/platform-resources
-```
-
-For a local Kind profile that needs an optional hostless media route, apply it explicitly after the named ingress:
-
-```bash
-kubectl apply -f k8s/platform-resources/local/minio-ingress.yaml
 ```
 
 ## Build and deploy the backend
@@ -81,9 +78,8 @@ kubectl apply -k k8s/application
 kubectl rollout status deployment/gugum-backend -n gugum --timeout=300s
 ```
 
-For Raspberry Pi, build or publish an ARM64 backend image and make it available to K3s. Set the browser-reachable
-endpoint in `k8s/application/backend-deployment.yaml` to match Gugum's media ingress when it is not
-`http://media.gugum.local:8080`.
+For Raspberry Pi, build or publish an ARM64 backend image and make it available to K3s. The deployment signs media
+URLs for the platform-owned `https://media.hehmde.com` endpoint.
 
 The backend connects to shared services through:
 
@@ -94,14 +90,15 @@ http://minio.platform.svc.cluster.local:9000
 
 ## Local browser access and verification
 
-The local platform maps ingress ports to host `8080`/`8443`. Add the application host to the client hosts file and
-verify health:
+The local platform maps ingress ports to host `8080`/`8443`. Add `hehmde-pi.local` to the client hosts file and
+verify the path-routed health endpoint:
 
 ```bash
-curl --resolve gugum.local:8080:127.0.0.1 http://gugum.local:8080/api/health
+curl --resolve hehmde-pi.local:8080:127.0.0.1 http://hehmde-pi.local:8080/gugum/api/health
 ```
 
-`http://gugum.local:8080/api/collections` requires a bearer token and returns `401` when opened directly without one.
+`http://hehmde-pi.local:8080/gugum/api/collections` requires a bearer token and returns `401` when opened directly
+without one.
 For Vite development, the reusable platform MinIO CORS configuration must contain the exact browser origin. If the
 workstation LAN address changes, update that generic CORS configuration and Gugum's signed public endpoint together.
 

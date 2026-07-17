@@ -34,7 +34,7 @@ The repository currently contains:
 - a protected memory API for creating/listing memories, moving them to a seven-day deleted-memory bucket, restoring or permanently deleting them, and managing image/video upload completion within a collection
 - a protected bulk-download API that streams selected ready memory media as one ZIP archive
 - a MinIO adapter that issues signed view/download URLs and validates completed uploads
-- Kubernetes manifests for the Gugum namespace, backend, and application ingress; shared MySQL, MinIO, storage, and local Kind setup live in the separate `home-platform` workspace
+- Kubernetes manifests for the Gugum namespace and backend; shared MySQL, MinIO, storage, TLS, ingress routing, and local Kind setup live in the separate `home-platform` workspace
 
 ## Deployment context
 - The service is intended to run on a home server, initially a local PC and later likely a Raspberry Pi 5.
@@ -42,8 +42,8 @@ The repository currently contains:
 - The Raspberry Pi host provides shared MySQL and MinIO services through the separate `home-platform` workspace and `platform` Kubernetes namespace. Gugum consumes only its restricted database and bucket credentials.
 - Family images and videos are stored in the platform MinIO service, not MySQL. Gugum never mounts or directly manages the platform storage directories.
 - MinIO owns its data directory; no FTP, SMB, NFS, or other process may modify MinIO object files directly.
-- The reusable local Kind cluster, host storage mounts, ingress controller, and generic network configuration are managed by the `home-platform` workspace. Gugum owns its `media.gugum.local` ingress manifest and applies it in the `platform` namespace because it targets the platform MinIO Service.
-- Local browser hosts are `gugum.local` for the API and `media.gugum.local` for signed MinIO URLs. The media ingress is private-by-default: only signed URLs grant object access.
+- The reusable local Kind cluster, host storage mounts, ingress controller, TLS, and network configuration are managed by the `home-platform` workspace. Platform ingress routes Gugum at `/gugum` and routes its signed-media endpoint without exposing the bucket publicly.
+- Local browser access is `http://hehmde-pi.local/gugum`; public access is `https://hehmde.com/gugum`. Signed media uses `https://media.hehmde.com`; the bucket remains private and only signed URLs grant object access.
 - Keep deployment decisions compatible with containerized, self-hosted environments.
 
 ## Working conventions

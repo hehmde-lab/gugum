@@ -31,8 +31,9 @@ node-local persistent disk
   (PC directory for Kind, USB SSD/HDD on Raspberry Pi)
 ```
 
-The application Kubernetes manifests deploy the Gugum namespace, backend, and application ingress. Shared MySQL,
-MinIO, persistent storage, Kind, and Raspberry Pi configuration are owned by the separate `home-platform` workspace.
+The application Kubernetes manifests deploy the Gugum namespace and backend. Shared MySQL, MinIO, persistent
+storage, Kind, Raspberry Pi configuration, TLS, and ingress routing are owned by the separate `home-platform`
+workspace.
 The React frontend is run through Vite for local development; there is no frontend Kubernetes deployment or
 static-serving container yet.
 
@@ -43,8 +44,8 @@ static-serving container yet.
 | `frontend/` | React 18, TypeScript, Vite single-page UI. `src/App.tsx` holds the current screen and dialog state; `src/api.ts` is the API client. |
 | `backend/` | Java 21 / Spring Boot 3.4 API, security, domain services, Flyway migrations, and tests. |
 | `backend/src/main/resources/db/migration/` | Ordered MySQL/H2 schema migrations. Never modify an applied migration; add a new one. |
-| `k8s/application/` | Gugum backend/service and application ingress. |
-| `k8s/platform-resources/` | Gugum-owned provisioning Jobs, MinIO policy/quota, media ingress, and namespace labels; selected resources run in `platform`. |
+| `k8s/application/` | Gugum backend and Service. |
+| `k8s/platform-resources/` | Gugum-owned provisioning Jobs, MinIO policy/quota, and namespace labels; selected resources run in `platform`. |
 | `k8s/README.md` | Deployment order and the contract for consuming `home-platform`. |
 | `docs/platform-integration.md` | Gugum's database, bucket, credential, endpoint, and deployment-order contract with `home-platform`. |
 | `docs/user-stories.md` | Accepted product behaviour and UI requirements. |
@@ -183,7 +184,7 @@ Set-Location backend
 Set-Location ..\frontend
 npm run build
 
-# Frontend development server (proxies /api to gugum.local:8080)
+# Frontend development server (proxies /api to hehmde-pi.local:8080/gugum)
 npm run dev
 
 # Full local Compose stack after setting the values in .env
@@ -191,7 +192,9 @@ Set-Location ..
 docker compose up --build
 ```
 
-The Vite proxy targets `http://gugum.local:8080`. For Compose development, map `gugum.local` to `127.0.0.1` in the hosts file or change the proxy deliberately; MinIO's Compose public endpoint is `http://localhost:9000` and permits the Vite origin `http://localhost:5173`.
+The Vite proxy targets `http://hehmde-pi.local:8080/gugum` and preserves the browser's existing `/api` paths through
+the platform path route. For Compose development, change the proxy deliberately; MinIO's Compose public endpoint is
+`http://localhost:9000` and permits the Vite origin `http://localhost:5173`.
 Docker Compose is an isolated application-development stack rather than the shared home platform. Create its private
 `gugum-media` bucket through the local MinIO console at `http://localhost:9001` before testing uploads.
 
@@ -201,18 +204,18 @@ Read [the integration contract](platform-integration.md) and [k8s/README.md](../
 deployment files. The separate `home-platform` workspace is authoritative for cluster creation, Raspberry Pi storage,
 shared-service versions, ingress infrastructure, and backup procedures.
 
-- Gugum owns the `gugum` namespace labels, `gugum-backend` Service, and its platform-consumption manifests.
+- Gugum owns the `gugum` namespace labels, `gugum-backend` Service, and its database/bucket consumption manifests.
 - MySQL is reached at `mysql.platform.svc.cluster.local:3306`; Flyway migrates only the provisioned
   `family_service` database through the restricted `gugum_app` account.
 - MinIO is reached internally at `http://minio.platform.svc.cluster.local:9000`; the backend receives credentials
   restricted to the private `gugum-media` bucket.
 - `gugum-platform-secret` supplies `MYSQL_USERNAME`, `MYSQL_PASSWORD`, `MINIO_ACCESS_KEY`, and `MINIO_SECRET_KEY`.
   Platform administrator credentials never enter the Gugum namespace.
-- Gugum owns the browser-facing `media.gugum.local` ingress manifest. It is applied in `platform` because Kubernetes
-  Ingress backends reference Services in their own namespace; `home-platform` continues to own the reusable ingress
-  controller and network infrastructure. Gugum also owns the `gugum.local` application ingress.
-- Local Kind host ports remain `8080` and `8443`. The backend signs MinIO URLs for
-  `http://media.gugum.local:8080`; the local LAN override uses the hostless media route supplied by `home-platform`.
+- `home-platform` owns the ingress manifests, TLS Secret references, and Traefik middleware. It serves Gugum at
+  `http://hehmde-pi.local/gugum` on the LAN and at `https://hehmde.com/gugum` publicly; the middleware removes
+  `/gugum` before proxying to the existing backend routes. Signed media uses `https://media.hehmde.com` so S3 request
+  signatures keep a stable host and path.
+- Local Kind host ports remain `8080` and `8443` when configured by the platform.
 - After building `gugum-backend:latest`, load it with
   `kind load docker-image gugum-backend:latest --name home-platform` before applying the app manifests.
 

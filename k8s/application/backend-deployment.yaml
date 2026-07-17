@@ -56,7 +56,7 @@ spec:
             - name: GUGUM_MEDIA_S3_ENDPOINT
               value: http://minio.platform.svc.cluster.local:9000
             - name: GUGUM_MEDIA_PUBLIC_ENDPOINT
-              value: http://media.gugum.local:8080
+              value: https://media.hehmde.com
             - name: GUGUM_MEDIA_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
@@ -97,11 +97,10 @@ metadata:
   name: gugum-backend
   namespace: gugum
 spec:
-  type: NodePort
+  type: ClusterIP
   selector:
     app: gugum-backend
   ports:
     - protocol: TCP
       port: 80
       targetPort: 8080
-      nodePort: 30080
