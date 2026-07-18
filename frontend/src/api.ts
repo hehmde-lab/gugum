@@ -142,9 +142,9 @@ export const api = {
   listMemories(token: string, collectionId: number) {
     return request<Memory[]>(`/api/collections/${collectionId}/memories`, {}, token);
   },
-  getMemory(token: string, collectionId: number, memoryId: number, assetId?: string) {
+  getMemory(token: string, collectionId: number, memoryId: number, assetId?: string, signal?: AbortSignal) {
     const query = assetId ? `?assetId=${encodeURIComponent(assetId)}` : '';
-    return request<Memory>(`/api/collections/${collectionId}/memories/${memoryId}${query}`, {}, token);
+    return request<Memory>(`/api/collections/${collectionId}/memories/${memoryId}${query}`, { signal }, token);
   },
   listLatestMemories(token: string, collectionId: number) {
     return request<Memory[]>(`/api/collections/${collectionId}/memories/latest`, {}, token);
