@@ -24,11 +24,12 @@ storage directories and never receives platform administrator credentials.
 | Browser object endpoint | `https://media.hehmde.com` |
 
 By default, the Helm chart creates `gugum/gugum-platform-secret` with `MYSQL_USERNAME`, `MYSQL_PASSWORD`,
-`MINIO_ACCESS_KEY`, and `MINIO_SECRET_KEY` after it provisions the restricted users. Its copy hook mounts only the
-restricted `platform/gugum-platform-provisioning` Secret and has RBAC to read/update the named target Secret;
-Kubernetes does not support name-scoping a Secret-create permission. These values never enter Helm input or release
-metadata. If the hook is disabled, the approved secret-management process must create the application Secret before
-the backend starts.
+`MINIO_ACCESS_KEY`, and `MINIO_SECRET_KEY` when it is absent. The generator creates one restricted password and one
+MinIO key pair without putting either into Helm input or release metadata. The chart's MySQL and MinIO provisioning
+Jobs use only the shared platform administrator Secrets plus read access to that named application Secret, and create
+or update the matching restricted users. Kubernetes does not support name-scoping a Secret-create permission; reads
+and updates are restricted to the named application Secret. If generation is disabled, the approved secret-management
+process must create the application Secret before the backend starts.
 
 The platform ingress strips the `/gugum` prefix before forwarding to the `gugum-frontend` Service. That service
 serves the SPA and proxies browser-facing `/api/*` requests to the cluster-internal `gugum-backend` Service.
@@ -43,8 +44,8 @@ kubectl apply -k ../home-platform/k8s/ingress
 
 Use `--set platformResources.enabled=false` only when those platform resources are provisioned by a separate approved workflow. All image, endpoint, probe, resource, scheduling, Secret-reference, database, bucket, quota, cross-namespace secret-copy, and namespace settings are configurable in `k8s/chart/gugum/values.yaml`; secret values themselves remain outside Helm values.
 
-The chart's provisioning hooks in `platform` reference `platform-mysql-admin`, `platform-minio-admin`, and the restricted
-`gugum-platform-provisioning` Secret there. The platform ingress references `hehmde-com-tls` in `gugum` and
+The chart's provisioning hooks in `platform` reference only `platform-mysql-admin` and `platform-minio-admin` for
+platform administrator access; the generated restricted Secret lives only in `gugum`. The platform ingress references `hehmde-com-tls` in `gugum` and
 `media-hehmde-com-tls` in `platform`; its certificate-management process must provide those Secrets. Actual secret
 values are deliberately absent from this repository. See [the Kubernetes guide](../k8s/README.md) for the
 first-deployment bootstrap and Job completion checks.

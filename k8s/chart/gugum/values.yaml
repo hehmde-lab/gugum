@@ -1,6 +1,6 @@
-# Secret values remain outside Helm values. The chart copies the restricted platform
-# credentials into the application namespace; the bootstrap and administrator Secrets
-# themselves must be created through the approved secret-management process.
+# Secret values remain outside Helm values. The chart generates and persists one
+# Gugum-specific restricted credential set; platform administrator Secrets must be
+# created through the approved secret-management process.
 
 namespace:
   create: true
@@ -30,9 +30,6 @@ platformResources:
     adminSecret:
       name: platform-mysql-admin
       rootPasswordKey: MYSQL_ROOT_PASSWORD
-    provisioningSecret:
-      name: gugum-platform-provisioning
-      passwordKey: MYSQL_PASSWORD
 
   minio:
     image:
@@ -47,17 +44,13 @@ platformResources:
       name: platform-minio-admin
       accessKeyKey: MINIO_ROOT_USER
       secretKeyKey: MINIO_ROOT_PASSWORD
-    provisioningSecret:
-      name: gugum-platform-provisioning
-      accessKeyKey: MINIO_ACCESS_KEY
-      secretKeyKey: MINIO_SECRET_KEY
-
-  secretSync:
-    # Copies the restricted credentials used by the provisioning hooks into the
-    # application namespace as gugum-platform-secret. It never accepts or logs values.
+  applicationCredentials:
+    # Creates one restricted credential set in the Gugum namespace if it is absent.
+    # The provisioning Jobs read that Secret and configure MySQL and MinIO with it.
+    # Disable only when an approved secret-management process creates the Secret.
     enabled: true
-    serviceAccountName: gugum-secret-sync
-    image:
+    serviceAccountName: gugum-provisioner
+    kubectlImage:
       repository: bitnami/kubectl
       tag: 1.32.3
       pullPolicy: IfNotPresent

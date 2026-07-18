@@ -1,5 +1,6 @@
 {{- if .Values.platformResources.enabled }}
 {{- $platform := .Values.platformResources }}
+{{- $credentials := $platform.applicationCredentials }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -44,7 +45,26 @@ spec:
         {{- include "gugum.labels" . | nindent 8 }}
         app.kubernetes.io/component: mysql-provisioning
     spec:
+      serviceAccountName: {{ $credentials.serviceAccountName }}
       restartPolicy: OnFailure
+      initContainers:
+        - name: read-application-credentials
+          image: "{{ $credentials.kubectlImage.repository }}:{{ $credentials.kubectlImage.tag }}"
+          imagePullPolicy: {{ $credentials.kubectlImage.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              kubectl get secret "$TARGET_SECRET_NAME" --namespace="$TARGET_NAMESPACE" -o jsonpath='{.data.MYSQL_PASSWORD}' | base64 -d > /application-credentials/MYSQL_PASSWORD
+              test -s /application-credentials/MYSQL_PASSWORD
+          env:
+            - name: TARGET_NAMESPACE
+              value: {{ .Values.namespace.name | quote }}
+            - name: TARGET_SECRET_NAME
+              value: {{ $credentials.targetSecretName | quote }}
+          volumeMounts:
+            - name: application-credentials
+              mountPath: /application-credentials
       containers:
         - name: provision
           image: "{{ $platform.mysql.image.repository }}:{{ $platform.mysql.image.tag }}"
@@ -56,8 +76,8 @@ spec:
               until mysqladmin ping -h"$MYSQL_HOST" --port="$MYSQL_PORT" --silent; do sleep 2; done
               mysql -h"$MYSQL_HOST" --port="$MYSQL_PORT" -uroot -p"$MYSQL_ROOT_PASSWORD" <<SQL
               CREATE DATABASE IF NOT EXISTS \`$GUGUM_MYSQL_DATABASE\` CHARACTER SET utf8mb4 COLLATE $GUGUM_MYSQL_COLLATION;
-              CREATE USER IF NOT EXISTS '$GUGUM_MYSQL_USERNAME'@'%' IDENTIFIED BY '$GUGUM_MYSQL_PASSWORD';
-              ALTER USER '$GUGUM_MYSQL_USERNAME'@'%' IDENTIFIED BY '$GUGUM_MYSQL_PASSWORD';
+              CREATE USER IF NOT EXISTS '$GUGUM_MYSQL_USERNAME'@'%' IDENTIFIED BY '$(cat /application-credentials/MYSQL_PASSWORD)';
+              ALTER USER '$GUGUM_MYSQL_USERNAME'@'%' IDENTIFIED BY '$(cat /application-credentials/MYSQL_PASSWORD)';
               GRANT ALL PRIVILEGES ON \`$GUGUM_MYSQL_DATABASE\`.* TO '$GUGUM_MYSQL_USERNAME'@'%';
               FLUSH PRIVILEGES;
               SQL
@@ -77,11 +97,14 @@ spec:
                 secretKeyRef:
                   name: {{ $platform.mysql.adminSecret.name }}
                   key: {{ $platform.mysql.adminSecret.rootPasswordKey }}
-            - name: GUGUM_MYSQL_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $platform.mysql.provisioningSecret.name }}
-                  key: {{ $platform.mysql.provisioningSecret.passwordKey }}
+          volumeMounts:
+            - name: application-credentials
+              mountPath: /application-credentials
+              readOnly: true
+      volumes:
+        - name: application-credentials
+          emptyDir:
+            medium: Memory
 ---
 apiVersion: batch/v1
 kind: Job
@@ -100,7 +123,28 @@ spec:
         {{- include "gugum.labels" . | nindent 8 }}
         app.kubernetes.io/component: minio-provisioning
     spec:
+      serviceAccountName: {{ $credentials.serviceAccountName }}
       restartPolicy: OnFailure
+      initContainers:
+        - name: read-application-credentials
+          image: "{{ $credentials.kubectlImage.repository }}:{{ $credentials.kubectlImage.tag }}"
+          imagePullPolicy: {{ $credentials.kubectlImage.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              kubectl get secret "$TARGET_SECRET_NAME" --namespace="$TARGET_NAMESPACE" -o jsonpath='{.data.MINIO_ACCESS_KEY}' | base64 -d > /application-credentials/MINIO_ACCESS_KEY
+              kubectl get secret "$TARGET_SECRET_NAME" --namespace="$TARGET_NAMESPACE" -o jsonpath='{.data.MINIO_SECRET_KEY}' | base64 -d > /application-credentials/MINIO_SECRET_KEY
+              test -s /application-credentials/MINIO_ACCESS_KEY
+              test -s /application-credentials/MINIO_SECRET_KEY
+          env:
+            - name: TARGET_NAMESPACE
+              value: {{ .Values.namespace.name | quote }}
+            - name: TARGET_SECRET_NAME
+              value: {{ $credentials.targetSecretName | quote }}
+          volumeMounts:
+            - name: application-credentials
+              mountPath: /application-credentials
       containers:
         - name: provision
           image: "{{ $platform.minio.image.repository }}:{{ $platform.minio.image.tag }}"
@@ -112,8 +156,8 @@ spec:
               until mc alias set platform "$MINIO_ENDPOINT" "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"; do sleep 2; done
               mc mb --ignore-existing "platform/$GUGUM_MINIO_BUCKET"
               mc admin policy create platform "$GUGUM_MINIO_POLICY" /config/policy.json || mc admin policy info platform "$GUGUM_MINIO_POLICY"
-              mc admin user add platform "$GUGUM_MINIO_ACCESS_KEY" "$GUGUM_MINIO_SECRET_KEY"
-              mc admin policy attach platform "$GUGUM_MINIO_POLICY" --user "$GUGUM_MINIO_ACCESS_KEY"
+              mc admin user add platform "$(cat /application-credentials/MINIO_ACCESS_KEY)" "$(cat /application-credentials/MINIO_SECRET_KEY)"
+              mc admin policy attach platform "$GUGUM_MINIO_POLICY" --user "$(cat /application-credentials/MINIO_ACCESS_KEY)"
               mc quota set "platform/$GUGUM_MINIO_BUCKET" --size "$GUGUM_MINIO_QUOTA"
           env:
             - name: MINIO_ENDPOINT
@@ -134,22 +178,18 @@ spec:
                 secretKeyRef:
                   name: {{ $platform.minio.adminSecret.name }}
                   key: {{ $platform.minio.adminSecret.secretKeyKey }}
-            - name: GUGUM_MINIO_ACCESS_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $platform.minio.provisioningSecret.name }}
-                  key: {{ $platform.minio.provisioningSecret.accessKeyKey }}
-            - name: GUGUM_MINIO_SECRET_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $platform.minio.provisioningSecret.name }}
-                  key: {{ $platform.minio.provisioningSecret.secretKeyKey }}
           volumeMounts:
             - name: policy
               mountPath: /config
+              readOnly: true
+            - name: application-credentials
+              mountPath: /application-credentials
               readOnly: true
       volumes:
         - name: policy
           configMap:
             name: {{ include "gugum.fullname" . }}-minio-policy
+        - name: application-credentials
+          emptyDir:
+            medium: Memory
 {{- end }}
