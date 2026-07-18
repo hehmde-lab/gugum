@@ -5,9 +5,9 @@ canonical source for Raspberry Pi configuration, K3s, persistent volumes and sto
 workloads, the `platform` namespace, generic network policies, base provisioning images, and backup/restore runbooks.
 
 Gugum owns its namespace labels, backend/frontend workloads, Flyway migrations, application Secrets, media object
-lifecycle, and the manifests that consume the platform: its database/account, bucket, restricted MinIO user and
-policy, and quota. Those consumption manifests live in `k8s/platform-resources/`, even though their Jobs run in the
-`platform` namespace. The platform owns ingress routing and TLS Secret references. Gugum never mounts platform
+lifecycle, and the Helm resources that consume the platform: its database/account, bucket, restricted MinIO user and
+policy, and quota. Those provisioning hooks live in `k8s/chart/gugum/`, even though their Jobs run in the `platform`
+namespace. The platform owns ingress routing and TLS Secret references. Gugum never mounts platform
 storage directories and never receives platform administrator credentials.
 
 ## Required platform contract
@@ -30,16 +30,17 @@ provisioning flow.
 The platform ingress strips the `/gugum` prefix before forwarding to the `gugum-frontend` Service. That service
 serves the SPA and proxies browser-facing `/api/*` requests to the cluster-internal `gugum-backend` Service.
 
-After restricted Secrets have been supplied through the approved secret-management process, deployment order is:
+After restricted Secrets have been supplied through the approved secret-management process, deploy Gugum with its Helm chart. By default, the chart's idempotent pre-install/pre-upgrade hooks provision the database/account and MinIO bucket, policy, user, and quota in `platform`:
 
 ```bash
 kubectl apply -k ../home-platform/k8s/base
-kubectl apply -k k8s/platform-resources
+helm upgrade --install gugum ./k8s/chart/gugum --namespace gugum --create-namespace --wait --timeout 10m
 kubectl apply -k ../home-platform/k8s/ingress
-kubectl apply -k k8s/application
 ```
 
-The provisioning Jobs in `platform` reference `platform-mysql-admin`, `platform-minio-admin`, and the restricted
+Use `--set platformResources.enabled=false` only when those platform resources are provisioned by a separate approved workflow. All image, endpoint, probe, resource, scheduling, Secret-reference, database, bucket, quota, and namespace settings are configurable in `k8s/chart/gugum/values.yaml`; secret values themselves remain outside Helm values.
+
+The chart's provisioning hooks in `platform` reference `platform-mysql-admin`, `platform-minio-admin`, and the restricted
 `gugum-platform-provisioning` Secret there. The platform ingress references `hehmde-com-tls` in `gugum` and
 `media-hehmde-com-tls` in `platform`; its certificate-management process must provide those Secrets. Actual secret
 values are deliberately absent from this repository. See [the Kubernetes guide](../k8s/README.md) for the

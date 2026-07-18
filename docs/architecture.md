@@ -31,7 +31,7 @@ node-local persistent disk
   (PC directory for Kind, USB SSD/HDD on Raspberry Pi)
 ```
 
-The application Kubernetes manifests deploy the Gugum backend and frontend in the `gugum` namespace. The frontend is
+The Gugum Helm chart deploys the backend and frontend in the `gugum` namespace. The frontend is
 a static Nginx container; it serves the SPA under `/gugum` and proxies its same-origin `/api` requests to the
 cluster-internal backend Service. Shared MySQL, MinIO, persistent storage, Kind, Raspberry Pi configuration, TLS,
 and ingress routing are owned by the separate `home-platform` workspace.
@@ -43,8 +43,8 @@ and ingress routing are owned by the separate `home-platform` workspace.
 | `frontend/` | React 18, TypeScript, Vite single-page UI and its Nginx production container. `src/App.tsx` holds the current screen and dialog state; `src/api.ts` is the API client. |
 | `backend/` | Java 21 / Spring Boot 3.4 API, security, domain services, Flyway migrations, and tests. |
 | `backend/src/main/resources/db/migration/` | Ordered MySQL/H2 schema migrations. Never modify an applied migration; add a new one. |
-| `k8s/application/` | Gugum backend and frontend Deployments and Services. |
-| `k8s/platform-resources/` | Gugum-owned provisioning Jobs, MinIO policy/quota, and namespace labels; selected resources run in `platform`. |
+| `k8s/chart/gugum/` | Helm chart for the Gugum backend/frontend and its optional, idempotent platform-provisioning hooks. `values.yaml` contains all non-secret deployment settings. |
+| `k8s/application/`, `k8s/platform-resources/`, `k8s/overlays/kind/` | Legacy Kustomize manifests retained only as a migration reference; use the Helm chart for deployments. |
 | `k8s/README.md` | Deployment order and the contract for consuming `home-platform`. |
 | `docs/platform-integration.md` | Gugum's database, bucket, credential, endpoint, and deployment-order contract with `home-platform`. |
 | `docs/user-stories.md` | Accepted product behaviour and UI requirements. |
@@ -203,7 +203,7 @@ Read [the integration contract](platform-integration.md) and [k8s/README.md](../
 deployment files. The separate `home-platform` workspace is authoritative for cluster creation, Raspberry Pi storage,
 shared-service versions, ingress infrastructure, and backup procedures.
 
-- Gugum owns the `gugum` namespace labels, backend and frontend Services, and its database/bucket consumption manifests.
+- Gugum owns the `gugum` namespace labels, backend and frontend Services, and its database/bucket consumption Helm resources.
 - MySQL is reached at `mysql.platform.svc.cluster.local:3306`; Flyway migrates only the provisioned
   `family_service` database through the restricted `gugum_app` account.
 - MinIO is reached internally at `http://minio.platform.svc.cluster.local:9000`; the backend receives credentials
@@ -216,10 +216,10 @@ shared-service versions, ingress infrastructure, and backup procedures.
   over cluster networking. Signed media uses `https://media.hehmde.com` so S3 request signatures keep a stable host
   and path.
 - Local Kind host ports remain `8080` and `8443` when configured by the platform.
-- `k8s/overlays/kind` replaces the production media public endpoint with the documented local media ingress
-  `http://media.hehmde-pi.local:8080`, so direct signed uploads and downloads stay on the local cluster.
-- After building `gugum-backend:latest` and `gugum-frontend:latest`, load both with `kind load docker-image`, apply
-  `k8s/application`, then wait for both rollouts before browser verification.
+- `k8s/chart/gugum/values-kind.yaml` replaces the production media public endpoint with the documented local media
+  ingress `http://media.hehmde-pi.local:8080`, so direct signed uploads and downloads stay on the local cluster.
+- After building `gugum-backend:latest` and `gugum-frontend:latest`, load both with `kind load docker-image`, install
+  the chart with the Kind values override, then wait for both rollouts before browser verification.
 
 ## Known gaps and change guidance
 

@@ -1,0 +1,145 @@
+# All secret values remain outside this chart. Create the referenced Secrets through
+# the approved secret-management process before installing or upgrading Gugum.
+
+namespace:
+  create: true
+  name: gugum
+  labels:
+    home-platform/mysql-client: "true"
+    home-platform/minio-client: "true"
+
+imagePullSecrets: []
+
+platformResources:
+  # These Jobs run in the shared platform namespace and are idempotent Helm hooks.
+  # Set false only after the database, bucket, policy, user, and quota already exist.
+  enabled: true
+  namespace: platform
+
+  mysql:
+    image:
+      repository: mysql
+      tag: 8.0.46
+      pullPolicy: IfNotPresent
+    host: mysql.platform.svc.cluster.local
+    port: 3306
+    database: family_service
+    username: gugum_app
+    collation: utf8mb4_0900_ai_ci
+    adminSecret:
+      name: platform-mysql-admin
+      rootPasswordKey: MYSQL_ROOT_PASSWORD
+    provisioningSecret:
+      name: gugum-platform-provisioning
+      passwordKey: MYSQL_PASSWORD
+
+  minio:
+    image:
+      repository: home-platform/mc
+      tag: RELEASE.2025-08-13T08-35-41Z
+      pullPolicy: IfNotPresent
+    endpoint: http://minio.platform.svc.cluster.local:9000
+    bucket: gugum-media
+    policyName: gugum-media
+    quota: 1500GB
+    adminSecret:
+      name: platform-minio-admin
+      accessKeyKey: MINIO_ROOT_USER
+      secretKeyKey: MINIO_ROOT_PASSWORD
+    provisioningSecret:
+      name: gugum-platform-provisioning
+      accessKeyKey: MINIO_ACCESS_KEY
+      secretKeyKey: MINIO_SECRET_KEY
+
+application:
+  backend:
+    replicas: 1
+    image:
+      repository: gugum-backend
+      tag: latest
+      pullPolicy: IfNotPresent
+    podAnnotations: {}
+    podLabels: {}
+    service:
+      type: ClusterIP
+      port: 80
+      targetPort: 8080
+    springProfile: k8s
+    serverPort: 8080
+    database:
+      host: mysql.platform.svc.cluster.local
+      port: 3306
+      name: family_service
+      jdbcOptions: useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      driverClassName: com.mysql.cj.jdbc.Driver
+      secret:
+        name: gugum-platform-secret
+        usernameKey: MYSQL_USERNAME
+        passwordKey: MYSQL_PASSWORD
+    media:
+      s3Endpoint: http://minio.platform.svc.cluster.local:9000
+      publicEndpoint: https://media.hehmde.com
+      bucket: gugum-media
+      secret:
+        name: gugum-platform-secret
+        accessKeyKey: MINIO_ACCESS_KEY
+        secretKeyKey: MINIO_SECRET_KEY
+    applicationSecret:
+      name: gugum-backend-secret
+      jwtSecretKey: GUGUM_JWT_SECRET
+      bootstrapOwnerEmailKey: GUGUM_BOOTSTRAP_OWNER_EMAIL
+      bootstrapOwnerPasswordKey: GUGUM_BOOTSTRAP_OWNER_PASSWORD
+    extraEnv: []
+    readinessProbe:
+      path: /actuator/health/readiness
+      initialDelaySeconds: 30
+      periodSeconds: 10
+      failureThreshold: 12
+    livenessProbe:
+      path: /actuator/health/liveness
+      initialDelaySeconds: 45
+      periodSeconds: 15
+      failureThreshold: 6
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+
+  frontend:
+    replicas: 1
+    image:
+      repository: gugum-frontend
+      tag: latest
+      pullPolicy: IfNotPresent
+    podAnnotations: {}
+    podLabels: {}
+    service:
+      type: ClusterIP
+      port: 80
+      targetPort: 8080
+    readinessProbe:
+      path: /
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      failureThreshold: 6
+    livenessProbe:
+      path: /
+      initialDelaySeconds: 15
+      periodSeconds: 15
+      failureThreshold: 6
+    resources:
+      requests:
+        cpu: 25m
+        memory: 32Mi
+      limits:
+        cpu: 100m
+        memory: 128Mi
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}

@@ -1,14 +1,13 @@
 # Gugum Kubernetes deployment
 
-Gugum version-controls both its application and its consumption of the shared home platform. The shared
+Gugum deploys its application and platform-consumption resources through the `k8s/chart/gugum` Helm chart. The shared
 `home-platform` repository owns only reusable infrastructure: MySQL and MinIO deployments, storage, the `platform`
 namespace, generic network policy, Kind/K3s configuration, backup/restore runbooks, generic application onboarding,
 and base provisioning images.
 
-`platform-resources/` contains Gugum-specific resources that must run in the `platform` namespace: the
-`family_service` database and `gugum_app` account provisioning Job, the `gugum-media` bucket, and its restricted
-MinIO user/policy and quota. The resources remain in `platform` because they operate on platform services;
-`application/` contains the Gugum workload in the `gugum` namespace. `home-platform/k8s/ingress/` centrally owns
+The chart's optional, idempotent pre-install/pre-upgrade hooks run in the `platform` namespace to provision the
+`family_service` database and `gugum_app` account, the `gugum-media` bucket, and its restricted MinIO user, policy,
+and quota. The application workloads run in the `gugum` namespace. `home-platform/k8s/ingress/` centrally owns
 the local and public ingress routes, their TLS Secret references, and path-rewrite middleware.
 
 Read [the platform integration contract](../docs/platform-integration.md) before deployment.
@@ -16,15 +15,17 @@ Read [the platform integration contract](../docs/platform-integration.md) before
 ## Prerequisites and Secrets
 
 - A Kubernetes cluster prepared by `home-platform`, with its base healthy in the `platform` namespace.
-- `kubectl` and Docker; Kind development additionally requires the cluster named `home-platform`.
+- `kubectl`, Helm 3, and Docker; Kind development additionally requires the cluster named `home-platform`.
 - A secret-management process that supplies restricted Gugum credentials. Never commit any secret value or copy a
   MySQL/MinIO administrator credential into the `gugum` namespace.
 
-Before the first deployment, create the namespace declaratively so the restricted application secret can be placed
-there:
+Before the first deployment, create the namespace so the restricted application Secret can be placed there. Helm will
+apply the required namespace labels during installation; create it explicitly first if your secret-management process
+requires the namespace to exist:
 
 ```bash
-kubectl apply -f k8s/platform-resources/namespace.yaml
+kubectl create namespace gugum --dry-run=client -o yaml | kubectl apply -f -
+kubectl label namespace gugum home-platform/mysql-client=true home-platform/minio-client=true --overwrite
 ```
 
 Provide matching restricted values through the approved secret-management process:
@@ -43,28 +44,27 @@ access-key pair. The platform-side provisioning Jobs also reference the platform
 
 ## Deployment order
 
-Apply resources in this order:
+Install resources in this order:
 
 ```bash
 kubectl apply -k ../home-platform/k8s/base
-kubectl apply -k k8s/platform-resources
+helm upgrade --install gugum ./k8s/chart/gugum --namespace gugum --create-namespace --wait --timeout 10m
 ```
 
-Wait for provisioning, then apply the platform-managed ingress and Gugum workload:
+Then apply the platform-managed ingress:
 
 ```bash
-kubectl wait --for=condition=complete job/provision-gugum-mysql -n platform --timeout=300s
-kubectl wait --for=condition=complete job/provision-gugum-minio -n platform --timeout=300s
 kubectl apply -k ../home-platform/k8s/ingress
-kubectl apply -k k8s/application
 ```
 
-Kubernetes Job pod templates are immutable. When a provisioning manifest changes, delete only its completed Job and
-then re-apply `k8s/platform-resources`:
+The chart waits for provisioning hooks to complete. Every install and upgrade re-runs their idempotent database and
+bucket setup; completed hook Jobs are automatically removed. Set `platformResources.enabled=false` if a separate
+approved workflow owns provisioning. All non-secret deployment settings are documented in
+[`chart/gugum/values.yaml`](chart/gugum/values.yaml); use a separate override file for environment-specific values.
+Never place secret material in a values file.
 
 ```bash
-kubectl delete job provision-gugum-mysql provision-gugum-minio -n platform --ignore-not-found
-kubectl apply -k k8s/platform-resources
+helm upgrade gugum ./k8s/chart/gugum --namespace gugum --values ./my-environment-values.yaml --wait --timeout 10m
 ```
 
 ## Build and deploy the application
@@ -76,12 +76,12 @@ docker build -t gugum-backend:latest backend
 docker build -t gugum-frontend:latest frontend
 kind load docker-image gugum-backend:latest --name home-platform
 kind load docker-image gugum-frontend:latest --name home-platform
-kubectl apply -k k8s/overlays/kind
+helm upgrade --install gugum ./k8s/chart/gugum --namespace gugum --create-namespace --values k8s/chart/gugum/values-kind.yaml --wait --timeout 10m
 kubectl rollout status deployment/gugum-backend -n gugum --timeout=300s
 kubectl rollout status deployment/gugum-frontend -n gugum --timeout=300s
 ```
 
-The Kind overlay signs browser media URLs for the documented local media ingress at
+The Kind values override signs browser media URLs for the documented local media ingress at
 `http://media.hehmde-pi.local:8080`. If a separate test cluster uses a different mapped host port, set
 `GUGUM_MEDIA_PUBLIC_ENDPOINT` to that exact local origin on the backend Deployment and include the matching
 Gugum browser origin in MinIO CORS.
@@ -114,8 +114,7 @@ workstation LAN address changes, update that generic CORS configuration and Gugu
 ```bash
 kubectl get pods -n platform
 kubectl get pods -n gugum
-kubectl logs -n platform job/provision-gugum-mysql
-kubectl logs -n platform job/provision-gugum-minio
+helm status gugum -n gugum
 kubectl logs -n gugum deployment/gugum-backend
 kubectl logs -n gugum deployment/gugum-frontend
 ```

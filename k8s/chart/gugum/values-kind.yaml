@@ -1,0 +1,7 @@
+# Local Kind override. Build and load the default image names before installing:
+#   kind load docker-image gugum-backend:latest --name home-platform
+#   kind load docker-image gugum-frontend:latest --name home-platform
+application:
+  backend:
+    media:
+      publicEndpoint: http://media.hehmde-pi.local:8080

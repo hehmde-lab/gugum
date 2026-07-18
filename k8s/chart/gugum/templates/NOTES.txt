@@ -1,0 +1,7 @@
+Gugum has been installed into namespace {{ .Values.namespace.name }}.
+
+The backend and frontend Services are named:
+  {{ include "gugum.backendName" . }}
+  {{ include "gugum.frontendName" . }}
+
+The home-platform ingress remains separately managed by the home-platform workspace.
