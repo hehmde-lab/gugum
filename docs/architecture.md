@@ -216,6 +216,8 @@ shared-service versions, ingress infrastructure, and backup procedures.
   over cluster networking. Signed media uses `https://media.hehmde.com` so S3 request signatures keep a stable host
   and path.
 - Local Kind host ports remain `8080` and `8443` when configured by the platform.
+- `k8s/overlays/kind` replaces the production media public endpoint with the documented local media ingress
+  `http://media.hehmde-pi.local:8080`, so direct signed uploads and downloads stay on the local cluster.
 - After building `gugum-backend:latest` and `gugum-frontend:latest`, load both with `kind load docker-image`, apply
   `k8s/application`, then wait for both rollouts before browser verification.
 

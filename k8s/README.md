@@ -76,10 +76,15 @@ docker build -t gugum-backend:latest backend
 docker build -t gugum-frontend:latest frontend
 kind load docker-image gugum-backend:latest --name home-platform
 kind load docker-image gugum-frontend:latest --name home-platform
-kubectl apply -k k8s/application
+kubectl apply -k k8s/overlays/kind
 kubectl rollout status deployment/gugum-backend -n gugum --timeout=300s
 kubectl rollout status deployment/gugum-frontend -n gugum --timeout=300s
 ```
+
+The Kind overlay signs browser media URLs for the documented local media ingress at
+`http://media.hehmde-pi.local:8080`. If a separate test cluster uses a different mapped host port, set
+`GUGUM_MEDIA_PUBLIC_ENDPOINT` to that exact local origin on the backend Deployment and include the matching
+Gugum browser origin in MinIO CORS.
 
 For Raspberry Pi, build or publish ARM64 backend and frontend images and make them available to K3s. The frontend
 serves the single-page application and proxies its same-origin `/api` requests to the backend Service. The backend
