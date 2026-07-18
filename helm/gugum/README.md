@@ -4,12 +4,42 @@ This chart installs only the Gugum frontend and backend in the `gugum` namespace
 `home-platform` chart supplies the namespace, restricted credentials, non-secret platform contract, database/bucket
 onboarding, and ingress. This chart does not create Secrets, provisioning Jobs, or platform resources.
 
+## Build images for the Raspberry Pi
+
+The default image names are deliberately local: `gugum-backend:latest` and `gugum-frontend:latest`. Build ARM64 OCI
+archives on the PC from the repository root, then import them into the Pi's K3s image store before installing or
+upgrading this chart:
+
+```powershell
+docker buildx build --platform linux/arm64 --tag gugum-backend:latest --output type=oci,dest=gugum-backend-arm64.tar backend
+docker buildx build --platform linux/arm64 --tag gugum-frontend:latest --output type=oci,dest=gugum-frontend-arm64.tar frontend
+scp .\gugum-backend-arm64.tar .\gugum-frontend-arm64.tar <pi-user>@<pi-host>:/tmp/
+ssh <pi-user>@<pi-host> "sudo k3s ctr images import /tmp/gugum-backend-arm64.tar && sudo k3s ctr images import /tmp/gugum-frontend-arm64.tar && rm /tmp/gugum-backend-arm64.tar /tmp/gugum-frontend-arm64.tar"
+```
+
+Verify the exact tags on the Pi:
+
+```bash
+sudo k3s ctr images ls | grep -E 'gugum-(backend|frontend):latest'
+```
+
 ## Install
 
-Create the externally managed Secrets documented in [the Kubernetes guide](../../README.md) first, then install from the repository root:
+After `home-platform` has created the Gugum namespace, restricted platform Secret, and ConfigMap, create the
+Gugum-owned application Secret yourself and install from the repository root:
 
 ```powershell
 helm upgrade --install gugum .\helm\gugum --namespace gugum --create-namespace --wait --timeout 10m
+```
+
+If an earlier install left Pods in `ImagePullBackOff`, importing the matching images above is sufficient; restart the
+workloads to retry immediately:
+
+```powershell
+kubectl --kubeconfig $platformKubeconfig rollout restart deployment/gugum-backend -n gugum
+kubectl --kubeconfig $platformKubeconfig rollout restart deployment/gugum-frontend -n gugum
+kubectl --kubeconfig $platformKubeconfig rollout status deployment/gugum-backend -n gugum --timeout=300s
+kubectl --kubeconfig $platformKubeconfig rollout status deployment/gugum-frontend -n gugum --timeout=300s
 ```
 
 For local Kind, build and load both images, then add the Kind override:

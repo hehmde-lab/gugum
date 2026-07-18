@@ -31,8 +31,10 @@ administrator Secrets plus narrowly scoped cross-namespace read access to the re
 The platform ingress strips the `/gugum` prefix before forwarding to the `gugum-frontend` Service. That service
 serves the SPA and proxies browser-facing `/api/*` requests to the cluster-internal `gugum-backend` Service.
 
-After platform administrator and Gugum application/TLS Secrets have been supplied, install the top-level platform chart.
-It creates the Gugum namespace, platform contract, restricted credentials, and idempotent onboarding resources:
+After platform administrator and Gugum application/TLS Secrets have been supplied, build and import the ARM64 Gugum
+workload images into the Pi before installing the application chart. The full commands are in
+[`helm/gugum/README.md`](../helm/gugum/README.md). The top-level platform chart creates the Gugum namespace, platform
+contract, restricted credentials, and idempotent onboarding resources:
 
 ```bash
 helm upgrade --install home-platform ../home-platform/helm/home-platform --namespace platform --create-namespace --set ingress.enabled=false --wait --timeout 10m
