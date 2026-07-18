@@ -1,60 +1,6 @@
-# Secret values remain outside Helm values. The chart generates and persists one
-# Gugum-specific restricted credential set; platform administrator Secrets must be
-# created through the approved secret-management process.
-
-namespace:
-  create: true
-  name: gugum
-  labels:
-    home-platform/mysql-client: "true"
-    home-platform/minio-client: "true"
-
+# The home-platform chart creates the namespace, restricted credential Secret,
+# and non-secret service contract. This chart consumes those resources only.
 imagePullSecrets: []
-
-platformResources:
-  # These Jobs run in the shared platform namespace and are idempotent Helm hooks.
-  # Set false only after the database, bucket, policy, user, and quota already exist.
-  enabled: true
-  namespace: platform
-
-  mysql:
-    image:
-      repository: mysql
-      tag: 8.0.46
-      pullPolicy: IfNotPresent
-    host: mysql.platform.svc.cluster.local
-    port: 3306
-    database: family_service
-    username: gugum_app
-    collation: utf8mb4_0900_ai_ci
-    adminSecret:
-      name: platform-mysql-admin
-      rootPasswordKey: MYSQL_ROOT_PASSWORD
-
-  minio:
-    image:
-      repository: home-platform/mc
-      tag: RELEASE.2025-08-13T08-35-41Z
-      pullPolicy: IfNotPresent
-    endpoint: http://minio.platform.svc.cluster.local:9000
-    bucket: gugum-media
-    policyName: gugum-media
-    quota: 1500GB
-    adminSecret:
-      name: platform-minio-admin
-      accessKeyKey: MINIO_ROOT_USER
-      secretKeyKey: MINIO_ROOT_PASSWORD
-  applicationCredentials:
-    # Creates one restricted credential set in the Gugum namespace if it is absent.
-    # The provisioning Jobs read that Secret and configure MySQL and MinIO with it.
-    # Disable only when an approved secret-management process creates the Secret.
-    enabled: true
-    serviceAccountName: gugum-provisioner
-    kubectlImage:
-      repository: bitnami/kubectl
-      tag: 1.32.3
-      pullPolicy: IfNotPresent
-    targetSecretName: gugum-platform-secret
 
 application:
   backend:
@@ -71,24 +17,13 @@ application:
       targetPort: 8080
     springProfile: k8s
     serverPort: 8080
-    database:
-      host: mysql.platform.svc.cluster.local
-      port: 3306
-      name: family_service
-      jdbcOptions: useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      driverClassName: com.mysql.cj.jdbc.Driver
-      secret:
-        name: gugum-platform-secret
-        usernameKey: MYSQL_USERNAME
-        passwordKey: MYSQL_PASSWORD
-    media:
-      s3Endpoint: http://minio.platform.svc.cluster.local:9000
-      publicEndpoint: https://media.hehmde.com
-      bucket: gugum-media
-      secret:
-        name: gugum-platform-secret
-        accessKeyKey: MINIO_ACCESS_KEY
-        secretKeyKey: MINIO_SECRET_KEY
+    platformContract:
+      configMapName: gugum-platform-contract
+      credentialsSecretName: gugum-platform-secret
+      mysqlUsernameKey: MYSQL_USERNAME
+      mysqlPasswordKey: MYSQL_PASSWORD
+      minioAccessKeyKey: MINIO_ACCESS_KEY
+      minioSecretKeyKey: MINIO_SECRET_KEY
     applicationSecret:
       name: gugum-backend-secret
       jwtSecretKey: GUGUM_JWT_SECRET

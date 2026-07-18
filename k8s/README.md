@@ -1,15 +1,14 @@
 # Gugum Kubernetes deployment
 
-Gugum deploys its application and platform-consumption resources through the `k8s/chart/gugum` Helm chart. The shared
+Gugum deploys its backend/frontend workloads through the `k8s/chart/gugum` Helm chart. The shared
 `home-platform` repository owns only reusable infrastructure: MySQL and MinIO deployments, storage, the `platform`
 namespace, generic network policy, Kind/K3s configuration, backup/restore runbooks, generic application onboarding,
 and base provisioning images. The `home-platform` Helm chart centrally owns the local storage, shared workloads,
 generic network policy, and ingress routes.
 
-The chart's optional, idempotent pre-install/pre-upgrade hooks run in the `platform` namespace to provision the
-`family_service` database and `gugum_app` account, the `gugum-media` bucket, and its restricted MinIO user, policy,
-and quota. The application workloads run in the `gugum` namespace. `home-platform/k8s/ingress/` centrally owns
-the local and public ingress routes, their TLS Secret references, and path-rewrite middleware.
+The `home-platform` chart is the top-level deployment chart. It provisions the `family_service` database and
+`gugum_app` account, the private `gugum-media` bucket and restricted account, the Gugum namespace/credentials/runtime
+contract, and the local/public ingress routes. The Gugum chart deploys only application workloads in that namespace.
 
 Read [the platform integration contract](../docs/platform-integration.md) before deployment.
 
@@ -37,13 +36,9 @@ Provide matching restricted values through the approved secret-management proces
 | `gugum` | `hehmde-com-tls` | `tls.crt`, `tls.key` for `hehmde.com` |
 | `platform` | `media-hehmde-com-tls` | `tls.crt`, `tls.key` for `media.hehmde.com` |
 
-`MYSQL_USERNAME` is `gugum_app`. By default, the chart creates `gugum/gugum-platform-secret` only when it is absent,
-generating one restricted MySQL password and one MinIO access/secret-key pair. The platform-side provisioning Jobs
-read that named application Secret through the chart-managed ServiceAccount and RoleBinding, then use the shared
-platform administrator Secrets to configure the matching MySQL and MinIO users. Kubernetes cannot scope a
-Secret-create permission by name; reads and updates are restricted to the generated Secret. The platform-side
-provisioning Jobs also reference the platform administrator Secrets
-`platform-mysql-admin` and `platform-minio-admin`; they are never copied into Gugum.
+`home-platform` generates `gugum/gugum-platform-secret` only when it is absent, then configures the matching MySQL
+and MinIO users. It also writes `gugum/gugum-platform-contract` with non-secret endpoint configuration. Platform
+administrator Secrets remain in `platform` and are never copied into Gugum.
 
 ## Deployment order
 
@@ -60,12 +55,10 @@ Then apply the platform-managed ingress:
 helm upgrade home-platform ../home-platform/k8s/chart/home-platform --namespace platform --reuse-values --set ingress.enabled=true --wait --timeout 10m
 ```
 
-The chart waits for provisioning hooks to complete. Every install and upgrade re-runs their idempotent database and
-bucket setup; completed hook Jobs are automatically removed. Set `platformResources.enabled=false` if a separate
-approved workflow owns provisioning. All non-secret deployment settings are documented in
-[`chart/gugum/values.yaml`](chart/gugum/values.yaml); use a separate override file for environment-specific values.
-Never place secret material in a values file. If you disable `platformResources.applicationCredentials`, create
-`gugum-platform-secret` through the approved secret-management process before running Gugum.
+The platform chart waits for onboarding hooks to complete. Every install and upgrade re-runs their idempotent database
+and bucket setup; completed Jobs are automatically removed. Shared configuration is in
+`home-platform/k8s/chart/home-platform/values.yaml`; `chart/gugum/values.yaml` contains application workload settings
+only. Never place secret material in a values file.
 
 ```bash
 helm upgrade gugum ./k8s/chart/gugum --namespace gugum --values ./my-environment-values.yaml --wait --timeout 10m

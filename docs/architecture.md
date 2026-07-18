@@ -44,7 +44,7 @@ and ingress routing are owned by the separate `home-platform` workspace and depl
 | `frontend/` | React 18, TypeScript, Vite single-page UI and its Nginx production container. `src/App.tsx` holds the current screen and dialog state; `src/api.ts` is the API client. |
 | `backend/` | Java 21 / Spring Boot 3.4 API, security, domain services, Flyway migrations, and tests. |
 | `backend/src/main/resources/db/migration/` | Ordered MySQL/H2 schema migrations. Never modify an applied migration; add a new one. |
-| `k8s/chart/gugum/` | Helm chart for the Gugum backend/frontend and its optional, idempotent platform-provisioning hooks. `values.yaml` contains all non-secret deployment settings. |
+| `k8s/chart/gugum/` | Helm chart for Gugum backend/frontend workloads only. It consumes the platform contract ConfigMap and restricted credential Secret created by `home-platform`. |
 | `k8s/application/`, `k8s/platform-resources/`, `k8s/overlays/kind/` | Legacy Kustomize manifests retained only as a migration reference; use the Helm chart for deployments. |
 | `k8s/README.md` | Deployment order and the contract for consuming `home-platform`. |
 | `docs/platform-integration.md` | Gugum's database, bucket, credential, endpoint, and deployment-order contract with `home-platform`. |
@@ -204,7 +204,7 @@ Read [the integration contract](platform-integration.md) and [k8s/README.md](../
 deployment files. The separate `home-platform` workspace is authoritative for cluster creation, Raspberry Pi storage,
 shared-service versions, ingress infrastructure, and backup procedures.
 
-- Gugum owns the `gugum` namespace labels, backend and frontend Services, and its database/bucket consumption Helm resources.
+- The `home-platform` chart owns the `gugum` namespace labels, restricted credential Secret, platform contract, onboarding Jobs, and ingress. Gugum owns only its backend and frontend workloads.
 - MySQL is reached at `mysql.platform.svc.cluster.local:3306`; Flyway migrates only the provisioned
   `family_service` database through the restricted `gugum_app` account.
 - MinIO is reached internally at `http://minio.platform.svc.cluster.local:9000`; the backend receives credentials
