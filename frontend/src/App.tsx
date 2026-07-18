@@ -1,5 +1,5 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { api, Album, AlbumSummary, AlbumSummaryPage, ApiError, Asset, Collection, DeletedMemory, Memory, MemoryPreviewItem, Session, User } from './api';
+import { api, Album, AlbumSummary, AlbumSummaryPage, ApiError, Asset, Collection, DeletedMemory, Memory, MemoryPreviewChunk, MemoryPreviewItem, Session, User } from './api';
 
 const sessionStorageKey = 'gugum-session';
 const navigationStorageKey = 'gugum-navigation';
@@ -11,6 +11,8 @@ type MemoryView = 'LATEST' | 'ALL';
 type MediaTypeFilter = 'ALL' | 'IMAGE' | 'VIDEO';
 type ActiveDialog = 'MEMORY' | 'COLLECTION' | 'ACCESS' | 'DELETED_MEMORIES' | 'DELETE_MEMORY' | 'DELETE_MEMORY_FROM_ALBUM' | 'DELETE_MEMORIES' | 'DELETE_ACCESS' | 'ALBUM_MEMBERSHIP' | 'BULK_ALBUM_MEMBERSHIP' | 'PERMANENTLY_DELETE_MEMORY' | 'PERMANENTLY_DELETE_MEMORIES' | undefined;
 type MemoryTouchDrag = { memory: Memory; x: number; y: number };
+type FeedContext = { collectionId: number; albumId?: number; mediaType: MediaTypeFilter };
+type CachedFeed = { latest?: Memory[]; chunks: Map<string, MemoryPreviewChunk>; loadedCursors: string[] };
 type AppArea = 'HUB' | 'MEMORIES';
 type SavedNavigation = {
   email: string;
@@ -764,8 +766,10 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   const previewHasMoreRef = useRef(false);
   const previewRequestActive = useRef(false);
   const previewContext = useRef('');
-  const previewRequest = useRef<{ collectionId: number; albumId?: number; mediaType: MediaTypeFilter }>();
-  const pendingPreviewReset = useRef<{ collectionId: number; preserveError: boolean }>();
+  const previewRequest = useRef<FeedContext>();
+  const previewRequestController = useRef<AbortController>();
+  const feedCache = useRef(new Map<string, CachedFeed>());
+  const [feedStale, setFeedStale] = useState(false);
   const [deletedMemories, setDeletedMemories] = useState<DeletedMemory[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [albumSummaryPage, setAlbumSummaryPage] = useState<AlbumSummaryPage>({ items: [], page: 0, size: desktopAlbumsPerPage, totalItems: 0, hasMore: false });
@@ -776,10 +780,12 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   const mobileAlbumNextPage = useRef(0);
   const mobileAlbumHasMoreRef = useRef(false);
   const mobileAlbumRequestActive = useRef(false);
+  const mobileAlbumRequestController = useRef<AbortController>();
   const mobileAlbumCollection = useRef<number>();
   const desktopAlbumSummaryCache = useRef(new Map<string, AlbumSummaryPage>());
   const desktopAlbumSummaryRequests = useRef(new Map<string, Promise<AlbumSummaryPage>>());
-  const desktopAlbumSummaryGenerations = useRef(new Map<number, number>());
+  const albumSummaryRequestController = useRef<AbortController>();
+  const [albumSummariesStale, setAlbumSummariesStale] = useState(false);
   const [selectedAlbumId, setSelectedAlbumId] = useState<number | undefined>(initialNavigation?.albumId);
   const [albumPage, setAlbumPage] = useState(initialNavigation?.albumPage ?? 0);
   const [memoryView, setMemoryView] = useState<MemoryView>(initialNavigation?.memoryView ?? 'LATEST');
@@ -886,6 +892,18 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
       onUnauthorized();
       return;
     }
+    if (reason instanceof ApiError && reason.status === 403) {
+      previewRequestController.current?.abort();
+      albumSummaryRequestController.current?.abort();
+      mobileAlbumRequestController.current?.abort();
+      feedCache.current.clear();
+      desktopAlbumSummaryCache.current.clear();
+      desktopAlbumSummaryRequests.current.clear();
+      setLatestMemories([]);
+      setPreviewItems([]);
+      setAlbumSummaryPage({ items: [], page: 0, size: desktopAlbumsPerPage, totalItems: 0, hasMore: false });
+      setMobileAlbumItems([]);
+    }
     setError(reason instanceof Error ? reason.message : fallback);
   }, [onUnauthorized]);
   const loadCollections = useCallback(async () => {
@@ -893,56 +911,100 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     setCollections(next);
     setSelectedCollectionId((current) => next.some((collection) => collection.id === current) ? current : next[0]?.id);
   }, [session.accessToken]);
+  const feedCacheKey = useCallback((request: FeedContext) => `${session.email}:${request.collectionId}:${request.albumId ?? 'all'}:${request.mediaType}`, [session.email]);
+  const applyCachedFeed = useCallback((cached: CachedFeed) => {
+    const chunks = cached.loadedCursors.map((cursor) => cached.chunks.get(cursor)).filter((chunk): chunk is MemoryPreviewChunk => Boolean(chunk));
+    const last = chunks[chunks.length - 1];
+    if (cached.latest) setLatestMemories(cached.latest);
+    setPreviewItems(chunks.flatMap((chunk) => chunk.items));
+    previewCursorRef.current = last?.nextCursor;
+    setPreviewCursor(last?.nextCursor);
+    previewHasMoreRef.current = Boolean(last?.hasMore);
+    setPreviewHasMore(Boolean(last?.hasMore));
+    setPreviewTotalItems(chunks[0]?.totalItems ?? 0);
+  }, []);
   const loadMemoryFeeds = useCallback(async (collectionId: number, reset = true, preserveError = false) => {
     const request = previewRequest.current ?? { collectionId, albumId: selectedAlbumId, mediaType: mediaTypeFilter };
-    const context = `${request.collectionId}:${request.albumId ?? 'all'}:${request.mediaType}`;
-    if (previewRequestActive.current) {
-      if (reset) pendingPreviewReset.current = { collectionId, preserveError };
-      return;
+    const context = feedCacheKey(request);
+    const cursor = reset ? '' : previewCursorRef.current;
+    if (!reset && (!previewHasMoreRef.current || !cursor)) return;
+    if (!reset && previewRequestActive.current) return;
+    const cached = feedCache.current.get(context) ?? { chunks: new Map<string, MemoryPreviewChunk>(), loadedCursors: [] };
+    feedCache.current.set(context, cached);
+    if (reset) {
+      previewRequestController.current?.abort();
+      previewRequestController.current = new AbortController();
+      if (cached.chunks.size) {
+        applyCachedFeed(cached);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
     }
-    if (!reset && (!previewHasMoreRef.current || !previewCursorRef.current)) return;
+    const controller = previewRequestController.current ?? new AbortController();
+    previewRequestController.current = controller;
     previewRequestActive.current = true;
     setLoadingPreview(true);
     setPreviewLoadError(undefined);
-    if (reset) setLoading(true);
     try {
       const [latest, preview] = await Promise.all([
-        reset ? api.listLatestMemories(session.accessToken, collectionId) : Promise.resolve<Memory[] | undefined>(undefined),
+        reset ? api.listLatestMemories(session.accessToken, collectionId, controller.signal) : Promise.resolve<Memory[] | undefined>(undefined),
         api.listMemoryPreviews(session.accessToken, collectionId, {
-          albumId: request.albumId, mediaType: request.mediaType, cursor: reset ? undefined : previewCursorRef.current, size: 36,
-        }),
+          albumId: request.albumId, mediaType: request.mediaType, cursor: cursor || undefined, size: 36,
+        }, controller.signal),
       ]);
-      if (previewContext.current !== context) return;
-      if (latest) setLatestMemories(latest);
-      setPreviewItems((current) => reset ? preview.items : [...current, ...preview.items]);
-      previewCursorRef.current = preview.nextCursor;
-      setPreviewCursor(preview.nextCursor);
-      previewHasMoreRef.current = preview.hasMore;
-      setPreviewHasMore(preview.hasMore);
-      setPreviewTotalItems(preview.totalItems);
+      if (controller.signal.aborted || previewContext.current !== context) return;
+      if (latest) cached.latest = latest;
+      cached.chunks.set(cursor ?? '', preview);
+      if (!cached.loadedCursors.includes(cursor ?? '')) cached.loadedCursors.push(cursor ?? '');
+      if (reset && cached.loadedCursors.length > 1) {
+        const refreshedChunks = await Promise.all(cached.loadedCursors.filter((loadedCursor) => loadedCursor !== '').map(async (loadedCursor) => ({
+          cursor: loadedCursor,
+          chunk: await api.listMemoryPreviews(session.accessToken, collectionId, {
+            albumId: request.albumId, mediaType: request.mediaType, cursor: loadedCursor, size: 36,
+          }, controller.signal),
+        })));
+        if (controller.signal.aborted || previewContext.current !== context) return;
+        refreshedChunks.forEach(({ cursor: refreshedCursor, chunk }) => cached.chunks.set(refreshedCursor, chunk));
+      }
+      applyCachedFeed(cached);
+      setFeedStale(false);
       if (!preserveError) setError(undefined);
     } catch (reason) {
-      if (reset) handleRequestError(reason, 'Не вдалося завантажити спогади.');
-      else setPreviewLoadError(reason instanceof Error ? reason.message : 'Не вдалося завантажити наступні спогади.');
+      if (controller.signal.aborted || (reason instanceof DOMException && reason.name === 'AbortError')) return;
+      if (reason instanceof ApiError && reason.status === 403) feedCache.current.clear();
+      setFeedStale(true);
+      if (reset && cached.chunks.size === 0) handleRequestError(reason, 'Не вдалося завантажити спогади.');
+      else setPreviewLoadError('Показуємо збережені спогади. Не вдалося оновити дані.');
     } finally {
-      previewRequestActive.current = false;
-      setLoadingPreview(false);
-      if (reset) setLoading(false);
-      const pending = pendingPreviewReset.current;
-      pendingPreviewReset.current = undefined;
-      if (pending) void loadMemoryFeeds(pending.collectionId, true, pending.preserveError);
+      if (previewRequestController.current === controller) {
+        previewRequestController.current = undefined;
+        previewRequestActive.current = false;
+        setLoadingPreview(false);
+        if (reset) setLoading(false);
+      }
     }
-  }, [handleRequestError, mediaTypeFilter, selectedAlbumId, session.accessToken]);
+  }, [applyCachedFeed, feedCacheKey, handleRequestError, mediaTypeFilter, selectedAlbumId, session.accessToken]);
   const loadMemories = useCallback(async (collectionId: number, preserveError = false) => {
-    previewContext.current = `${collectionId}:${selectedAlbumId ?? 'all'}:${mediaTypeFilter}`;
-    previewRequest.current = { collectionId, albumId: selectedAlbumId, mediaType: mediaTypeFilter };
+    previewRequestController.current?.abort();
+    const request = { collectionId, albumId: selectedAlbumId, mediaType: mediaTypeFilter };
+    previewContext.current = feedCacheKey(request);
+    previewRequest.current = request;
     await loadMemoryFeeds(collectionId, true, preserveError);
-  }, [loadMemoryFeeds, mediaTypeFilter, selectedAlbumId]);
+  }, [feedCacheKey, loadMemoryFeeds, mediaTypeFilter, selectedAlbumId]);
   const loadNextPreviewChunk = useCallback(() => {
     if (!selectedCollectionId) return;
     void loadMemoryFeeds(selectedCollectionId, false, true);
   }, [loadMemoryFeeds, selectedCollectionId]);
   const replaceMemoryInFeeds = useCallback((updated: Memory) => {
+    feedCache.current.forEach((cached) => {
+      if (cached.latest) cached.latest = cached.latest.map((memory) => memory.id === updated.id ? updated : memory);
+      cached.chunks.forEach((chunk, cursor) => cached.chunks.set(cursor, {
+        ...chunk,
+        items: chunk.items.map((item) => item.memory.id === updated.id
+          ? { ...item, memory: { ...updated, assets: item.memory.assets } } : item),
+      }));
+    });
     setMemories((current) => current.map((memory) => memory.id === updated.id ? updated : memory));
     setLatestMemories((current) => current.map((memory) => memory.id === updated.id ? updated : memory));
     setPreviewItems((current) => current.map((item) => item.memory.id === updated.id
@@ -950,9 +1012,25 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     setMemoryToView((current) => current?.memory.id === updated.id ? { ...current, memory: updated } : current);
   }, []);
   const removeMemoryFromFeeds = useCallback((memoryId: number) => {
+    feedCache.current.forEach((cached) => {
+      if (cached.latest) cached.latest = cached.latest.filter((memory) => memory.id !== memoryId);
+      cached.chunks.forEach((chunk, cursor) => {
+        const items = chunk.items.filter((item) => item.memory.id !== memoryId);
+        cached.chunks.set(cursor, { ...chunk, items, totalItems: Math.max(0, chunk.totalItems - (chunk.items.length - items.length)) });
+      });
+    });
     setMemories((current) => current.filter((memory) => memory.id !== memoryId));
     setLatestMemories((current) => current.filter((memory) => memory.id !== memoryId));
     setPreviewItems((current) => current.filter((item) => item.memory.id !== memoryId));
+  }, []);
+  const adjustAlbumCounts = useCallback((changes: Map<number, number>) => {
+    const updatePage = (page: AlbumSummaryPage): AlbumSummaryPage => ({ ...page, items: page.items.map((album) => ({
+      ...album,
+      activeMemoryCount: Math.max(0, album.activeMemoryCount + (changes.get(album.id) ?? 0)),
+    })) });
+    desktopAlbumSummaryCache.current.forEach((page, key) => desktopAlbumSummaryCache.current.set(key, updatePage(page)));
+    setAlbumSummaryPage(updatePage);
+    setMobileAlbumItems((current) => current.map((album) => ({ ...album, activeMemoryCount: Math.max(0, album.activeMemoryCount + (changes.get(album.id) ?? 0)) })));
   }, []);
   const loadDeletedMemories = useCallback(async (collectionId: number, preserveError = false) => {
     setLoadingDeleted(true);
@@ -969,35 +1047,49 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   const loadMobileAlbumChunk = useCallback(async (collectionId: number, reset = false) => {
     if (mobileAlbumRequestActive.current || (!reset && !mobileAlbumHasMoreRef.current)) return;
     const page = reset ? 0 : mobileAlbumNextPage.current;
+    const key = `${session.email}:${collectionId}:${page}`;
+    const cached = desktopAlbumSummaryCache.current.get(key);
+    if (cached) {
+      setMobileAlbumItems((current) => reset ? cached.items : [...current, ...cached.items]);
+      mobileAlbumNextPage.current = page + 1;
+      mobileAlbumHasMoreRef.current = cached.hasMore;
+      setMobileAlbumHasMore(cached.hasMore);
+      if (reset) setAlbumSummaryPage(cached);
+    }
+    if (reset) mobileAlbumRequestController.current?.abort();
+    const controller = new AbortController();
+    mobileAlbumRequestController.current = controller;
     mobileAlbumRequestActive.current = true;
     setLoadingMobileAlbums(true);
     setMobileAlbumLoadError(undefined);
     try {
-      const next = await api.listAlbumSummaries(session.accessToken, collectionId, page);
-      if (mobileAlbumCollection.current !== collectionId) return;
+      const next = await api.listAlbumSummaries(session.accessToken, collectionId, page, controller.signal);
+      if (controller.signal.aborted || mobileAlbumCollection.current !== collectionId) return;
+      desktopAlbumSummaryCache.current.set(key, next);
       setMobileAlbumItems((current) => reset ? next.items : [...current, ...next.items]);
       mobileAlbumNextPage.current = page + 1;
       mobileAlbumHasMoreRef.current = next.hasMore;
       setMobileAlbumHasMore(next.hasMore);
       if (reset) setAlbumSummaryPage(next);
     } catch (reason) {
-      handleRequestError(reason, 'Не вдалося завантажити наступні альбоми.');
+      if (controller.signal.aborted || (reason instanceof DOMException && reason.name === 'AbortError')) return;
+      if (reason instanceof ApiError && reason.status === 403) desktopAlbumSummaryCache.current.clear();
+      setAlbumSummariesStale(true);
+      if (!cached) handleRequestError(reason, 'Не вдалося завантажити наступні альбоми.');
       setMobileAlbumLoadError(reason instanceof Error ? reason.message : 'Не вдалося завантажити наступні альбоми.');
     } finally {
       mobileAlbumRequestActive.current = false;
       setLoadingMobileAlbums(false);
     }
-  }, [handleRequestError, session.accessToken]);
-  const fetchDesktopAlbumPage = useCallback((collectionId: number, page: number, forceRefresh = false) => {
-    const previousGeneration = desktopAlbumSummaryGenerations.current.get(collectionId) ?? 0;
-    const generation = forceRefresh ? previousGeneration + 1 : previousGeneration;
-    if (forceRefresh) desktopAlbumSummaryGenerations.current.set(collectionId, generation);
-    const key = `${collectionId}:${page}:${generation}`;
+  }, [handleRequestError, session.accessToken, session.email]);
+  const fetchDesktopAlbumPage = useCallback((collectionId: number, page: number, forceRefresh = false, signal?: AbortSignal) => {
+    const key = `${session.email}:${collectionId}:${page}`;
+    if (forceRefresh) desktopAlbumSummaryCache.current.delete(key);
     const cached = desktopAlbumSummaryCache.current.get(key);
     if (cached) return Promise.resolve(cached);
     const pending = desktopAlbumSummaryRequests.current.get(key);
     if (pending) return pending;
-    const request = api.listAlbumSummaries(session.accessToken, collectionId, page)
+    const request = api.listAlbumSummaries(session.accessToken, collectionId, page, signal)
       .then((result) => {
         desktopAlbumSummaryCache.current.set(key, result);
         return result;
@@ -1017,16 +1109,33 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
       return;
     }
     try {
-      const next = await fetchDesktopAlbumPage(collectionId, page, preserveError);
+      albumSummaryRequestController.current?.abort();
+      const controller = new AbortController();
+      albumSummaryRequestController.current = controller;
+      const next = await fetchDesktopAlbumPage(collectionId, page, preserveError, controller.signal);
+      if (controller.signal.aborted || selectedCollectionId !== collectionId) return;
       setAlbumSummaryPage(next);
+      setAlbumSummariesStale(false);
       if (!preserveError) setError(undefined);
     } catch (reason) {
-      handleRequestError(reason, 'Не вдалося завантажити альбоми.');
+      if (reason instanceof DOMException && reason.name === 'AbortError') return;
+      if (reason instanceof ApiError && reason.status === 403) desktopAlbumSummaryCache.current.clear();
+      setAlbumSummariesStale(true);
+      if (albumSummaryPage.items.length === 0) handleRequestError(reason, 'Не вдалося завантажити альбоми.');
     }
-  }, [fetchDesktopAlbumPage, handleRequestError, isMobile, loadMobileAlbumChunk]);
+  }, [albumSummaryPage.items.length, fetchDesktopAlbumPage, handleRequestError, isMobile, loadMobileAlbumChunk, selectedCollectionId]);
+  const revalidateVisibleData = useCallback((collectionId: number) => {
+    void Promise.all([
+      loadMemories(collectionId, true),
+      loadAlbumSummaries(collectionId, albumPage, true),
+    ]);
+  }, [albumPage, loadAlbumSummaries, loadMemories]);
 
   useEffect(() => { void (async () => { try { await Promise.all([loadCollections(), api.listUsers(session.accessToken).then(setUsers)]); } catch (reason) { handleRequestError(reason, 'Не вдалося завантажити колекції.'); setLoading(false); } })(); }, [handleRequestError, loadCollections, session.accessToken]);
   useEffect(() => {
+    previewRequestController.current?.abort();
+    albumSummaryRequestController.current?.abort();
+    mobileAlbumRequestController.current?.abort();
     const preserveNavigation = preserveRestoredNavigation.current;
     preserveRestoredNavigation.current = false;
     if (!preserveNavigation) {
@@ -1048,9 +1157,6 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     setDeletedMemories([]);
     setAlbums([]);
     setAlbumSummaryPage({ items: [], page: 0, size: albumsPerPage, totalItems: 0, hasMore: false });
-    desktopAlbumSummaryCache.current.clear();
-    desktopAlbumSummaryRequests.current.clear();
-    desktopAlbumSummaryGenerations.current.clear();
     mobileAlbumCollection.current = selectedCollectionId;
     mobileAlbumNextPage.current = 0;
     mobileAlbumHasMoreRef.current = false;
@@ -1059,6 +1165,14 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     setLoadingMobileAlbums(false);
     setMobileAlbumLoadError(undefined);
   }, [selectedCollectionId]);
+  useEffect(() => () => {
+    previewRequestController.current?.abort();
+    albumSummaryRequestController.current?.abort();
+    mobileAlbumRequestController.current?.abort();
+    feedCache.current.clear();
+    desktopAlbumSummaryCache.current.clear();
+    desktopAlbumSummaryRequests.current.clear();
+  }, []);
   useEffect(() => {
     onNavigationChange({
       email: session.email,
@@ -1133,19 +1247,19 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
         }
       }
       setTitle(''); setDescription(''); setFiles([]); setMemoryAlbumChoice('NEW'); setNewAlbumName(''); if (fileInput.current) fileInput.current.value = '';
-      await Promise.all([loadMemories(selected.id), loadAlbums(selected.id), loadAlbumSummaries(selected.id, albumPage, true)]); setActiveDialog(undefined);
+      await loadAlbums(selected.id); revalidateVisibleData(selected.id); setActiveDialog(undefined);
     } catch (reason) { handleRequestError(reason, 'Не вдалося зберегти спогад.'); await loadMemories(selected.id, true); }
     finally { setSaving(false); }
   }
   async function grantUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!selected) return; setSaving(true); setError(undefined);
-    try { await api.grantUserAccess(session.accessToken, selected.id, accessEmail, accessPermission); setAccessEmail(''); await loadCollections(); setActiveDialog(undefined); }
+    try { await api.grantUserAccess(session.accessToken, selected.id, accessEmail, accessPermission); feedCache.current.clear(); desktopAlbumSummaryCache.current.clear(); setAccessEmail(''); await loadCollections(); setActiveDialog(undefined); }
     catch (reason) { handleRequestError(reason, 'Не вдалося надати доступ.'); }
     finally { setSaving(false); }
   }
   async function grantRole(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!selected) return; setSaving(true); setError(undefined);
-    try { await api.grantRoleAccess(session.accessToken, selected.id, role, rolePermission); await loadCollections(); setActiveDialog(undefined); }
+    try { await api.grantRoleAccess(session.accessToken, selected.id, role, rolePermission); feedCache.current.clear(); desktopAlbumSummaryCache.current.clear(); await loadCollections(); setActiveDialog(undefined); }
     catch (reason) { handleRequestError(reason, 'Не вдалося надати доступ.'); }
     finally { setSaving(false); }
   }
@@ -1170,7 +1284,11 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     try {
       const updated = await api.updateAlbumMembership(session.accessToken, selected.id, albumMembershipChange.memory.id, albumMembershipChange.target.id, operation);
       replaceMemoryInFeeds(updated);
-      await loadAlbumSummaries(selected.id, albumPage, true);
+      const changes = new Map<number, number>();
+      albumMembershipChange.memory.albumIds.filter((id) => !updated.albumIds.includes(id)).forEach((id) => changes.set(id, -1));
+      updated.albumIds.filter((id) => !albumMembershipChange.memory.albumIds.includes(id)).forEach((id) => changes.set(id, 1));
+      adjustAlbumCounts(changes);
+      void loadAlbumSummaries(selected.id, albumPage, true);
       setActiveDialog(undefined); setAlbumMembershipChange(undefined);
     } catch (reason) { handleRequestError(reason, 'Не вдалося змінити альбоми спогаду.'); }
     finally { setSaving(false); }
@@ -1236,6 +1354,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     try {
       const updated = await api.updateMemory(session.accessToken, selected.id, memoryId, updatedTitle, updatedDescription || undefined);
       replaceMemoryInFeeds(updated);
+      revalidateVisibleData(selected.id);
     }
     catch (reason) { handleRequestError(reason, 'Не вдалося оновити спогад.'); throw reason; }
   }
@@ -1258,10 +1377,13 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     setSaving(true);
     setError(undefined);
     try {
-      await Promise.all(memoryIds.map((memoryId) =>
+      const restored = await Promise.all(memoryIds.map((memoryId) =>
         api.restoreMemory(session.accessToken, selected.id, memoryId)));
       setSelectedDeletedMemoryIds(new Set());
-      await Promise.all([loadMemories(selected.id), loadDeletedMemories(selected.id), loadAlbumSummaries(selected.id, albumPage, true)]);
+      setDeletedMemories((current) => current.filter((memory) => !memoryIds.includes(memory.id)));
+      restored.forEach((memory) => adjustAlbumCounts(new Map(memory.albumIds.map((albumId) => [albumId, 1]))));
+      revalidateVisibleData(selected.id);
+      void loadDeletedMemories(selected.id, true);
     } catch (reason) {
       handleRequestError(reason, 'Не вдалося відновити вибрані спогади.');
       await loadDeletedMemories(selected.id, true);
@@ -1289,7 +1411,9 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
       setSelectedDeletedMemoryIds(new Set());
       setDeletedMemoryToDelete(undefined);
       setActiveDialog('DELETED_MEMORIES');
-      await Promise.all([loadDeletedMemories(selected.id), loadAlbumSummaries(selected.id, albumPage, true)]);
+      setDeletedMemories((current) => current.filter((memory) => !memoryIds.includes(memory.id)));
+      void loadDeletedMemories(selected.id, true);
+      void loadAlbumSummaries(selected.id, albumPage, true);
     } catch (reason) {
       handleRequestError(reason, 'Не вдалося остаточно видалити спогади. Спробуйте ще раз.');
       await loadDeletedMemories(selected.id, true);
@@ -1318,8 +1442,15 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     setSaving(true); setError(undefined);
     try {
       const updated = await Promise.all(memoryIds.map((memoryId) => api.updateAlbumMembership(session.accessToken, selected.id, memoryId, target.id, operation)));
-      updated.forEach(replaceMemoryInFeeds);
-      await loadAlbumSummaries(selected.id, albumPage, true);
+      updated.forEach((memory, index) => {
+        const previous = allMemories.find((candidate) => candidate.id === memoryIds[index]);
+        replaceMemoryInFeeds(memory);
+        const changes = new Map<number, number>();
+        previous?.albumIds.filter((id) => !memory.albumIds.includes(id)).forEach((id) => changes.set(id, -1));
+        memory.albumIds.filter((id) => !previous?.albumIds.includes(id)).forEach((id) => changes.set(id, 1));
+        adjustAlbumCounts(changes);
+      });
+      void loadAlbumSummaries(selected.id, albumPage, true);
       setActiveDialog(undefined);
     } catch (reason) { handleRequestError(reason, 'Не вдалося змінити альбоми вибраних спогадів.'); await loadMemories(selected.id, true); }
     finally { setSaving(false); }
@@ -1353,8 +1484,9 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
       const scrollPosition = window.scrollY;
       await api.deleteMemory(session.accessToken, selected.id, memoryToDelete.id);
       removeMemoryFromFeeds(memoryToDelete.id);
+      adjustAlbumCounts(new Map(memoryToDelete.albumIds.map((albumId) => [albumId, -1])));
       setSelectedMemoryIds((current) => { const next = new Set(current); next.delete(memoryToDelete.id); return next; });
-      await loadAlbumSummaries(selected.id, albumPage, true);
+      void loadAlbumSummaries(selected.id, albumPage, true);
       setMemoryToDelete(undefined); setMemoryToView(undefined); setActiveDialog(undefined);
       requestAnimationFrame(() => window.scrollTo(0, scrollPosition));
     }
@@ -1367,7 +1499,11 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     try {
       const updated = await api.updateAlbumMembership(session.accessToken, selected.id, memoryToDelete.id, selectedAlbumId, 'REMOVE_FROM_ALBUM');
       replaceMemoryInFeeds(updated);
-      await loadAlbumSummaries(selected.id, albumPage, true);
+      const changes = new Map<number, number>();
+      memoryToDelete.albumIds.filter((id) => !updated.albumIds.includes(id)).forEach((id) => changes.set(id, -1));
+      updated.albumIds.filter((id) => !memoryToDelete.albumIds.includes(id)).forEach((id) => changes.set(id, 1));
+      adjustAlbumCounts(changes);
+      void loadAlbumSummaries(selected.id, albumPage, true);
       setMemoryToDelete(undefined); setMemoryToView(undefined); setActiveDialog(undefined);
     } catch (reason) { handleRequestError(reason, 'Не вдалося прибрати спогад з альбому.'); }
     finally { setSaving(false); }
@@ -1379,8 +1515,12 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     try {
       const scrollPosition = window.scrollY;
       await Promise.all(ids.map((memoryId) => api.deleteMemory(session.accessToken, selected.id, memoryId)));
-      ids.forEach(removeMemoryFromFeeds);
-      await loadAlbumSummaries(selected.id, albumPage, true);
+      ids.forEach((memoryId) => {
+        const memory = allMemories.find((candidate) => candidate.id === memoryId);
+        removeMemoryFromFeeds(memoryId);
+        if (memory) adjustAlbumCounts(new Map(memory.albumIds.map((albumId) => [albumId, -1])));
+      });
+      void loadAlbumSummaries(selected.id, albumPage, true);
       setSelectedMemoryIds(new Set()); setActiveDialog(undefined);
       requestAnimationFrame(() => window.scrollTo(0, scrollPosition));
     }
@@ -1390,7 +1530,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   async function revokeAccess() {
     if (!selected || !accessGrantToDelete) return;
     setSaving(true); setError(undefined);
-    try { await api.revokeAccess(session.accessToken, selected.id, accessGrantToDelete.id); await loadCollections(); setAccessGrantToDelete(undefined); setActiveDialog(undefined); }
+    try { await api.revokeAccess(session.accessToken, selected.id, accessGrantToDelete.id); feedCache.current.clear(); desktopAlbumSummaryCache.current.clear(); await loadCollections(); setAccessGrantToDelete(undefined); setActiveDialog(undefined); }
     catch (reason) { handleRequestError(reason, 'Не вдалося прибрати доступ.'); }
     finally { setSaving(false); }
   }
@@ -1410,7 +1550,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
           <section className={memoryView === 'LATEST' ? 'memory-feed latest-memory-feed' : 'memory-feed'} aria-label={`Спогади в колекції ${selected.name}`}>
             <div className="section-heading memories-heading">
               <div><p className="eyebrow">Огляд колекції</p></div>
-              <div className="collection-overview-actions">{memoryView === 'ALL' && <div className="bulk-action-controls" aria-label="Дії з вибраними спогадами"><span className="bulk-selection-count" aria-live="polite">{selectedMemoryIds.size}</span><button type="button" className="bulk-icon-action" onClick={() => setSelectedMemoryIds(new Set())} disabled={selectedMemoryIds.size === 0} aria-label="Очистити вибір" title="Очистити вибір"><ClearSelectionIcon /></button><button type="button" className="bulk-icon-action download" onClick={downloadSelectedMemories} disabled={selectedDownloadCount === 0} aria-label={`Завантажити файли з вибраних спогадів: ${selectedDownloadCount}`} title="Завантажити вибрані"><DownloadIcon /></button>{selected.canContribute && <button type="button" className="bulk-icon-action album" onClick={() => void requestBulkAlbumMembership()} disabled={selectedMemoryIds.size === 0} aria-label={`Додати або перемістити вибрані спогади до альбому: ${selectedMemoryIds.size}`} title="Додати або перемістити до альбому"><AlbumMembershipIcon /></button>}{selected.canContribute && <button type="button" className="bulk-icon-action danger" onClick={requestSelectedMemoriesDeletion} disabled={selectedMemoryIds.size === 0} aria-label={`Видалити вибрані спогади: ${selectedMemoryIds.size}`} title="Видалити вибрані"><DeleteIcon /></button>}</div>}<button type="button" className="secondary collection-refresh-button overview-refresh-button" onClick={() => void Promise.all([loadMemories(selected.id), loadAlbumSummaries(selected.id, albumPage, true)])} disabled={loading} aria-label="Оновити колекцію" title="Оновити колекцію"><span className="collection-refresh-icon" aria-hidden="true">↻</span></button>{!loading && <span className="memory-count">{previewTotalItems}</span>}</div>
+              <div className="collection-overview-actions">{memoryView === 'ALL' && <div className="bulk-action-controls" aria-label="Дії з вибраними спогадами"><span className="bulk-selection-count" aria-live="polite">{selectedMemoryIds.size}</span><button type="button" className="bulk-icon-action" onClick={() => setSelectedMemoryIds(new Set())} disabled={selectedMemoryIds.size === 0} aria-label="Очистити вибір" title="Очистити вибір"><ClearSelectionIcon /></button><button type="button" className="bulk-icon-action download" onClick={downloadSelectedMemories} disabled={selectedDownloadCount === 0} aria-label={`Завантажити файли з вибраних спогадів: ${selectedDownloadCount}`} title="Завантажити вибрані"><DownloadIcon /></button>{selected.canContribute && <button type="button" className="bulk-icon-action album" onClick={() => void requestBulkAlbumMembership()} disabled={selectedMemoryIds.size === 0} aria-label={`Додати або перемістити вибрані спогади до альбому: ${selectedMemoryIds.size}`} title="Додати або перемістити до альбому"><AlbumMembershipIcon /></button>}{selected.canContribute && <button type="button" className="bulk-icon-action danger" onClick={requestSelectedMemoriesDeletion} disabled={selectedMemoryIds.size === 0} aria-label={`Видалити вибрані спогади: ${selectedMemoryIds.size}`} title="Видалити вибрані"><DeleteIcon /></button>}</div>}{(feedStale || albumSummariesStale) && <span className="cache-stale-notice" role="status">Дані не вдалося оновити</span>}<button type="button" className="secondary collection-refresh-button overview-refresh-button" onClick={() => revalidateVisibleData(selected.id)} disabled={loadingPreview} aria-label="Оновити видимі дані" title="Оновити видимі дані"><span className="collection-refresh-icon" aria-hidden="true">↻</span></button>{!loading && <span className="memory-count">{previewTotalItems}</span>}</div>
             </div>
             <div className="memory-view-controls">
               <div className="view-tabs" role="tablist" aria-label="Вигляд спогадів"><button type="button" role="tab" aria-selected={memoryView === 'LATEST'} className={memoryView === 'LATEST' ? 'active' : ''} onClick={() => setMemoryView('LATEST')}>Останні</button><button type="button" role="tab" aria-selected={memoryView === 'ALL'} className={memoryView === 'ALL' ? 'active' : ''} onClick={() => setMemoryView('ALL')} title={selectedAlbumName}>{selectedAlbumName ?? 'Усі спогади'}</button></div>

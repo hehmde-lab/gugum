@@ -118,9 +118,9 @@ export const api = {
   listCollections(token: string) {
     return request<Collection[]>('/api/collections', {}, token);
   },
-  listAlbums(token: string, collectionId: number) { return request<Album[]>(`/api/collections/${collectionId}/albums`, {}, token); },
-  listAlbumSummaries(token: string, collectionId: number, page = 0) {
-    return request<AlbumSummaryPage>(`/api/collections/${collectionId}/albums/summaries?page=${page}&size=4`, {}, token);
+  listAlbums(token: string, collectionId: number, signal?: AbortSignal) { return request<Album[]>(`/api/collections/${collectionId}/albums`, { signal }, token); },
+  listAlbumSummaries(token: string, collectionId: number, page = 0, signal?: AbortSignal) {
+    return request<AlbumSummaryPage>(`/api/collections/${collectionId}/albums/summaries?page=${page}&size=4`, { signal }, token);
   },
   createAlbum(token: string, collectionId: number, name: string, description: string) { return request<Album>(`/api/collections/${collectionId}/albums`, { method: 'POST', body: JSON.stringify({ name, description }) }, token); },
   createCollection(token: string, name: string, description: string) {
@@ -146,14 +146,14 @@ export const api = {
     const query = assetId ? `?assetId=${encodeURIComponent(assetId)}` : '';
     return request<Memory>(`/api/collections/${collectionId}/memories/${memoryId}${query}`, { signal }, token);
   },
-  listLatestMemories(token: string, collectionId: number) {
-    return request<Memory[]>(`/api/collections/${collectionId}/memories/latest`, {}, token);
+  listLatestMemories(token: string, collectionId: number, signal?: AbortSignal) {
+    return request<Memory[]>(`/api/collections/${collectionId}/memories/latest`, { signal }, token);
   },
-  listMemoryPreviews(token: string, collectionId: number, options: { albumId?: number; mediaType: 'ALL' | 'IMAGE' | 'VIDEO'; cursor?: string | null; size?: number }) {
+  listMemoryPreviews(token: string, collectionId: number, options: { albumId?: number; mediaType: 'ALL' | 'IMAGE' | 'VIDEO'; cursor?: string | null; size?: number }, signal?: AbortSignal) {
     const query = new URLSearchParams({ mediaType: options.mediaType, size: String(options.size ?? 36) });
     if (options.albumId !== undefined) query.set('albumId', String(options.albumId));
     if (options.cursor) query.set('cursor', options.cursor);
-    return request<MemoryPreviewChunk>(`/api/collections/${collectionId}/memories/previews?${query}`, {}, token);
+    return request<MemoryPreviewChunk>(`/api/collections/${collectionId}/memories/previews?${query}`, { signal }, token);
   },
   listDeletedMemories(token: string, collectionId: number) {
     return request<DeletedMemory[]>(`/api/collections/${collectionId}/memories/deleted`, {}, token);

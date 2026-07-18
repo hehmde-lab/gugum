@@ -178,6 +178,8 @@ Acceptance criteria:
 
 ### US-OPT-06: Revalidate visible data instead of reloading the collection
 
+Implemented 2026-07-19. The frontend keeps a per-session, in-memory cache for album-summary pages, Latest, and preview chunks; refreshes and mutations revalidate only visible data, cancel obsolete requests, and retain authorized content with a Ukrainian stale-data retry notice if revalidation fails.
+
 As a family member, I can refresh or modify a memory without losing my place, so routine actions do not repeat the
 entire collection load.
 
