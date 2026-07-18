@@ -11,7 +11,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.gugum.familyservice.memory.MemoryAsset;
 import com.gugum.familyservice.memory.MemoryAssetRepository;
+import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.Test;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
+import org.assertj.core.api.Assertions;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -21,6 +25,7 @@ import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -34,6 +39,10 @@ class MemoryControllerTest {
     private ObjectMapper objectMapper;
     @Autowired
     private MemoryAssetRepository assets;
+    @Autowired
+    private EntityManagerFactory entityManagerFactory;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     @WithMockUser(username = "owner@gugum.local", roles = "OWNER")
@@ -230,6 +239,66 @@ class MemoryControllerTest {
 
     @Test
     @WithMockUser(username = "owner@gugum.local", roles = "OWNER")
+    void chunkEndpointsUseAFixedNumberOfSqlStatements() throws Exception {
+        String collectionResponse = mockMvc.perform(post("/api/collections")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Bounded query fixture\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long collectionId = objectMapper.readTree(collectionResponse).get("id").asLong();
+        long albumId = createAlbum(collectionId, "Chunked");
+        for (int index = 0; index < 65; index++) {
+            long memoryId = createMemory(collectionId, "Memory " + index, albumId);
+            assets.save(readyAsset(memoryId, "photo-" + index + ".jpg", "image/jpeg"));
+        }
+        for (int index = 0; index < 5; index++) {
+            createAlbum(collectionId, "Additional " + index);
+        }
+
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+
+        statistics.clear();
+        mockMvc.perform(get("/api/collections/{collectionId}/memories/previews?size=1", collectionId))
+                .andExpect(status().isOk());
+        long onePreviewStatementCount = statistics.getPrepareStatementCount();
+
+        statistics.clear();
+        mockMvc.perform(get("/api/collections/{collectionId}/memories/previews?size=60", collectionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(60));
+        long maximumPreviewStatementCount = statistics.getPrepareStatementCount();
+
+        statistics.clear();
+        mockMvc.perform(get("/api/collections/{collectionId}/albums/summaries?page=0&size=1", collectionId))
+                .andExpect(status().isOk());
+        long oneAlbumStatementCount = statistics.getPrepareStatementCount();
+
+        statistics.clear();
+        mockMvc.perform(get("/api/collections/{collectionId}/albums/summaries?page=0&size=4", collectionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(4));
+        long maximumAlbumStatementCount = statistics.getPrepareStatementCount();
+
+        Assertions.assertThat(maximumPreviewStatementCount).isLessThanOrEqualTo(5L)
+                .isLessThanOrEqualTo(onePreviewStatementCount + 1);
+        Assertions.assertThat(maximumAlbumStatementCount).isLessThanOrEqualTo(4L)
+                .isLessThanOrEqualTo(oneAlbumStatementCount + 1);
+    }
+
+    @Test
+    void chunkIndexesAreSelectedForRepresentativeQueries() {
+        assertUsesIndex("EXPLAIN SELECT id FROM memories WHERE collection_id = 1 AND deleted_at IS NULL "
+                + "ORDER BY created_at DESC, id DESC LIMIT 36", "IDX_MEMORIES_ACTIVE_FEED");
+        assertUsesIndex("EXPLAIN SELECT id FROM memories WHERE collection_id = 1 AND deleted_at IS NOT NULL "
+                + "ORDER BY deleted_at DESC, id DESC LIMIT 36", "IDX_MEMORIES_DELETED_FEED");
+        assertUsesIndex("EXPLAIN SELECT memory_id FROM memory_albums WHERE album_id = 1", "IDX_MEMORY_ALBUMS_ALBUM_MEMORY");
+        assertUsesIndex("EXPLAIN SELECT id FROM memory_assets WHERE memory_id = 1 AND status = 'READY' "
+                + "ORDER BY created_at, id", "IDX_MEMORY_ASSETS_MEMORY_READY_CREATED");
+    }
+
+    @Test
+    @WithMockUser(username = "owner@gugum.local", roles = "OWNER")
     void contributorCanAddMoveAndRemoveAlbumMembershipsWithoutDuplicatingTheMemory() throws Exception {
         long firstAlbumId = createAlbum("First album");
         long secondAlbumId = createAlbum("Second album");
@@ -285,5 +354,10 @@ class MemoryControllerTest {
         MemoryAsset asset = new MemoryAsset(memoryId, filename, contentType, 100L);
         asset.markReady(100L, contentType);
         return asset;
+    }
+
+    private void assertUsesIndex(String sql, String indexName) {
+        String plan = jdbcTemplate.queryForObject(sql, String.class);
+        Assertions.assertThat(plan.toUpperCase()).contains(indexName);
     }
 }

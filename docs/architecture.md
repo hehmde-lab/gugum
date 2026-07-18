@@ -85,7 +85,7 @@ memory     1 ── * memory_asset
 - `memory_assets` holds the object key, original filename, declared and uploaded media details, status, and time. Its server-generated key is `families/single/memories/{memoryId}/{assetId}`.
 - Asset status is either `PENDING_UPLOAD` or `READY`.
 
-Flyway migrations currently progress from `V1` through `V11`: initial memories; users/audit fields; assets; collections/grants; albums and `memories.album_id`; required album assignment with a legacy album for existing memories; optional memory descriptions; the persisted system no-album marker/backfill; `memory_albums` for multiple album memberships; deleted-memory audit and retention fields; and persisted small/medium preview keys plus their processing state.
+Flyway migrations currently progress from `V1` through `V12`: initial memories; users/audit fields; assets; collections/grants; albums and `memories.album_id`; required album assignment with a legacy album for existing memories; optional memory descriptions; the persisted system no-album marker/backfill; `memory_albums` for multiple album memberships; deleted-memory audit and retention fields; persisted small/medium preview keys plus their processing state; and composite indexes for bounded active/deleted feeds, album memberships, and ready-asset lookup.
 
 ## Media upload, viewing, and deletion lifecycle
 
@@ -169,6 +169,7 @@ The defaults in `application.properties` use an in-memory H2 database. The `k8s`
 | `GUGUM_MEDIA_MAX_UPLOAD_BYTES` | Maximum declared media size, default 5 GiB. |
 | `GUGUM_DELETED_MEMORY_CLEANUP_INTERVAL_MS` | Interval between expired-memory cleanup runs, default one hour. |
 | `GUGUM_MEMORY_PREVIEW_FEED_MAX_SIZE` | Maximum All memories preview descriptors returned by one chunk, default 60. |
+| `GUGUM_HTTP_COMPRESSION_MIN_RESPONSE_SIZE` | Minimum JSON response size in bytes before HTTP compression, default 2,048. Media remains served directly by MinIO. |
 | `GUGUM_MEDIA_PREVIEW_MAX_SOURCE_BYTES` | Largest original accepted by the bounded preview worker, default 1 GiB. Larger originals remain available without a browse preview. |
 | `GUGUM_MEDIA_PREVIEW_TIMEOUT_SECONDS` | FFmpeg timeout for one preview variant, default 60 seconds. |
 | `GUGUM_MEDIA_PREVIEW_BACKFILL_INTERVAL_MS` | Delay between retry/backfill jobs, default 15 minutes. |

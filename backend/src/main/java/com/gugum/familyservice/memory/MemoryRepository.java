@@ -10,7 +10,6 @@ import org.springframework.data.repository.query.Param;
 public interface MemoryRepository extends JpaRepository<Memory, Long> {
     List<Memory> findAllByCollectionIdAndDeletedAtIsNullOrderByCreatedAtDesc(Long collectionId);
     List<Memory> findAllByCollectionIdAndDeletedAtIsNotNullOrderByDeletedAtDesc(Long collectionId);
-    List<Memory> findTop5ByCollectionIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(Long collectionId);
     Optional<Memory> findByIdAndDeletedAtIsNull(Long id);
     Optional<Memory> findByIdAndDeletedAtIsNotNull(Long id);
     List<Memory> findAllByPurgeAtLessThanEqualOrderByPurgeAtAsc(Instant purgeAt);
@@ -66,6 +65,16 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             @Param("cursorAssetId") String cursorAssetId, @Param("limit") int limit);
 
     @Query(value = """
+            select memory.id as memoryId, memory.title as title, memory.content as description,
+                   memory.created_by_email as createdByEmail, memory.created_at as createdAt
+            from memories memory
+            where memory.collection_id = :collectionId and memory.deleted_at is null
+            order by memory.created_at desc, memory.id desc
+            limit 5
+            """, nativeQuery = true)
+    List<MemoryLatestProjection> findLatestPreviewItems(@Param("collectionId") Long collectionId);
+
+    @Query(value = """
             select count(*) from memories memory join memory_assets asset on asset.memory_id = memory.id and asset.status = 'READY'
             where memory.collection_id = :collectionId and memory.deleted_at is null
               and (:albumId is null or exists (select 1 from memory_albums membership
@@ -85,8 +94,21 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
     long countTextOnlyPreviewItems(@Param("collectionId") Long collectionId, @Param("albumId") Long albumId,
             @Param("mediaPrefix") String mediaPrefix);
 
-    @Query(value = "select membership.memory_id as memoryId, membership.album_id as albumId from memory_albums membership where membership.memory_id in :memoryIds", nativeQuery = true)
+    @Query(value = """
+            select membership.memory_id as memoryId, membership.album_id as albumId, album.is_no_album as noAlbum
+            from memory_albums membership
+            join albums album on album.id = membership.album_id
+            where membership.memory_id in :memoryIds
+            """, nativeQuery = true)
     List<MemoryAlbumMembershipProjection> findAlbumMembershipsByMemoryIds(@Param("memoryIds") List<Long> memoryIds);
+
+    interface MemoryLatestProjection {
+        Long getMemoryId();
+        String getTitle();
+        String getDescription();
+        String getCreatedByEmail();
+        Instant getCreatedAt();
+    }
 
     interface MemoryPreviewProjection {
         Long getMemoryId();
@@ -106,5 +128,6 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
     interface MemoryAlbumMembershipProjection {
         Long getMemoryId();
         Long getAlbumId();
+        boolean getNoAlbum();
     }
 }

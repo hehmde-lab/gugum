@@ -83,17 +83,17 @@ public class MemoryService {
 
     public List<MemoryResponse> latest(Long collectionId, RequestActor actor) {
         collectionAccess.requireView(collectionId, actor);
-        List<Memory> latest = memoryRepository.findTop5ByCollectionIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(collectionId);
+        List<MemoryRepository.MemoryLatestProjection> latest = memoryRepository.findLatestPreviewItems(collectionId);
         if (latest.isEmpty()) return List.of();
-        List<Long> memoryIds = latest.stream().map(Memory::getId).toList();
+        List<Long> memoryIds = latest.stream().map(MemoryRepository.MemoryLatestProjection::getMemoryId).toList();
         Map<Long, MemoryAssetRepository.MemoryPreviewAssetProjection> previews = new LinkedHashMap<>();
         for (MemoryAssetRepository.MemoryPreviewAssetProjection preview : assetRepository.findFirstReadyPreviewByMemoryIds(memoryIds)) {
             previews.put(preview.getMemoryId(), preview);
         }
-        Map<Long, List<Long>> albumIds = externalAlbumIds(collectionId, memoryIds);
-        return latest.stream().map(memory -> new MemoryResponse(memory.getId(), albumIds.getOrDefault(memory.getId(), List.of()),
-                memory.getTitle(), memory.getDescription(), memory.getCreatedByEmail(), memory.getCreatedAt(),
-                previewAsset(previews.get(memory.getId())))).toList();
+        Map<Long, List<Long>> albumIds = externalAlbumIds(memoryIds);
+        return latest.stream().map(memory -> new MemoryResponse(memory.getMemoryId(),
+                albumIds.getOrDefault(memory.getMemoryId(), List.of()), memory.getTitle(), memory.getDescription(),
+                memory.getCreatedByEmail(), memory.getCreatedAt(), previewAsset(previews.get(memory.getMemoryId())))).toList();
     }
 
     public MemoryResponse get(Long collectionId, Long memoryId, String selectedAssetId, RequestActor actor) {
@@ -122,7 +122,7 @@ public class MemoryService {
                 decodedCursor == null ? "" : decodedCursor.assetId(), chunkSize + 1);
         boolean hasMore = loaded.size() > chunkSize;
         List<MemoryRepository.MemoryPreviewProjection> page = hasMore ? loaded.subList(0, chunkSize) : loaded;
-        Map<Long, List<Long>> albumIds = externalAlbumIds(collectionId,
+        Map<Long, List<Long>> albumIds = externalAlbumIds(
                 page.stream().map(MemoryRepository.MemoryPreviewProjection::getMemoryId).distinct().toList());
         List<MemoryPreviewItemResponse> items = page.stream().map(item -> new MemoryPreviewItemResponse(
                 new MemoryResponse(item.getMemoryId(), albumIds.getOrDefault(item.getMemoryId(), List.of()), item.getTitle(),
@@ -356,14 +356,13 @@ public class MemoryService {
                 previewUrl == null ? null : Instant.now().plusSeconds(urlExpirySeconds)));
     }
 
-    private Map<Long, List<Long>> externalAlbumIds(Long collectionId, List<Long> memoryIds) {
+    private Map<Long, List<Long>> externalAlbumIds(List<Long> memoryIds) {
         if (memoryIds.isEmpty()) return Map.of();
-        Long noAlbumId = albums.noAlbumId(collectionId);
         Map<Long, List<Long>> result = new LinkedHashMap<>();
         for (Long memoryId : memoryIds) result.put(memoryId, new ArrayList<>());
         for (MemoryRepository.MemoryAlbumMembershipProjection membership : memoryRepository.findAlbumMembershipsByMemoryIds(memoryIds)) {
             result.computeIfAbsent(membership.getMemoryId(), ignored -> new ArrayList<>())
-                    .add(noAlbumId.equals(membership.getAlbumId()) ? AlbumService.NO_ALBUM_ID : membership.getAlbumId());
+                    .add(membership.getNoAlbum() ? AlbumService.NO_ALBUM_ID : membership.getAlbumId());
         }
         result.values().forEach(ids -> ids.sort(Long::compareTo));
         return result;
