@@ -8,9 +8,10 @@ export default defineConfig(({ mode }) => ({
     port: 5173,
     proxy: {
       '/api': {
-        target: process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:8081',
+        target: process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:18080',
         changeOrigin: true,
-        rewrite: (path) => `${process.env.VITE_API_PROXY_PREFIX ?? ''}${path}`,
+        headers: { Host: process.env.VITE_API_PROXY_HOST ?? 'hehmde-pi.local' },
+        rewrite: (path) => `${process.env.VITE_API_PROXY_PREFIX ?? '/gugum'}${path}`,
       },
     },
   },
