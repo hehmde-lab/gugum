@@ -729,15 +729,16 @@ const serviceCards: ServiceCard[] = [
 ];
 
 function ServiceIllustration({ service }: { service: ServiceCard['id'] }) {
-  if (service === 'MEMORIES') return <img src="/services/memories-icon.png" alt="" />;
-  if (service === 'CALENDAR') return <img src="/services/family-calendar-icon.png" alt="" />;
-  if (service === 'CHORES') return <img src="/services/behavior-rating-icon.png" alt="" />;
-  return <img src="/services/family-status-icon.png" alt="" />;
+  const serviceAsset = (filename: string) => `${import.meta.env.BASE_URL}services/${filename}`;
+  if (service === 'MEMORIES') return <img src={serviceAsset('memories-icon.png')} alt="" />;
+  if (service === 'CALENDAR') return <img src={serviceAsset('family-calendar-icon.png')} alt="" />;
+  if (service === 'CHORES') return <img src={serviceAsset('behavior-rating-icon.png')} alt="" />;
+  return <img src={serviceAsset('family-status-icon.png')} alt="" />;
 }
 
 function AppHub({ session, onOpenMemories, onLogout }: { session: Session; onOpenMemories: () => void; onLogout: () => void }) {
   return <main className="service-hub">
-    <header className="hub-header"><a className="hub-brand" href="#top" aria-label="Gugum, головна сторінка"><img src="/favicon.svg" alt="" /><span>gugum</span></a><div className="hub-account"><span>{session.email}</span><button type="button" className="hub-logout" onClick={onLogout}>Вийти</button></div></header>
+    <header className="hub-header"><a className="hub-brand" href="#top" aria-label="Gugum, головна сторінка"><img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" /><span>gugum</span></a><div className="hub-account"><span>{session.email}</span><button type="button" className="hub-logout" onClick={onLogout}>Вийти</button></div></header>
     <section className="hub-intro" id="top"><div><p className="hub-intro-title">Ваш сімейний простір</p></div><div className="hub-sun" aria-hidden="true"><span>✦</span><i /><b /></div></section>
     <section className="services-section" aria-labelledby="services-title"><div className="services-heading"><h2 id="services-title">Оберіть простір</h2><span className="services-note">1 із 4 сервісів готовий</span></div><div className="services-grid">{serviceCards.map((service) => {
       const available = service.id === 'MEMORIES';
@@ -1364,7 +1365,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   }
 
   return <><main className="workspace">
-    <header className="app-header"><button type="button" className="workspace-icon-action hub-back-action" onClick={onBackToHub} aria-label="До сервісів" title="До сервісів">‹</button><img className="app-logo" src="/favicon.svg" alt="Логотип Gugum" /><div><h1>Сімейні спогади</h1></div><div className="account"><span>{session.email} · {session.role === 'OWNER' ? 'власник' : 'учасник'}</span><button type="button" className="workspace-icon-action logout-action" onClick={onLogout} aria-label="Вийти" title="Вийти"><LogoutIcon /></button></div></header>
+    <header className="app-header"><button type="button" className="workspace-icon-action hub-back-action" onClick={onBackToHub} aria-label="До сервісів" title="До сервісів">‹</button><img className="app-logo" src={`${import.meta.env.BASE_URL}favicon.svg`} alt="Логотип Gugum" /><div><h1>Сімейні спогади</h1></div><div className="account"><span>{session.email} · {session.role === 'OWNER' ? 'власник' : 'учасник'}</span><button type="button" className="workspace-icon-action logout-action" onClick={onLogout} aria-label="Вийти" title="Вийти"><LogoutIcon /></button></div></header>
     <section className="collection-layout">
       <aside className="collection-sidebar"><div className="section-heading"><h2>Колекції</h2><button type="button" className="icon-button" onClick={() => setActiveDialog('COLLECTION')} aria-label="Створити колекцію">+</button></div>
         <CollectionSlider collections={collections} selectedCollectionId={selectedCollectionId} onSelect={setSelectedCollectionId} />
