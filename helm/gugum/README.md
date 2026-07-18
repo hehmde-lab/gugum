@@ -29,6 +29,30 @@ After `home-platform` has created the Gugum namespace, restricted platform Secre
 Gugum-owned application Secret yourself and install from the repository root:
 
 ```powershell
+$jwtSecret = Read-Host 'JWT signing secret (at least 32 characters)' -AsSecureString
+$ownerEmail = Read-Host 'First owner email'
+$ownerPassword = Read-Host 'First owner password (at least 12 characters)' -AsSecureString
+
+function ConvertTo-Plaintext([Security.SecureString] $value) {
+  $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($value)
+  try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
+  finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+}
+
+$jwtSecretText = ConvertTo-Plaintext $jwtSecret
+$ownerPasswordText = ConvertTo-Plaintext $ownerPassword
+if ($jwtSecretText.Length -lt 32) { throw 'JWT signing secret must contain at least 32 characters.' }
+if ($ownerPasswordText.Length -lt 12) { throw 'First owner password must contain at least 12 characters.' }
+
+kubectl --kubeconfig $platformKubeconfig create secret generic gugum-backend-secret -n gugum --from-literal=GUGUM_JWT_SECRET=$jwtSecretText --from-literal=GUGUM_BOOTSTRAP_OWNER_EMAIL=$ownerEmail --from-literal=GUGUM_BOOTSTRAP_OWNER_PASSWORD=$ownerPasswordText --dry-run=client -o yaml | kubectl --kubeconfig $platformKubeconfig apply -f -
+Remove-Variable jwtSecret,jwtSecretText,ownerEmail,ownerPassword,ownerPasswordText
+```
+
+The prompts do not echo values or add them to PowerShell history. They are briefly passed to `kubectl` in local
+process memory. The owner is created only when that email does not already exist, so changing this Secret later does
+not reset an existing owner's password.
+
+```powershell
 helm upgrade --install gugum .\helm\gugum --namespace gugum --create-namespace --wait --timeout 10m
 ```
 
