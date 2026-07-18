@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.doThrow;
@@ -71,6 +72,36 @@ class MemoryServiceTest {
 
         assertThat(asset.getPreviewStatus()).isEqualTo(PreviewStatus.PENDING);
         verify(previews).enqueue(asset.getId());
+    }
+
+    @Test
+    void signsOnlyTheSelectedOriginalWhenOpeningAFocusedMemory() {
+        MemoryRepository memories = mock(MemoryRepository.class);
+        MemoryAssetRepository assets = mock(MemoryAssetRepository.class);
+        MediaStorage storage = mock(MediaStorage.class);
+        CollectionAccessService collectionAccess = mock(CollectionAccessService.class);
+        AlbumService albums = mock(AlbumService.class);
+        Memory memory = mock(Memory.class);
+        MemoryAsset first = new MemoryAsset(42L, "first.jpg", "image/jpeg", 100L);
+        MemoryAsset second = new MemoryAsset(42L, "second.jpg", "image/jpeg", 100L);
+        first.markReady(100L, "image/jpeg");
+        second.markReady(100L, "image/jpeg");
+        when(memory.getId()).thenReturn(42L);
+        when(memory.getCollectionId()).thenReturn(1L);
+        when(memory.getAlbumIds()).thenReturn(java.util.Set.of(7L));
+        when(memories.findByIdAndDeletedAtIsNull(42L)).thenReturn(Optional.of(memory));
+        when(assets.findAllByMemoryIdOrderByCreatedAtAsc(42L)).thenReturn(List.of(first, second));
+        when(albums.externalIds(1L, java.util.Set.of(7L))).thenReturn(List.of(7L));
+        when(storage.createViewUrl(second.getObjectKey())).thenReturn("https://media.example/second");
+
+        MemoryService service = new MemoryService(memories, assets, storage, collectionAccess, albums, 1_000_000L);
+        MemoryResponse response = service.get(1L, 42L, second.getId(), new RequestActor("viewer@gugum.local", UserRole.MEMBER));
+
+        assertThat(response.assets()).extracting(MemoryAssetResponse::viewUrl)
+                .containsExactly(null, "https://media.example/second");
+        assertThat(response.assets().get(1).viewUrlExpiresAt()).isAfter(Instant.now().plusSeconds(890));
+        verify(storage, times(1)).createViewUrl(second.getObjectKey());
+        verify(storage, never()).createDownloadUrl(any(), any());
     }
 
     @Test

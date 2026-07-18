@@ -29,7 +29,7 @@ export type Collection = {
   accessList: CollectionAccess[];
 };
 export type Album = { id: number; name: string; description: string | null; noAlbum: boolean; createdByEmail: string; createdAt: string; };
-export type AlbumPreview = { memoryId: number; assetId: string; contentType: string; viewUrl: string | null; };
+export type AlbumPreview = { memoryId: number; assetId: string; contentType: string; viewUrl: string | null; expiresAt: string | null; };
 export type AlbumSummary = Album & { activeMemoryCount: number; previews: AlbumPreview[]; };
 export type AlbumSummaryPage = { items: AlbumSummary[]; page: number; size: number; totalItems: number; hasMore: boolean; };
 
@@ -43,6 +43,8 @@ export type Asset = {
   downloadUrl: string | null;
   previewUrl: string | null;
   previewStatus: 'NOT_REQUESTED' | 'PENDING' | 'PROCESSING' | 'READY' | 'FAILED';
+  viewUrlExpiresAt: string | null;
+  previewUrlExpiresAt: string | null;
 };
 
 export type Memory = {
@@ -65,7 +67,7 @@ export type DeletedMemory = Memory & {
 };
 
 type UploadUrl = { assetId: string; uploadUrl: string };
-type DownloadUrl = { downloadUrl: string };
+type DownloadUrl = { downloadUrl: string; expiresAt: string };
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? import.meta.env.BASE_URL.replace(/\/$/, '');
 
@@ -140,8 +142,9 @@ export const api = {
   listMemories(token: string, collectionId: number) {
     return request<Memory[]>(`/api/collections/${collectionId}/memories`, {}, token);
   },
-  getMemory(token: string, collectionId: number, memoryId: number) {
-    return request<Memory>(`/api/collections/${collectionId}/memories/${memoryId}`, {}, token);
+  getMemory(token: string, collectionId: number, memoryId: number, assetId?: string) {
+    const query = assetId ? `?assetId=${encodeURIComponent(assetId)}` : '';
+    return request<Memory>(`/api/collections/${collectionId}/memories/${memoryId}${query}`, {}, token);
   },
   listLatestMemories(token: string, collectionId: number) {
     return request<Memory[]>(`/api/collections/${collectionId}/memories/latest`, {}, token);

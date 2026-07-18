@@ -54,8 +54,9 @@ public class MemoryController {
 
     @GetMapping("/{memoryId}")
     public MemoryResponse memory(@PathVariable Long collectionId, @PathVariable Long memoryId,
+            @RequestParam(required = false) String assetId,
             Authentication authentication) {
-        return memoryService.get(collectionId, memoryId, RequestActor.from(authentication));
+        return memoryService.get(collectionId, memoryId, assetId, RequestActor.from(authentication));
     }
 
     @GetMapping("/previews")
@@ -158,7 +159,7 @@ record DeletedMemoryResponse(Long id, List<Long> albumIds, String title, String 
 
 record MemoryAssetResponse(String id, String filename, String contentType, long sizeBytes,
                            MemoryAssetStatus status, String viewUrl, String downloadUrl, String previewUrl,
-                           PreviewStatus previewStatus) { }
+                           PreviewStatus previewStatus, Instant viewUrlExpiresAt, Instant previewUrlExpiresAt) { }
 
 record MemoryPreviewItemResponse(MemoryResponse memory, String assetId) { }
 

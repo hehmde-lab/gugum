@@ -15,23 +15,24 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class MinioMediaStorage implements MediaStorage {
-    private static final int URL_EXPIRY_SECONDS = 15 * 60;
-
     private final MinioClient internalClient;
     private final MinioClient publicUrlClient;
     private final String bucket;
+    private final int urlExpirySeconds;
 
     public MinioMediaStorage(@Value("${app.media.s3.endpoint}") String endpoint,
             @Value("${app.media.s3.public-endpoint}") String publicEndpoint,
             @Value("${app.media.s3.access-key}") String accessKey,
             @Value("${app.media.s3.secret-key}") String secretKey,
-            @Value("${app.media.s3.bucket}") String bucket) {
+            @Value("${app.media.s3.bucket}") String bucket,
+            @Value("${app.media.url-expiry-seconds:900}") int urlExpirySeconds) {
         if (accessKey.isBlank() || secretKey.isBlank()) {
             throw new IllegalStateException("GUGUM_MEDIA_ACCESS_KEY and GUGUM_MEDIA_SECRET_KEY must be configured");
         }
         this.internalClient = client(endpoint, accessKey, secretKey);
         this.publicUrlClient = client(publicEndpoint, accessKey, secretKey);
         this.bucket = bucket;
+        this.urlExpirySeconds = urlExpirySeconds;
     }
 
     @Override
@@ -100,7 +101,7 @@ public class MinioMediaStorage implements MediaStorage {
                     .bucket(bucket)
                     .object(objectKey)
                     .extraQueryParams(extraQueryParams)
-                    .expiry(URL_EXPIRY_SECONDS, TimeUnit.SECONDS)
+                    .expiry(urlExpirySeconds, TimeUnit.SECONDS)
                     .build());
         } catch (Exception exception) {
             throw new MediaStorageException("Unable to create media access URL", exception);

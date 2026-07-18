@@ -20,7 +20,15 @@ public class AlbumService {
     private final AlbumRepository albums;
     private final CollectionAccessService access;
     private final MediaStorage mediaStorage;
-    public AlbumService(AlbumRepository albums, CollectionAccessService access, MediaStorage mediaStorage) { this.albums = albums; this.access = access; this.mediaStorage = mediaStorage; }
+    private final int urlExpirySeconds;
+    @org.springframework.beans.factory.annotation.Autowired
+    public AlbumService(AlbumRepository albums, CollectionAccessService access, MediaStorage mediaStorage,
+                        @org.springframework.beans.factory.annotation.Value("${app.media.url-expiry-seconds:900}") int urlExpirySeconds) {
+        this.albums = albums; this.access = access; this.mediaStorage = mediaStorage; this.urlExpirySeconds = Math.max(1, urlExpirySeconds);
+    }
+    AlbumService(AlbumRepository albums, CollectionAccessService access, MediaStorage mediaStorage) {
+        this(albums, access, mediaStorage, 900);
+    }
     public List<AlbumResponse> list(Long collectionId, RequestActor actor) { access.requireView(collectionId, actor); return albums.findAllByCollectionIdOrderByCreatedAtDesc(collectionId).stream().map(this::response).toList(); }
     public AlbumSummaryPageResponse listSummaries(Long collectionId, int page, int size, RequestActor actor) {
         access.requireView(collectionId, actor);
@@ -32,7 +40,8 @@ public class AlbumService {
             for (AlbumRepository.AlbumPreviewProjection preview : albums.findReadyPreviewsForAlbumIds(albumIds)) {
                 previews.computeIfAbsent(preview.getAlbumId(), ignored -> new java.util.ArrayList<>())
                         .add(new AlbumPreviewDescriptor(preview.getMemoryId(), preview.getId(), preview.getContentType(),
-                              preview.getPreviewObjectKey() == null ? null : mediaStorage.createViewUrl(preview.getPreviewObjectKey())));
+                              preview.getPreviewObjectKey() == null ? null : mediaStorage.createViewUrl(preview.getPreviewObjectKey()),
+                              preview.getPreviewObjectKey() == null ? null : Instant.now().plusSeconds(urlExpirySeconds)));
             }
         }
         List<AlbumSummaryResponse> items = summaryPage.getContent().stream().map(album -> new AlbumSummaryResponse(
@@ -55,7 +64,8 @@ public class AlbumService {
     public record AlbumSummaryResponse(Long id, String name, String description, boolean noAlbum,
                                        String createdByEmail, Instant createdAt, long activeMemoryCount,
                                        List<AlbumPreviewDescriptor> previews) { }
-    public record AlbumPreviewDescriptor(Long memoryId, String assetId, String contentType, String viewUrl) { }
+    public record AlbumPreviewDescriptor(Long memoryId, String assetId, String contentType, String viewUrl,
+                                         Instant expiresAt) { }
     public static class AlbumNotFoundException extends RuntimeException { }
     public static class AlbumRequiredException extends RuntimeException { }
 }

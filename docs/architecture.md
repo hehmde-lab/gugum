@@ -138,7 +138,7 @@ All endpoints except health and login require `Authorization: Bearer <token>`.
 | `GET`, `POST` | `/api/collections/{id}/memories` | `VIEW` / `CONTRIBUTE` | List deduplicated memories / create metadata. POST requires an `albumId` from the same collection; responses expose `albumIds`. |
 | `GET` | `/api/collections/{id}/memories/latest` | `VIEW` | Latest five lightweight memory previews. |
 | `GET` | `/api/collections/{id}/memories/previews?albumId={id}&mediaType={ALL\|IMAGE\|VIDEO}&cursor={opaque}&size={1..60}` | `VIEW` | Cursor-based All memories asset-card feed. Responses include `items`, `nextCursor`, `hasMore`, and `totalItems`; the default chunk size is 36 and the configurable server maximum is 60. |
-| `GET` | `/api/collections/{id}/memories/{memoryId}` | `VIEW` | Focused memory details, including fresh signed original-media URLs. |
+| `GET` | `/api/collections/{id}/memories/{memoryId}?assetId={assetId}` | `VIEW` | Focused memory details. Only the selected ready asset receives a fresh signed original view URL; other assets retain browse-preview descriptors. |
 | `PATCH` | `/api/collections/{id}/memories/{memoryId}` | `CONTRIBUTE` | Update a memory's title and optional description. |
 | `POST` | `/api/collections/{id}/memories/{memoryId}/album-memberships` | `CONTRIBUTE` | Add, move, or remove a membership without copying media. |
 | `DELETE` | `/api/collections/{id}/memories/{memoryId}` | `CONTRIBUTE` | Move an active memory to deleted memories for seven days. |
@@ -150,7 +150,7 @@ All endpoints except health and login require `Authorization: Bearer <token>`.
 | `GET` | `/api/collections/{id}/memories/{memoryId}/assets/{assetId}/download-url` | `VIEW` | Issue a fresh signed download URL. |
 | `POST` | `/api/collections/{id}/memories/download-archive` | `VIEW` | Stream all ready assets from selected memories as one ZIP download. |
 
-The frontend currently uses the signed URLs included in list responses. The explicit download-URL endpoint is available for a later retry/refresh flow.
+Browse endpoints contain only signed preview URLs. The focused viewer requests one selected original URL, while the explicit download-URL endpoint is called only after the download action.
 
 ## Configuration and local development
 
@@ -165,6 +165,7 @@ The defaults in `application.properties` use an in-memory H2 database. The `k8s`
 | `GUGUM_MEDIA_PUBLIC_ENDPOINT` | Browser-reachable MinIO endpoint used while signing URLs. It must exactly match the host used by the browser. |
 | `GUGUM_MEDIA_ACCESS_KEY`, `GUGUM_MEDIA_SECRET_KEY` | Restricted credentials for the private `gugum-media` bucket. Kubernetes reads them from `gugum-platform-secret`; platform root credentials are never supplied to Gugum. |
 | `GUGUM_MEDIA_BUCKET` | Private bucket, default `gugum-media`. |
+| `GUGUM_MEDIA_URL_EXPIRY_SECONDS` | Lifetime for signed upload, preview, original-view, and download URLs; default 900 seconds. Each URL response reports its issued expiry. |
 | `GUGUM_MEDIA_MAX_UPLOAD_BYTES` | Maximum declared media size, default 5 GiB. |
 | `GUGUM_DELETED_MEMORY_CLEANUP_INTERVAL_MS` | Interval between expired-memory cleanup runs, default one hour. |
 | `GUGUM_MEMORY_PREVIEW_FEED_MAX_SIZE` | Maximum All memories preview descriptors returned by one chunk, default 60. |

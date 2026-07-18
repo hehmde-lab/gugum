@@ -352,7 +352,7 @@ function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMe
   </div>;
 }
 
-function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, canDelete, onClose, onSelectMemory, onUpdate, onDownload, onDelete }: { memory: Memory; memories: Memory[]; albumName?: string; selectedAssetId?: string; canEdit: boolean; canDelete: boolean; onClose: () => void; onSelectMemory: (memory: Memory) => void; onUpdate: (title: string, description: string) => Promise<void>; onDownload: (memory: Memory, asset: Asset) => void; onDelete: () => void }) {
+function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, canDelete, onClose, onSelectMemory, onUpdate, onDownload, onDelete }: { memory: Memory; memories: Memory[]; albumName?: string; selectedAssetId?: string; canEdit: boolean; canDelete: boolean; onClose: () => void; onSelectMemory: (memory: Memory, asset?: Asset) => void; onUpdate: (title: string, description: string) => Promise<void>; onDownload: (memory: Memory, asset: Asset) => void; onDelete: () => void }) {
   const [imageZoom, setImageZoom] = useState(1);
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
   const [imagePan, setImagePan] = useState({ x: 0, y: 0 });
@@ -378,8 +378,8 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
   useEffect(() => { setTitle(memory.title); setDescription(memory.description ?? ''); setDetailsError(undefined); setImmersiveView(false); }, [memory.id]);
   useEffect(() => { resizeDescription(); }, [description]);
 
-  const readyAssets = memory.assets.filter((asset) => asset.status === 'READY' && asset.viewUrl);
-  const activeAsset = readyAssets.find((asset) => asset.id === selectedAssetId) ?? readyAssets[0];
+  const readyAssets = memory.assets.filter((asset) => asset.status === 'READY');
+  const activeAsset = readyAssets.find((asset) => asset.id === selectedAssetId) ?? readyAssets.find((asset) => asset.viewUrl) ?? readyAssets[0];
   const selectedMemoryIndex = memories.findIndex((candidate) => candidate.id === memory.id);
   const previousMemory = selectedMemoryIndex > 0 ? memories[selectedMemoryIndex - 1] : undefined;
   const nextMemory = selectedMemoryIndex >= 0 && selectedMemoryIndex < memories.length - 1 ? memories[selectedMemoryIndex + 1] : undefined;
@@ -493,6 +493,7 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
           {canEdit ? <textarea ref={descriptionInput} className="memory-viewer-note memory-viewer-description-input" value={description} onChange={(event) => { setDescription(event.target.value); resizeDescription(event.currentTarget); }} onBlur={() => void saveDetails()} maxLength={4000} rows={4} placeholder="Напишіть теплий спогад…" disabled={savingDetails} aria-label="Опис спогаду" /> : memory.description && <p className="memory-viewer-note memory-viewer-description">{memory.description}</p>}
           {canEdit && <p className="memory-viewer-save-status" aria-live="polite">{detailsError ?? (savingDetails ? 'Зберігаємо зміни…' : 'Зміни зберігаються після переходу з поля.')}</p>}
           {activeAsset && <div className="memory-viewer-file"><span>{activeAsset.filename} · {formatSize(activeAsset.sizeBytes)}</span></div>}
+          {readyAssets.length > 1 && <div className="memory-viewer-assets" aria-label="Прикріплені медіафайли">{readyAssets.map((asset) => <button type="button" key={asset.id} className={asset.id === activeAsset?.id ? 'active' : ''} onClick={() => onSelectMemory(memory, asset)} aria-label={`Відкрити ${asset.filename}`}>{browseUrl(asset) ? <img src={browseUrl(asset)} alt="" loading="lazy" decoding="async" /> : <MediaTypeIndicator asset={asset} />}</button>)}</div>}
           {(activeAsset?.status === 'READY' || canDelete) && <div className="memory-viewer-actions" aria-label="Дії зі спогадом">
             {activeAsset?.status === 'READY' && <button type="button" className="memory-viewer-action" onClick={() => onDownload(memory, activeAsset)} aria-label={`Зберегти ${activeAsset.filename}`} title="Зберегти файл"><DuplicateIcon /><span>Зберегти</span></button>}
             {canDelete && <button type="button" className="memory-viewer-action delete" onClick={onDelete} aria-label="Видалити спогад" title="Видалити спогад"><EraserIcon /><span>Стерти</span></button>}
@@ -841,7 +842,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   const closeDialog = () => { setActiveDialog(undefined); setMemoryToDelete(undefined); setDeletedMemoryToDelete(undefined); setAlbumMembershipChange(undefined); setAccessGrantToDelete(undefined); setError(undefined); };
   const openMemoryViewer = (memory: Memory, asset?: Asset) => {
     if (!selected) return;
-    void api.getMemory(session.accessToken, selected.id, memory.id)
+    void api.getMemory(session.accessToken, selected.id, memory.id, asset?.id)
       .then((detail) => setMemoryToView({ memory: detail, assetId: asset?.id }))
       .catch((reason: unknown) => {
         if (reason instanceof ApiError && reason.status === 401) onUnauthorized();

@@ -27,6 +27,7 @@
 - Make memory move question more clear
 - Remove slider when there are less then 1 block of items
 - Reload memories button reloads the whole page
+- Page reloads on preview load
 
 ## Optimisation
 
@@ -128,6 +129,8 @@ Acceptance criteria:
 - Preview generation validates MIME type, resource limits, and process timeouts before accepting generated output.
 
 ### US-OPT-04: Load signed original-media URLs only when needed
+
+Implemented 2026-07-18. Browse and album responses expose only signed previews; focused-memory retrieval signs only its requested asset, while download URLs remain action-triggered and URL payloads carry issued-at expiry metadata.
 
 As a family member, I download or stream original media only when I open or save it, so background browsing does not
 create unnecessary signed URLs or large transfers.
