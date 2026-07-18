@@ -64,11 +64,6 @@ only. Never place secret material in a values file.
 helm upgrade gugum ./k8s/chart/gugum --namespace gugum --values ./my-environment-values.yaml --wait --timeout 10m
 ```
 
-For an upgrade from the former duplicate-secret flow, the chart retains the existing
-`gugum/gugum-platform-secret` and uses it as the sole restricted credential source. Once that upgrade and the backend
-rollout have succeeded, remove the obsolete `platform/gugum-platform-provisioning` Secret through the approved
-secret-management process. Do not remove it while still using the legacy Kustomize provisioning manifests.
-
 ## Build and deploy the application
 
 For local Kind:

@@ -45,7 +45,6 @@ and ingress routing are owned by the separate `home-platform` workspace and depl
 | `backend/` | Java 21 / Spring Boot 3.4 API, security, domain services, Flyway migrations, and tests. |
 | `backend/src/main/resources/db/migration/` | Ordered MySQL/H2 schema migrations. Never modify an applied migration; add a new one. |
 | `k8s/chart/gugum/` | Helm chart for Gugum backend/frontend workloads only. It consumes the platform contract ConfigMap and restricted credential Secret created by `home-platform`. |
-| `k8s/application/`, `k8s/platform-resources/`, `k8s/overlays/kind/` | Legacy Kustomize manifests retained only as a migration reference; use the Helm chart for deployments. |
 | `k8s/README.md` | Deployment order and the contract for consuming `home-platform`. |
 | `docs/platform-integration.md` | Gugum's database, bucket, credential, endpoint, and deployment-order contract with `home-platform`. |
 | `docs/user-stories.md` | Accepted product behaviour and UI requirements. |

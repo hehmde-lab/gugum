@@ -39,5 +39,3 @@ helm upgrade --install gugum .\k8s\chart\gugum --namespace gugum --create-namesp
 ```
 
 ## Migration from the duplicate provisioning Secret
-
-An existing `gugum-platform-secret` is preserved and becomes the single application credential source on the next chart upgrade. After a successful upgrade and backend rollout, deployments that no longer use the legacy Kustomize manifests can remove the obsolete `platform/gugum-platform-provisioning` Secret through their approved secret-management process.
