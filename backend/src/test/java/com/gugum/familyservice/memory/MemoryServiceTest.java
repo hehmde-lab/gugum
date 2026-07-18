@@ -86,6 +86,8 @@ class MemoryServiceTest {
         MemoryAsset second = new MemoryAsset(42L, "second.jpg", "image/jpeg", 100L);
         first.markReady(100L, "image/jpeg");
         second.markReady(100L, "image/jpeg");
+        second.setPreviewObjectKeys(second.getObjectKey() + ".preview-480.webp", second.getObjectKey() + ".preview-1280.webp");
+        second.markPreviewReady();
         when(memory.getId()).thenReturn(42L);
         when(memory.getCollectionId()).thenReturn(1L);
         when(memory.getAlbumIds()).thenReturn(java.util.Set.of(7L));
@@ -99,6 +101,7 @@ class MemoryServiceTest {
 
         assertThat(response.assets()).extracting(MemoryAssetResponse::viewUrl)
                 .containsExactly(null, "https://media.example/second");
+        assertThat(response.assets().get(1).previewUrl()).isNull();
         assertThat(response.assets().get(1).viewUrlExpiresAt()).isAfter(Instant.now().plusSeconds(890));
         verify(storage, times(1)).createViewUrl(second.getObjectKey());
         verify(storage, never()).createDownloadUrl(any(), any());

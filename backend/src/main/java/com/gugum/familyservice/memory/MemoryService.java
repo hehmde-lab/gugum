@@ -320,12 +320,10 @@ public class MemoryService {
         Instant issuedAt = Instant.now();
         String viewUrl = mediaStorage.createViewUrl(asset.getObjectKey());
         PreviewStatus previewStatus = asset.getPreviewStatus() == null ? PreviewStatus.NOT_REQUESTED : asset.getPreviewStatus();
-        String previewUrl = previewStatus == PreviewStatus.READY && asset.getPreviewSmallObjectKey() != null
-                ? mediaStorage.createViewUrl(asset.getPreviewSmallObjectKey()) : null;
         return new MemoryAssetResponse(asset.getId(), asset.getOriginalFilename(), asset.getContentType(),
                 asset.getUploadedSizeBytes() == null ? asset.getExpectedSizeBytes() : asset.getUploadedSizeBytes(),
-                asset.getStatus(), viewUrl, null, previewUrl, previewStatus,
-                issuedAt.plusSeconds(urlExpirySeconds), previewUrl == null ? null : issuedAt.plusSeconds(urlExpirySeconds));
+                asset.getStatus(), viewUrl, null, null, previewStatus,
+                issuedAt.plusSeconds(urlExpirySeconds), null);
     }
 
     private MemoryAssetResponse toBrowseAssetResponse(MemoryAsset asset) {

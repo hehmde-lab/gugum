@@ -849,7 +849,24 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     const request = new AbortController();
     focusedMemoryRequest.current = request;
     void api.getMemory(session.accessToken, selected.id, memory.id, asset?.id, request.signal)
-      .then((detail) => { if (!request.signal.aborted) setMemoryToView({ memory: detail, assetId: asset?.id }); })
+      .then((detail) => {
+        if (request.signal.aborted) return;
+        const previewByAssetId = new Map(memory.assets.map((existingAsset) => [existingAsset.id, existingAsset]));
+        setMemoryToView({
+          memory: {
+            ...detail,
+            assets: detail.assets.map((detailAsset) => {
+              const existingAsset = previewByAssetId.get(detailAsset.id);
+              return existingAsset?.previewUrl ? {
+                ...detailAsset,
+                previewUrl: existingAsset.previewUrl,
+                previewUrlExpiresAt: existingAsset.previewUrlExpiresAt,
+              } : detailAsset;
+            }),
+          },
+          assetId: asset?.id,
+        });
+      })
       .catch((reason: unknown) => {
         if (request.signal.aborted || (reason instanceof DOMException && reason.name === 'AbortError')) return;
         if (reason instanceof ApiError && reason.status === 401) onUnauthorized();
