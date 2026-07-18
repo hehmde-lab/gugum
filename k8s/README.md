@@ -1,6 +1,6 @@
 # Gugum Kubernetes deployment
 
-Gugum deploys its backend/frontend workloads through the `k8s/chart/gugum` Helm chart. The shared
+Gugum deploys its backend/frontend workloads through the `helm/gugum` Helm chart. The shared
 `home-platform` repository owns only reusable infrastructure: MySQL and MinIO deployments, storage, the `platform`
 namespace, generic network policy, Kind/K3s configuration, backup/restore runbooks, generic application onboarding,
 and base provisioning images. The `home-platform` Helm chart centrally owns the local storage, shared workloads,
@@ -45,23 +45,23 @@ administrator Secrets remain in `platform` and are never copied into Gugum.
 Install resources in this order:
 
 ```bash
-helm upgrade --install home-platform ../home-platform/k8s/chart/home-platform --namespace platform --create-namespace --set ingress.enabled=false --wait --timeout 10m
-helm upgrade --install gugum ./k8s/chart/gugum --namespace gugum --create-namespace --wait --timeout 10m
+helm upgrade --install home-platform ../home-platform/helm/home-platform --namespace platform --create-namespace --set ingress.enabled=false --wait --timeout 10m
+helm upgrade --install gugum ./helm/gugum --namespace gugum --create-namespace --wait --timeout 10m
 ```
 
 Then apply the platform-managed ingress:
 
 ```bash
-helm upgrade home-platform ../home-platform/k8s/chart/home-platform --namespace platform --reuse-values --set ingress.enabled=true --wait --timeout 10m
+helm upgrade home-platform ../home-platform/helm/home-platform --namespace platform --reuse-values --set ingress.enabled=true --wait --timeout 10m
 ```
 
 The platform chart waits for onboarding hooks to complete. Every install and upgrade re-runs their idempotent database
 and bucket setup; completed Jobs are automatically removed. Shared configuration is in
-`home-platform/k8s/chart/home-platform/values.yaml`; `chart/gugum/values.yaml` contains application workload settings
+`home-platform/helm/home-platform/values.yaml`; `helm/gugum/values.yaml` contains application workload settings
 only. Never place secret material in a values file.
 
 ```bash
-helm upgrade gugum ./k8s/chart/gugum --namespace gugum --values ./my-environment-values.yaml --wait --timeout 10m
+helm upgrade gugum ./helm/gugum --namespace gugum --values ./my-environment-values.yaml --wait --timeout 10m
 ```
 
 ## Build and deploy the application
@@ -73,7 +73,7 @@ docker build -t gugum-backend:latest backend
 docker build -t gugum-frontend:latest frontend
 kind load docker-image gugum-backend:latest --name home-platform
 kind load docker-image gugum-frontend:latest --name home-platform
-helm upgrade --install gugum ./k8s/chart/gugum --namespace gugum --create-namespace --values k8s/chart/gugum/values-kind.yaml --wait --timeout 10m
+helm upgrade --install gugum ./helm/gugum --namespace gugum --create-namespace --values helm/gugum/values-kind.yaml --wait --timeout 10m
 kubectl rollout status deployment/gugum-backend -n gugum --timeout=300s
 kubectl rollout status deployment/gugum-frontend -n gugum --timeout=300s
 ```

@@ -34,7 +34,7 @@ The repository currently contains:
 - a protected memory API for creating/listing memories, moving them to a seven-day deleted-memory bucket, restoring or permanently deleting them, and managing image/video upload completion within a collection
 - a protected bulk-download API that streams selected ready memory media as one ZIP archive
 - a MinIO adapter that issues signed view/download URLs and validates completed uploads
-- a Helm chart at `k8s/chart/gugum` for the Gugum namespace, frontend/backend, and optional platform-provisioning hooks; shared MySQL, MinIO, storage, TLS, ingress routing, and local Kind setup live in the separate `home-platform` workspace
+- a Helm chart at `helm/gugum` for the Gugum frontend/backend workloads; shared MySQL, MinIO, storage, onboarding, TLS, ingress routing, and local Kind setup live in the separate `home-platform` workspace
 
 ## Deployment context
 - The service is intended to run on a home server, initially a local PC and later likely a Raspberry Pi 5.
@@ -57,7 +57,7 @@ The repository currently contains:
 - After completing and verifying a new feature, commit it and push it to the GitHub `main` branch.
 - After every backend change, automatically rebuild and restart the local backend before manual testing so the running service contains the current code.
 - Keep environment specific values in configuration files or environment variables.
-- Keep Helm deployment settings in `k8s/chart/gugum/values.yaml` or an explicitly supplied, non-secret values override. Reference externally managed Secrets by name/key; never put secret material in Helm values.
+- Keep Helm deployment settings in `helm/gugum/values.yaml` or an explicitly supplied, non-secret values override. Reference externally managed Secrets by name/key; never put secret material in Helm values.
 - Use Flyway migrations for every persistent schema change; do not rely on Hibernate schema updates.
 - Do not store media bytes in MySQL. Persist object keys, media metadata, upload status, and ownership/audit metadata only.
 - Generate object keys server-side. Do not expose permanent storage credentials or make the media bucket public.

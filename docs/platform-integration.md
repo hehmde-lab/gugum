@@ -35,13 +35,13 @@ After platform administrator and Gugum application/TLS Secrets have been supplie
 It creates the Gugum namespace, platform contract, restricted credentials, and idempotent onboarding resources:
 
 ```bash
-helm upgrade --install home-platform ../home-platform/k8s/chart/home-platform --namespace platform --create-namespace --set ingress.enabled=false --wait --timeout 10m
-helm upgrade --install gugum ./k8s/chart/gugum --namespace gugum --create-namespace --wait --timeout 10m
-helm upgrade home-platform ../home-platform/k8s/chart/home-platform --namespace platform --reuse-values --set ingress.enabled=true --wait --timeout 10m
+helm upgrade --install home-platform ../home-platform/helm/home-platform --namespace platform --create-namespace --set ingress.enabled=false --wait --timeout 10m
+helm upgrade --install gugum ./helm/gugum --namespace gugum --create-namespace --wait --timeout 10m
+helm upgrade home-platform ../home-platform/helm/home-platform --namespace platform --reuse-values --set ingress.enabled=true --wait --timeout 10m
 ```
 
 All shared-service, onboarding, endpoint, credential-reference, and ingress settings are configured once in
-`home-platform/k8s/chart/home-platform/values.yaml`. Gugum's values contain only workload settings and the names of
+`home-platform/helm/home-platform/values.yaml`. Gugum's values contain only workload settings and the names of
 the contract ConfigMap and restricted Secret it consumes. Actual secret values remain outside both Helm charts.
 
 Docker Compose remains an isolated local-development stack and deliberately does not consume the shared production
