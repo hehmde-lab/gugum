@@ -33,13 +33,15 @@ Provide matching restricted values through the approved secret-management proces
 | Namespace | Secret | Required keys |
 | --- | --- | --- |
 | `platform` | `gugum-platform-provisioning` | `MYSQL_PASSWORD`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` |
-| `gugum` | `gugum-platform-secret` | `MYSQL_USERNAME`, `MYSQL_PASSWORD`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` |
 | `gugum` | `gugum-backend-secret` | `GUGUM_JWT_SECRET`, `GUGUM_BOOTSTRAP_OWNER_EMAIL`, `GUGUM_BOOTSTRAP_OWNER_PASSWORD` |
 | `gugum` | `hehmde-com-tls` | `tls.crt`, `tls.key` for `hehmde.com` |
 | `platform` | `media-hehmde-com-tls` | `tls.crt`, `tls.key` for `media.hehmde.com` |
 
-`MYSQL_USERNAME` is `gugum_app`. The two credential Secrets contain the same restricted MySQL password and MinIO
-access-key pair. The platform-side provisioning Jobs also reference the platform administrator Secrets
+`MYSQL_USERNAME` is `gugum_app`. By default, the chart copies the restricted MySQL password and MinIO access-key pair
+from `platform/gugum-platform-provisioning` into `gugum/gugum-platform-secret` after provisioning both users. The
+cross-namespace copy hook needs the chart-managed ServiceAccount and RoleBinding; it can read or update only that
+target Secret (Kubernetes cannot scope a Secret-create permission by name), and never receives the values in Helm
+input. The platform-side provisioning Jobs also reference the platform administrator Secrets
 `platform-mysql-admin` and `platform-minio-admin`; they are never copied into Gugum.
 
 ## Deployment order
@@ -61,7 +63,8 @@ The chart waits for provisioning hooks to complete. Every install and upgrade re
 bucket setup; completed hook Jobs are automatically removed. Set `platformResources.enabled=false` if a separate
 approved workflow owns provisioning. All non-secret deployment settings are documented in
 [`chart/gugum/values.yaml`](chart/gugum/values.yaml); use a separate override file for environment-specific values.
-Never place secret material in a values file.
+Never place secret material in a values file. If you disable `platformResources.secretSync`, create
+`gugum-platform-secret` through the approved secret-management process before running Gugum.
 
 ```bash
 helm upgrade gugum ./k8s/chart/gugum --namespace gugum --values ./my-environment-values.yaml --wait --timeout 10m

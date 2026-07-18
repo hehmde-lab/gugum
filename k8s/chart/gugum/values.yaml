@@ -1,5 +1,6 @@
-# All secret values remain outside this chart. Create the referenced Secrets through
-# the approved secret-management process before installing or upgrading Gugum.
+# Secret values remain outside Helm values. The chart copies the restricted platform
+# credentials into the application namespace; the bootstrap and administrator Secrets
+# themselves must be created through the approved secret-management process.
 
 namespace:
   create: true
@@ -50,6 +51,17 @@ platformResources:
       name: gugum-platform-provisioning
       accessKeyKey: MINIO_ACCESS_KEY
       secretKeyKey: MINIO_SECRET_KEY
+
+  secretSync:
+    # Copies the restricted credentials used by the provisioning hooks into the
+    # application namespace as gugum-platform-secret. It never accepts or logs values.
+    enabled: true
+    serviceAccountName: gugum-secret-sync
+    image:
+      repository: bitnami/kubectl
+      tag: 1.32.3
+      pullPolicy: IfNotPresent
+    targetSecretName: gugum-platform-secret
 
 application:
   backend:
