@@ -37,9 +37,9 @@ serves the SPA and proxies browser-facing `/api/*` requests to the cluster-inter
 After restricted Secrets have been supplied through the approved secret-management process, deploy Gugum with its Helm chart. By default, the chart's idempotent pre-install/pre-upgrade hooks provision the database/account and MinIO bucket, policy, user, and quota in `platform`:
 
 ```bash
-kubectl apply -k ../home-platform/k8s/base
+helm upgrade --install home-platform ../home-platform/k8s/chart/home-platform --namespace platform --create-namespace --set ingress.enabled=false --wait --timeout 10m
 helm upgrade --install gugum ./k8s/chart/gugum --namespace gugum --create-namespace --wait --timeout 10m
-kubectl apply -k ../home-platform/k8s/ingress
+helm upgrade home-platform ../home-platform/k8s/chart/home-platform --namespace platform --reuse-values --set ingress.enabled=true --wait --timeout 10m
 ```
 
 Use `--set platformResources.enabled=false` only when those platform resources are provisioned by a separate approved workflow. All image, endpoint, probe, resource, scheduling, Secret-reference, database, bucket, quota, cross-namespace secret-copy, and namespace settings are configurable in `k8s/chart/gugum/values.yaml`; secret values themselves remain outside Helm values.

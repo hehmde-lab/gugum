@@ -34,7 +34,8 @@ node-local persistent disk
 The Gugum Helm chart deploys the backend and frontend in the `gugum` namespace. The frontend is
 a static Nginx container; it serves the SPA under `/gugum` and proxies its same-origin `/api` requests to the
 cluster-internal backend Service. Shared MySQL, MinIO, persistent storage, Kind, Raspberry Pi configuration, TLS,
-and ingress routing are owned by the separate `home-platform` workspace.
+and ingress routing are owned by the separate `home-platform` workspace and deployed through its
+`k8s/chart/home-platform` Helm chart. Platform administrator Secret values are supplied outside Helm.
 
 ## Repository map
 

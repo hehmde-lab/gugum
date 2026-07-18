@@ -3,7 +3,8 @@
 Gugum deploys its application and platform-consumption resources through the `k8s/chart/gugum` Helm chart. The shared
 `home-platform` repository owns only reusable infrastructure: MySQL and MinIO deployments, storage, the `platform`
 namespace, generic network policy, Kind/K3s configuration, backup/restore runbooks, generic application onboarding,
-and base provisioning images.
+and base provisioning images. The `home-platform` Helm chart centrally owns the local storage, shared workloads,
+generic network policy, and ingress routes.
 
 The chart's optional, idempotent pre-install/pre-upgrade hooks run in the `platform` namespace to provision the
 `family_service` database and `gugum_app` account, the `gugum-media` bucket, and its restricted MinIO user, policy,
@@ -49,14 +50,14 @@ provisioning Jobs also reference the platform administrator Secrets
 Install resources in this order:
 
 ```bash
-kubectl apply -k ../home-platform/k8s/base
+helm upgrade --install home-platform ../home-platform/k8s/chart/home-platform --namespace platform --create-namespace --set ingress.enabled=false --wait --timeout 10m
 helm upgrade --install gugum ./k8s/chart/gugum --namespace gugum --create-namespace --wait --timeout 10m
 ```
 
 Then apply the platform-managed ingress:
 
 ```bash
-kubectl apply -k ../home-platform/k8s/ingress
+helm upgrade home-platform ../home-platform/k8s/chart/home-platform --namespace platform --reuse-values --set ingress.enabled=true --wait --timeout 10m
 ```
 
 The chart waits for provisioning hooks to complete. Every install and upgrade re-runs their idempotent database and
