@@ -9,9 +9,9 @@ export default defineConfig(function (_a) {
             port: 5173,
             proxy: {
                 '/api': {
-                    target: 'http://hehmde-pi.local:8080',
+                    target: process.env.VITE_API_PROXY_TARGET || 'http://localhost:8081',
                     changeOrigin: true,
-                    rewrite: function (path) { return "/gugum".concat(path); },
+                    rewrite: function (path) { return "".concat(process.env.VITE_API_PROXY_PREFIX || '').concat(path); },
                 },
             },
         },
