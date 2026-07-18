@@ -105,6 +105,53 @@ function previewAsset(memory: Memory) {
 
 function browseUrl(asset?: Asset) { return asset?.previewUrl ?? undefined; }
 
+function previewUrlIsStillValid(expiresAt: string | null) {
+  return Boolean(expiresAt && new Date(expiresAt).getTime() > Date.now() + 30_000);
+}
+
+function retainPreviewUrl(previous: Memory | undefined, next: Memory): Memory {
+  if (!previous) return next;
+  const previousAssets = new Map(previous.assets.map((asset) => [asset.id, asset]));
+  return {
+    ...next,
+    assets: next.assets.map((asset) => {
+      const oldAsset = previousAssets.get(asset.id);
+      return oldAsset?.previewUrl && previewUrlIsStillValid(oldAsset.previewUrlExpiresAt)
+        ? { ...asset, previewUrl: oldAsset.previewUrl, previewUrlExpiresAt: oldAsset.previewUrlExpiresAt }
+        : asset;
+    }),
+  };
+}
+
+function retainChunkPreviewUrls(previous: MemoryPreviewChunk | undefined, next: MemoryPreviewChunk): MemoryPreviewChunk {
+  if (!previous) return next;
+  const previousMemories = new Map(previous.items.map((item) => [item.memory.id, item.memory]));
+  return { ...next, items: next.items.map((item) => ({ ...item, memory: retainPreviewUrl(previousMemories.get(item.memory.id), item.memory) })) };
+}
+
+function retainLatestPreviewUrls(previous: Memory[] | undefined, next: Memory[]) {
+  if (!previous) return next;
+  const previousMemories = new Map(previous.map((memory) => [memory.id, memory]));
+  return next.map((memory) => retainPreviewUrl(previousMemories.get(memory.id), memory));
+}
+
+function retainAlbumPreviewUrls(previous: AlbumSummaryPage | undefined, next: AlbumSummaryPage): AlbumSummaryPage {
+  if (!previous) return next;
+  const previousAssets = new Map(previous.items.flatMap((album) => album.previews).map((asset) => [asset.assetId, asset]));
+  return {
+    ...next,
+    items: next.items.map((album) => ({
+      ...album,
+      previews: album.previews.map((asset) => {
+        const oldAsset = previousAssets.get(asset.assetId);
+        return oldAsset?.viewUrl && previewUrlIsStillValid(oldAsset.expiresAt)
+          ? { ...asset, viewUrl: oldAsset.viewUrl, expiresAt: oldAsset.expiresAt }
+          : asset;
+      }),
+    })),
+  };
+}
+
 function previewPlaceholder(asset?: Asset) {
   if (!asset) return 'Без медіа';
   if (asset.status === 'PENDING_UPLOAD') return 'Завантаження медіа…';
@@ -954,8 +1001,8 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
         }, controller.signal),
       ]);
       if (controller.signal.aborted || previewContext.current !== context) return;
-      if (latest) cached.latest = latest;
-      cached.chunks.set(cursor ?? '', preview);
+      if (latest) cached.latest = retainLatestPreviewUrls(cached.latest, latest);
+      cached.chunks.set(cursor ?? '', retainChunkPreviewUrls(cached.chunks.get(cursor ?? ''), preview));
       if (!cached.loadedCursors.includes(cursor ?? '')) cached.loadedCursors.push(cursor ?? '');
       if (reset && cached.loadedCursors.length > 1) {
         const refreshedChunks = await Promise.all(cached.loadedCursors.filter((loadedCursor) => loadedCursor !== '').map(async (loadedCursor) => ({
@@ -965,7 +1012,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
           }, controller.signal),
         })));
         if (controller.signal.aborted || previewContext.current !== context) return;
-        refreshedChunks.forEach(({ cursor: refreshedCursor, chunk }) => cached.chunks.set(refreshedCursor, chunk));
+        refreshedChunks.forEach(({ cursor: refreshedCursor, chunk }) => cached.chunks.set(refreshedCursor, retainChunkPreviewUrls(cached.chunks.get(refreshedCursor), chunk)));
       }
       applyCachedFeed(cached);
       setFeedStale(false);
@@ -998,17 +1045,17 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   }, [loadMemoryFeeds, selectedCollectionId]);
   const replaceMemoryInFeeds = useCallback((updated: Memory) => {
     feedCache.current.forEach((cached) => {
-      if (cached.latest) cached.latest = cached.latest.map((memory) => memory.id === updated.id ? updated : memory);
+      if (cached.latest) cached.latest = cached.latest.map((memory) => memory.id === updated.id ? retainPreviewUrl(memory, updated) : memory);
       cached.chunks.forEach((chunk, cursor) => cached.chunks.set(cursor, {
         ...chunk,
         items: chunk.items.map((item) => item.memory.id === updated.id
-          ? { ...item, memory: { ...updated, assets: item.memory.assets } } : item),
+          ? { ...item, memory: retainPreviewUrl(item.memory, updated) } : item),
       }));
     });
     setMemories((current) => current.map((memory) => memory.id === updated.id ? updated : memory));
-    setLatestMemories((current) => current.map((memory) => memory.id === updated.id ? updated : memory));
+    setLatestMemories((current) => current.map((memory) => memory.id === updated.id ? retainPreviewUrl(memory, updated) : memory));
     setPreviewItems((current) => current.map((item) => item.memory.id === updated.id
-      ? { ...item, memory: { ...updated, assets: item.memory.assets } } : item));
+      ? { ...item, memory: retainPreviewUrl(item.memory, updated) } : item));
     setMemoryToView((current) => current?.memory.id === updated.id ? { ...current, memory: updated } : current);
   }, []);
   const removeMemoryFromFeeds = useCallback((memoryId: number) => {
@@ -1065,12 +1112,13 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     try {
       const next = await api.listAlbumSummaries(session.accessToken, collectionId, page, controller.signal);
       if (controller.signal.aborted || mobileAlbumCollection.current !== collectionId) return;
-      desktopAlbumSummaryCache.current.set(key, next);
-      setMobileAlbumItems((current) => reset ? next.items : [...current, ...next.items]);
+      const merged = retainAlbumPreviewUrls(desktopAlbumSummaryCache.current.get(key), next);
+      desktopAlbumSummaryCache.current.set(key, merged);
+      setMobileAlbumItems((current) => reset ? merged.items : [...current, ...merged.items]);
       mobileAlbumNextPage.current = page + 1;
-      mobileAlbumHasMoreRef.current = next.hasMore;
-      setMobileAlbumHasMore(next.hasMore);
-      if (reset) setAlbumSummaryPage(next);
+      mobileAlbumHasMoreRef.current = merged.hasMore;
+      setMobileAlbumHasMore(merged.hasMore);
+      if (reset) setAlbumSummaryPage(merged);
     } catch (reason) {
       if (controller.signal.aborted || (reason instanceof DOMException && reason.name === 'AbortError')) return;
       if (reason instanceof ApiError && reason.status === 403) desktopAlbumSummaryCache.current.clear();
@@ -1084,15 +1132,15 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   }, [handleRequestError, session.accessToken, session.email]);
   const fetchDesktopAlbumPage = useCallback((collectionId: number, page: number, forceRefresh = false, signal?: AbortSignal) => {
     const key = `${session.email}:${collectionId}:${page}`;
-    if (forceRefresh) desktopAlbumSummaryCache.current.delete(key);
     const cached = desktopAlbumSummaryCache.current.get(key);
-    if (cached) return Promise.resolve(cached);
+    if (cached && !forceRefresh) return Promise.resolve(cached);
     const pending = desktopAlbumSummaryRequests.current.get(key);
     if (pending) return pending;
     const request = api.listAlbumSummaries(session.accessToken, collectionId, page, signal)
       .then((result) => {
-        desktopAlbumSummaryCache.current.set(key, result);
-        return result;
+        const merged = retainAlbumPreviewUrls(desktopAlbumSummaryCache.current.get(key), result);
+        desktopAlbumSummaryCache.current.set(key, merged);
+        return merged;
       })
       .finally(() => desktopAlbumSummaryRequests.current.delete(key));
     desktopAlbumSummaryRequests.current.set(key, request);
