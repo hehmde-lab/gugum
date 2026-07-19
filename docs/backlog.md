@@ -43,7 +43,6 @@ Recommended implementation order:
 3. `US-OPT-05` alongside the new endpoints so server-side chunking does not preserve the current per-memory query
    pattern.
 4. `US-OPT-06` and `US-OPT-07` to reduce repeated work and prevent performance regressions.
-5. Parallel media upload
 
 ### US-OPT-01: Load album summaries one page at a time
 

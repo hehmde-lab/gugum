@@ -24,6 +24,24 @@ type SavedNavigation = {
   albumPage?: number;
 };
 
+async function mapWithConcurrency<T>(items: readonly T[], concurrency: number, operation: (item: T) => Promise<void>) {
+  let nextIndex = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed) {
+      const itemIndex = nextIndex++;
+      if (itemIndex >= items.length) return;
+      try {
+        await operation(items[itemIndex]);
+      } catch (reason) {
+        failed = true;
+        throw reason;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+}
+
 function readSavedNavigation(email: string | undefined): SavedNavigation | undefined {
   if (!email) return undefined;
   try {
@@ -1287,12 +1305,12 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
       if (files.length === 0) {
         await api.createMemory(session.accessToken, selected.id, title, description || undefined, albumId);
       } else {
-        for (const file of files) {
+        await mapWithConcurrency(files, 3, async (file) => {
           const memory = await api.createMemory(session.accessToken, selected.id, title, description || undefined, albumId);
           const upload = await api.createUpload(session.accessToken, selected.id, memory.id, file);
           await api.uploadFile(upload.uploadUrl, file);
           await api.completeUpload(session.accessToken, selected.id, memory.id, upload.assetId);
-        }
+        });
       }
       setTitle(''); setDescription(''); setFiles([]); setMemoryAlbumChoice('NEW'); setNewAlbumName(''); if (fileInput.current) fileInput.current.value = '';
       await loadAlbums(selected.id); revalidateVisibleData(selected.id); setActiveDialog(undefined);
