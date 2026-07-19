@@ -1,5 +1,20 @@
 # Backlog
 
+## Progressive web app
+
+### US-PWA-01: Install Gugum from a phone browser
+
+As a family member, I can install Gugum from my phone browser to my home screen, so I can open it like a private app without an App Store release.
+
+Acceptance criteria:
+
+- Gugum provides a web app manifest with Ukrainian name and short name, purpose-built icon assets, theme colours, the `/gugum` start URL, and standalone display mode.
+- Supported browsers present their normal install or **Add to Home Screen** option; the installed app opens without the usual browser address bar where the platform supports it.
+- The manifest, icons, and service worker work correctly when Gugum is hosted beneath the `/gugum` path rather than at the domain root.
+- A service worker caches only the static application shell and versioned frontend assets. Authenticated API responses, bearer tokens, signed media URLs, and family-media bytes are never stored in shared offline caches.
+- Opening the installed app without a network connection shows a clear Ukrainian offline state and does not display stale private memory data as current.
+- Logout clears any user-specific in-memory state as it does in the browser; installing the app does not weaken the existing authentication or signed-media authorization rules.
+
 ## Security
 
 - Add an integration test that proves the Kubernetes `gugum_app` account cannot access another application's database
