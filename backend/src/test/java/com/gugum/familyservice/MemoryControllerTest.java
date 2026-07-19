@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 
 import com.gugum.familyservice.memory.MemoryAsset;
 import com.gugum.familyservice.memory.MemoryAssetRepository;
@@ -43,6 +44,18 @@ class MemoryControllerTest {
     private EntityManagerFactory entityManagerFactory;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Test
+    void onlyAnInvalidBearerTokenMarksTheBrowserSessionAsInvalid() throws Exception {
+        mockMvc.perform(get("/api/collections/1/memories"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist("X-Gugum-Session-Invalid"));
+
+        mockMvc.perform(get("/api/collections/1/memories")
+                        .header("Authorization", "Bearer malformed-token"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("X-Gugum-Session-Invalid", "true"));
+    }
 
     @Test
     @WithMockUser(username = "owner@gugum.local", roles = "OWNER")

@@ -72,7 +72,7 @@ type DownloadUrl = { downloadUrl: string; expiresAt: string };
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? import.meta.env.BASE_URL.replace(/\/$/, '');
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, message: string) {
+  constructor(public readonly status: number, message: string, public readonly sessionInvalid = false) {
     super(message);
   }
 }
@@ -86,15 +86,16 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
   // Gugum's Workspace keeps its own per-session cache for navigation and stale-data handling.
   const response = await fetch(`${apiBaseUrl}${path}`, { cache: 'no-store', ...init, headers });
   if (!response.ok) {
+    const sessionInvalid = response.headers.get('X-Gugum-Session-Invalid') === 'true';
     const messages: Record<number, string> = {
-      401: 'Потрібно увійти до облікового запису.',
+      401: sessionInvalid ? 'Потрібно увійти до облікового запису.' : 'Не вдалося підтвердити цей запит. Спробуйте ще раз.',
       403: 'У вас немає дозволу на цю дію.',
       404: 'Запитуваний ресурс не знайдено.',
       409: 'Цю дію зараз неможливо виконати.',
       410: 'Термін відновлення цього спогаду вже минув.',
       503: 'Сховище медіа тимчасово недоступне.',
     };
-    throw new ApiError(response.status, messages[response.status] ?? 'Не вдалося виконати запит. Спробуйте ще раз.');
+    throw new ApiError(response.status, messages[response.status] ?? 'Не вдалося виконати запит. Спробуйте ще раз.', sessionInvalid);
   }
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }
@@ -103,7 +104,8 @@ async function download(path: string, body: unknown, token: string, filename: st
   const response = await fetch(`${apiBaseUrl}${path}`, {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
-  if (!response.ok) throw new ApiError(response.status, 'Не вдалося підготувати архів для завантаження.');
+  if (!response.ok) throw new ApiError(response.status, 'Не вдалося підготувати архів для завантаження.',
+    response.headers.get('X-Gugum-Session-Invalid') === 'true');
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement('a');
   link.href = url; link.download = filename; document.body.appendChild(link); link.click(); link.remove();

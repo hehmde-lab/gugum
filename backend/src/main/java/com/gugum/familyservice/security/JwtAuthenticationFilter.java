@@ -14,6 +14,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
+    public static final String INVALID_TOKEN_ATTRIBUTE = "gugum.invalid-token";
+    public static final String INVALID_TOKEN_HEADER = "X-Gugum-Session-Invalid";
+
     private final JwtTokenService tokens;
     private final AppUserDetailsService users;
 
@@ -31,6 +34,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             try {
                 AppUserPrincipal user = (AppUserPrincipal) users.loadUserByUsername(tokens.getSubject(authorization.substring(7)));
                 if (!user.isEnabled()) {
+                    request.setAttribute(INVALID_TOKEN_ATTRIBUTE, Boolean.TRUE);
                     filterChain.doFilter(request, response);
                     return;
                 }
@@ -39,7 +43,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (JwtTokenService.InvalidTokenException | UsernameNotFoundException ignored) {
-                // Let Spring Security's entry point return the standard 401 response.
+                request.setAttribute(INVALID_TOKEN_ATTRIBUTE, Boolean.TRUE);
             }
         }
         filterChain.doFilter(request, response);

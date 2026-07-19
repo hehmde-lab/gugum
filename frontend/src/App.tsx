@@ -945,7 +945,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
       })
       .catch((reason: unknown) => {
         if (request.signal.aborted || (reason instanceof DOMException && reason.name === 'AbortError')) return;
-        if (reason instanceof ApiError && reason.status === 401) onUnauthorized();
+        if (reason instanceof ApiError && reason.sessionInvalid) onUnauthorized();
         else setError(reason instanceof Error ? reason.message : 'Не вдалося відкрити спогад. Спробуйте ще раз.');
       }).finally(() => { if (focusedMemoryRequest.current === request) focusedMemoryRequest.current = undefined; });
   };
@@ -958,7 +958,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   const selectAlbum = (albumId: number) => { setSelectedAlbumId(albumId); setMemoryView('ALL'); };
   const showAllMemories = () => { setSelectedAlbumId(undefined); setMemoryView('ALL'); };
   const handleRequestError = useCallback((reason: unknown, fallback: string) => {
-    if (reason instanceof ApiError && reason.status === 401) {
+    if (reason instanceof ApiError && reason.sessionInvalid) {
       onUnauthorized();
       return;
     }

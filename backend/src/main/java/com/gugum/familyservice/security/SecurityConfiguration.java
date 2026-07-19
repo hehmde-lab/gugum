@@ -31,7 +31,10 @@ public class SecurityConfiguration {
                 .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint((request, response, exception) -> {
                     response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                     response.setContentType("application/json");
-                    objectMapper.writeValue(response.getOutputStream(), Map.of("error", "Authentication is required"));
+                    boolean sessionInvalid = Boolean.TRUE.equals(request.getAttribute(JwtAuthenticationFilter.INVALID_TOKEN_ATTRIBUTE));
+                    if (sessionInvalid) response.setHeader(JwtAuthenticationFilter.INVALID_TOKEN_HEADER, "true");
+                    objectMapper.writeValue(response.getOutputStream(), Map.of(
+                            "error", sessionInvalid ? "Session is invalid" : "Authentication is required"));
                 }))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/api/health", "/actuator/health/**", "/api/auth/login").permitAll()
