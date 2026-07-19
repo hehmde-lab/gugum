@@ -21,8 +21,8 @@ credentials.
 | MinIO endpoint | `http://minio.platform.svc.cluster.local:9000` |
 | LAN Gugum endpoint | `http://hehmde-pi.local/gugum` |
 | Public Gugum endpoint | `https://hehmde.com/gugum` |
-| LAN Gugum API route | `http://hehmde-pi.local:8080/api` |
-| Public Gugum API route | `https://hehmde.com/api` |
+| LAN Gugum API route | `http://hehmde-pi.local:8080/gugum/api` |
+| Public Gugum API route | `https://hehmde.com/gugum/api` |
 | LAN signed-media route | `http://hehmde-pi.local:8080/media` |
 | Public signed-media route | `https://hehmde.com/media` |
 
@@ -32,7 +32,7 @@ database and media endpoint configuration consumed by the Gugum backend. Its pro
 administrator Secrets plus narrowly scoped cross-namespace read access to the restricted application Secret.
 
 All browser-facing services use the same `hehmde.com` origin; no external `*.hehmde.com` subdomain is required.
-The shared route map is `/gugum` for the application, `/api` for its API, and `/media` for signed media.
+The shared route map is `/gugum` for the application, `/gugum/api` for its API, and `/media` for signed media.
 The platform ingress strips the `/gugum` prefix before forwarding to the `gugum-frontend` Service. That service
 serves the SPA and proxies browser-facing `/api/*` requests to the cluster-internal `gugum-backend` Service.
 

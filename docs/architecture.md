@@ -219,7 +219,7 @@ shared-service versions, ingress infrastructure, and backup procedures.
   Platform administrator credentials never enter the Gugum namespace.
 - `home-platform` owns the ingress manifests, TLS Secret references, and Traefik middleware. It exposes one host:
   `http://hehmde-pi.local:8080` on the LAN and `https://hehmde.com` publicly. Gugum is served at `/gugum`, its API at
-  `/api`, and signed media at `/media`. The frontend proxies the API over cluster networking. A browser receives
+  `/gugum/api`, and signed media at `/media`. The frontend proxies the API over cluster networking. A browser receives
   signed media URLs such as
   `https://hehmde.com/media/gugum-media/...`. The media route removes `/media` before forwarding to MinIO while
   preserving the request host, method, body, and query string; this is required for the original S3 signature to
