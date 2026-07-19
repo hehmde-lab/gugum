@@ -1,7 +1,7 @@
 # Local Kind override. Build and load the default image names before installing:
 #   kind load docker-image gugum-backend:latest --name home-platform
 #   kind load docker-image gugum-frontend:latest --name home-platform
-application:
-  backend:
-    media:
-      publicEndpoint: http://media.hehmde-pi.local:8080
+# The platform-owned contract ConfigMap supplies the shared-origin media settings:
+# GUGUM_MEDIA_PUBLIC_ENDPOINT=http://hehmde-pi.local:8080
+# GUGUM_MEDIA_PUBLIC_PATH_PREFIX=/media
+imagePullSecrets: []

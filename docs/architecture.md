@@ -166,7 +166,8 @@ The defaults in `application.properties` use an in-memory H2 database. The `k8s`
 | `GUGUM_JWT_TTL_SECONDS` | Access-token lifetime; default 3600. |
 | `GUGUM_BOOTSTRAP_OWNER_EMAIL`, `GUGUM_BOOTSTRAP_OWNER_PASSWORD` | Initial owner account values. |
 | `GUGUM_MEDIA_S3_ENDPOINT` | Backend-reachable MinIO endpoint, for example internal service DNS. |
-| `GUGUM_MEDIA_PUBLIC_ENDPOINT` | Browser-reachable MinIO endpoint used while signing URLs. It must exactly match the host used by the browser. |
+| `GUGUM_MEDIA_PUBLIC_ENDPOINT` | Shared browser origin used while signing MinIO URLs: `https://hehmde.com` in production. The ingress must preserve this host when forwarding signed media. |
+| `GUGUM_MEDIA_PUBLIC_PATH_PREFIX` | Browser-facing media route prepended after signing; `/media` for the shared origin, empty for direct local Compose MinIO. The ingress removes this prefix before MinIO validates the signature. |
 | `GUGUM_MEDIA_ACCESS_KEY`, `GUGUM_MEDIA_SECRET_KEY` | Restricted credentials for the private `gugum-media` bucket. Kubernetes reads them from `gugum-platform-secret`; platform root credentials are never supplied to Gugum. |
 | `GUGUM_MEDIA_BUCKET` | Private bucket, default `gugum-media`. |
 | `GUGUM_MEDIA_URL_EXPIRY_SECONDS` | Lifetime for signed upload, preview, original-view, and download URLs; default 900 seconds. Each URL response reports its issued expiry. |
@@ -216,14 +217,15 @@ shared-service versions, ingress infrastructure, and backup procedures.
   restricted to the private `gugum-media` bucket.
 - `gugum-platform-secret` supplies `MYSQL_USERNAME`, `MYSQL_PASSWORD`, `MINIO_ACCESS_KEY`, and `MINIO_SECRET_KEY`.
   Platform administrator credentials never enter the Gugum namespace.
-- `home-platform` owns the ingress manifests, TLS Secret references, and Traefik middleware. It serves Gugum at
-  `http://hehmde-pi.local/gugum` on the LAN and at `https://hehmde.com/gugum` publicly; the middleware removes
-  `/gugum` before proxying to the frontend. The frontend serves static SPA routes and sends `/api` only to the backend
-  over cluster networking. Signed media uses `https://media.hehmde.com` so S3 request signatures keep a stable host
-  and path.
+- `home-platform` owns the ingress manifests, TLS Secret references, and Traefik middleware. It exposes one host:
+  `http://hehmde-pi.local:8080` on the LAN and `https://hehmde.com` publicly. Gugum is served at `/gugum`; its API is
+  proxied internally by the frontend. Signed media is exposed at `/media`, so a browser receives URLs such as
+  `https://hehmde.com/media/gugum-media/...`. The media route removes `/media` before forwarding to MinIO while
+  preserving the request host, method, body, and query string; this is required for the original S3 signature to
+  remain valid. No public `media.hehmde.com` route exists.
 - Local Kind host ports remain `8080` and `8443` when configured by the platform.
-- `helm/gugum/values-kind.yaml` replaces the production media public endpoint with the documented local media
-  ingress `http://media.hehmde-pi.local:8080`, so direct signed uploads and downloads stay on the local cluster.
+- The platform-owned Kind contract uses `http://hehmde-pi.local:8080` with `GUGUM_MEDIA_PUBLIC_PATH_PREFIX=/media`,
+  so direct signed uploads and downloads stay on the local cluster without a media subdomain.
 - After building `gugum-backend:latest` and `gugum-frontend:latest`, load both with `kind load docker-image`, install
   the chart with the Kind values override, then wait for both rollouts before browser verification.
 

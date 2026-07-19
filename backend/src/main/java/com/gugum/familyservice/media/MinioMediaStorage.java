@@ -7,6 +7,7 @@ import io.minio.StatObjectArgs;
 import io.minio.RemoveObjectArgs;
 import io.minio.PutObjectArgs;
 import io.minio.http.Method;
+import java.net.URI;
 import java.util.concurrent.TimeUnit;
 import java.util.Map;
 import java.io.InputStream;
@@ -19,9 +20,11 @@ public class MinioMediaStorage implements MediaStorage {
     private final MinioClient publicUrlClient;
     private final String bucket;
     private final int urlExpirySeconds;
+    private final String publicPathPrefix;
 
     public MinioMediaStorage(@Value("${app.media.s3.endpoint}") String endpoint,
             @Value("${app.media.s3.public-endpoint}") String publicEndpoint,
+            @Value("${app.media.s3.public-path-prefix:}") String publicPathPrefix,
             @Value("${app.media.s3.access-key}") String accessKey,
             @Value("${app.media.s3.secret-key}") String secretKey,
             @Value("${app.media.s3.bucket}") String bucket,
@@ -33,6 +36,7 @@ public class MinioMediaStorage implements MediaStorage {
         this.publicUrlClient = client(publicEndpoint, accessKey, secretKey);
         this.bucket = bucket;
         this.urlExpirySeconds = urlExpirySeconds;
+        this.publicPathPrefix = normalizePublicPathPrefix(publicPathPrefix);
     }
 
     @Override
@@ -96,13 +100,14 @@ public class MinioMediaStorage implements MediaStorage {
 
     private String presigned(Method method, String objectKey, Map<String, String> extraQueryParams) {
         try {
-            return publicUrlClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
+            String signedUrl = publicUrlClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
                     .method(method)
                     .bucket(bucket)
                     .object(objectKey)
                     .extraQueryParams(extraQueryParams)
                     .expiry(urlExpirySeconds, TimeUnit.SECONDS)
                     .build());
+            return publishUnderPrefix(signedUrl, publicPathPrefix);
         } catch (Exception exception) {
             throw new MediaStorageException("Unable to create media access URL", exception);
         }
@@ -114,6 +119,35 @@ public class MinioMediaStorage implements MediaStorage {
                 .credentials(accessKey, secretKey)
                 .region("us-east-1")
                 .build();
+    }
+
+    /**
+     * Signs the path MinIO receives, then exposes it beneath the shared site's media route.
+     * The ingress must remove this prefix and preserve the original Host header before forwarding
+     * the request to MinIO; otherwise the S3 signature will not validate.
+     */
+    static String publishUnderPrefix(String signedUrl, String publicPathPrefix) {
+        if (publicPathPrefix.isEmpty()) {
+            return signedUrl;
+        }
+
+        URI uri = URI.create(signedUrl);
+        if (uri.getScheme() == null || uri.getRawAuthority() == null || uri.getRawPath() == null) {
+            throw new IllegalArgumentException("Signed media URL must be an absolute URL");
+        }
+        return uri.getScheme() + "://" + uri.getRawAuthority() + publicPathPrefix + uri.getRawPath()
+                + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery());
+    }
+
+    private static String normalizePublicPathPrefix(String value) {
+        if (value == null || value.isBlank() || "/".equals(value.trim())) {
+            return "";
+        }
+        String prefix = value.trim();
+        if (!prefix.startsWith("/")) {
+            prefix = "/" + prefix;
+        }
+        return prefix.endsWith("/") ? prefix.substring(0, prefix.length() - 1) : prefix;
     }
 
     public static class MediaStorageException extends RuntimeException {
