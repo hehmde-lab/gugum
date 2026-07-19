@@ -218,8 +218,9 @@ shared-service versions, ingress infrastructure, and backup procedures.
 - `gugum-platform-secret` supplies `MYSQL_USERNAME`, `MYSQL_PASSWORD`, `MINIO_ACCESS_KEY`, and `MINIO_SECRET_KEY`.
   Platform administrator credentials never enter the Gugum namespace.
 - `home-platform` owns the ingress manifests, TLS Secret references, and Traefik middleware. It exposes one host:
-  `http://hehmde-pi.local:8080` on the LAN and `https://hehmde.com` publicly. Gugum is served at `/gugum`; its API is
-  proxied internally by the frontend. Signed media is exposed at `/media`, so a browser receives URLs such as
+  `http://hehmde-pi.local:8080` on the LAN and `https://hehmde.com` publicly. Gugum is served at `/gugum`, its API at
+  `/api`, and signed media at `/media`. The frontend proxies the API over cluster networking. A browser receives
+  signed media URLs such as
   `https://hehmde.com/media/gugum-media/...`. The media route removes `/media` before forwarding to MinIO while
   preserving the request host, method, body, and query string; this is required for the original S3 signature to
   remain valid. No public `media.hehmde.com` route exists.
