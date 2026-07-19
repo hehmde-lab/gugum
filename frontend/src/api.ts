@@ -82,7 +82,9 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
   if (token) headers.set('Authorization', `Bearer ${token}`);
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
-  const response = await fetch(`${apiBaseUrl}${path}`, { ...init, headers });
+  // Feed refreshes must observe background preview completion rather than a browser-cached pending response.
+  // Gugum's Workspace keeps its own per-session cache for navigation and stale-data handling.
+  const response = await fetch(`${apiBaseUrl}${path}`, { cache: 'no-store', ...init, headers });
   if (!response.ok) {
     const messages: Record<number, string> = {
       401: 'Потрібно увійти до облікового запису.',
