@@ -830,6 +830,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   const previewCursorRef = useRef<string | null>();
   const previewHasMoreRef = useRef(false);
   const previewRequestActive = useRef(false);
+  const previewStatusRefreshActive = useRef(false);
   const previewContext = useRef('');
   const previewRequest = useRef<FeedContext>();
   const previewRequestController = useRef<AbortController>();
@@ -1257,8 +1258,12 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
       && (asset.previewStatus === 'PENDING' || asset.previewStatus === 'PROCESSING')));
   useEffect(() => {
     if (!selectedCollectionId || !hasPendingPreviews) return;
-    const refresh = window.setTimeout(() => void loadMemories(selectedCollectionId, true), 4_000);
-    return () => window.clearTimeout(refresh);
+    const refresh = window.setInterval(() => {
+      if (previewStatusRefreshActive.current) return;
+      previewStatusRefreshActive.current = true;
+      void loadMemories(selectedCollectionId, true).finally(() => { previewStatusRefreshActive.current = false; });
+    }, 4_000);
+    return () => window.clearInterval(refresh);
   }, [hasPendingPreviews, loadMemories, selectedCollectionId]);
   useEffect(() => { if (selectedCollectionId && !isMobile) void loadAlbumSummaries(selectedCollectionId, albumPage); }, [albumPage, isMobile, loadAlbumSummaries, selectedCollectionId]);
   useEffect(() => {
