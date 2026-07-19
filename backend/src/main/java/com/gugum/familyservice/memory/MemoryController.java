@@ -69,6 +69,12 @@ public class MemoryController {
         return memoryService.previews(collectionId, albumId, mediaType, cursor, size, RequestActor.from(authentication));
     }
 
+    @GetMapping("/selection")
+    public List<Long> albumMemorySelection(@PathVariable Long collectionId, @RequestParam Long albumId,
+            Authentication authentication) {
+        return memoryService.selectionIds(collectionId, albumId, RequestActor.from(authentication));
+    }
+
     @GetMapping("/deleted")
     public List<DeletedMemoryResponse> listDeletedMemories(@PathVariable Long collectionId,
             Authentication authentication) {

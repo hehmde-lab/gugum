@@ -306,6 +306,8 @@ h1, h2 { color: #302b4c; font-family: Georgia, 'Times New Roman', serif; letter-
 .memory-grid-page .memory-preview-action svg { width: 1.12rem; height: 1.12rem; stroke-width: 1.75; }
 .bulk-icon-action.download { color: #4868a9; }
 .bulk-icon-action.download:hover:not(:disabled) { border-color: #cbdaf4; color: #304f8c; background: #f0f5ff; }
+.bulk-icon-action.select-all { color: #7763a5; }
+.bulk-icon-action.select-all:hover:not(:disabled) { border-color: #d9ceee; color: #584384; background: #f6f2fc; }
 .bulk-icon-action.album { color: #637143; }
 .bulk-icon-action.album:hover:not(:disabled) { border-color: #d5dfbd; color: #4b5a2e; background: #f4f8eb; }
 

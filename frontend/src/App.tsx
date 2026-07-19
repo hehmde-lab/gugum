@@ -212,6 +212,10 @@ function ClearSelectionIcon() {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" /></svg>;
 }
 
+function SelectAllIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" /><path d="m7.5 12 3 3 6-6" /></svg>;
+}
+
 function AlbumMembershipIcon() {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h4l1.6 2h6.9a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2Z" /><path d="M12 10v6m-3-3h6" /></svg>;
 }
@@ -1436,6 +1440,14 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
       return next;
     });
   }
+  async function selectCurrentAlbumMemories() {
+    if (!selected || selectedAlbumId === undefined) return;
+    try {
+      setSelectedMemoryIds(new Set(await api.listAlbumMemorySelection(session.accessToken, selected.id, selectedAlbumId)));
+    } catch (reason) {
+      handleRequestError(reason, 'Не вдалося вибрати спогади з цього альбому.');
+    }
+  }
   function toggleDeletedMemorySelection(memoryId: number) {
     setSelectedDeletedMemoryIds((current) => {
       const next = new Set(current);
@@ -1621,7 +1633,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
           <section className={memoryView === 'LATEST' ? 'memory-feed latest-memory-feed' : 'memory-feed'} aria-label={`Спогади в колекції ${selected.name}`}>
             <div className="section-heading memories-heading">
               <div><p className="eyebrow">Огляд колекції</p></div>
-              <div className="collection-overview-actions">{memoryView === 'ALL' && <div className="bulk-action-controls" aria-label="Дії з вибраними спогадами"><span className="bulk-selection-count" aria-live="polite">{selectedMemoryIds.size}</span><button type="button" className="bulk-icon-action" onClick={() => setSelectedMemoryIds(new Set())} disabled={selectedMemoryIds.size === 0} aria-label="Очистити вибір" title="Очистити вибір"><ClearSelectionIcon /></button><button type="button" className="bulk-icon-action download" onClick={downloadSelectedMemories} disabled={selectedDownloadCount === 0} aria-label={`Завантажити файли з вибраних спогадів: ${selectedDownloadCount}`} title="Завантажити вибрані"><DownloadIcon /></button>{selected.canContribute && <button type="button" className="bulk-icon-action album" onClick={() => void requestBulkAlbumMembership()} disabled={selectedMemoryIds.size === 0} aria-label={`Додати або перемістити вибрані спогади до альбому: ${selectedMemoryIds.size}`} title="Додати або перемістити до альбому"><AlbumMembershipIcon /></button>}{selected.canContribute && <button type="button" className="bulk-icon-action danger" onClick={requestSelectedMemoriesDeletion} disabled={selectedMemoryIds.size === 0} aria-label={`Видалити вибрані спогади: ${selectedMemoryIds.size}`} title="Видалити вибрані"><DeleteIcon /></button>}</div>}{(feedStale || albumSummariesStale) && <span className="cache-stale-notice" role="status">Дані не вдалося оновити</span>}<button type="button" className="secondary collection-refresh-button overview-refresh-button" onClick={() => revalidateVisibleData(selected.id)} disabled={loadingPreview} aria-label="Оновити видимі дані" title="Оновити видимі дані"><span className="collection-refresh-icon" aria-hidden="true">↻</span></button>{!loading && <span className="memory-count">{previewTotalItems}</span>}</div>
+              <div className="collection-overview-actions">{memoryView === 'ALL' && <div className="bulk-action-controls" aria-label="Дії з вибраними спогадами"><span className="bulk-selection-count" aria-live="polite">{selectedMemoryIds.size}</span>{selectedAlbumId !== undefined && <button type="button" className="bulk-icon-action select-all" onClick={() => void selectCurrentAlbumMemories()} aria-label={`Вибрати всі спогади в альбомі ${selectedAlbumName ?? ''}`} title="Вибрати всі спогади в альбомі"><SelectAllIcon /></button>}<button type="button" className="bulk-icon-action" onClick={() => setSelectedMemoryIds(new Set())} disabled={selectedMemoryIds.size === 0} aria-label="Очистити вибір" title="Очистити вибір"><ClearSelectionIcon /></button><button type="button" className="bulk-icon-action download" onClick={downloadSelectedMemories} disabled={selectedDownloadCount === 0} aria-label={`Завантажити файли з вибраних спогадів: ${selectedDownloadCount}`} title="Завантажити вибрані"><DownloadIcon /></button>{selected.canContribute && <button type="button" className="bulk-icon-action album" onClick={() => void requestBulkAlbumMembership()} disabled={selectedMemoryIds.size === 0} aria-label={`Додати або перемістити вибрані спогади до альбому: ${selectedMemoryIds.size}`} title="Додати або перемістити до альбому"><AlbumMembershipIcon /></button>}{selected.canContribute && <button type="button" className="bulk-icon-action danger" onClick={requestSelectedMemoriesDeletion} disabled={selectedMemoryIds.size === 0} aria-label={`Видалити вибрані спогади: ${selectedMemoryIds.size}`} title="Видалити вибрані"><DeleteIcon /></button>}</div>}{(feedStale || albumSummariesStale) && <span className="cache-stale-notice" role="status">Дані не вдалося оновити</span>}<button type="button" className="secondary collection-refresh-button overview-refresh-button" onClick={() => revalidateVisibleData(selected.id)} disabled={loadingPreview} aria-label="Оновити видимі дані" title="Оновити видимі дані"><span className="collection-refresh-icon" aria-hidden="true">↻</span></button>{!loading && <span className="memory-count">{previewTotalItems}</span>}</div>
             </div>
             <div className="memory-view-controls">
               <div className="view-tabs" role="tablist" aria-label="Вигляд спогадів"><button type="button" role="tab" aria-selected={memoryView === 'LATEST'} className={memoryView === 'LATEST' ? 'active' : ''} onClick={() => setMemoryView('LATEST')}>Останні</button><button type="button" role="tab" aria-selected={memoryView === 'ALL'} className={memoryView === 'ALL' ? 'active' : ''} onClick={() => setMemoryView('ALL')} title={selectedAlbumName}>{selectedAlbumName ?? 'Усі спогади'}</button></div>

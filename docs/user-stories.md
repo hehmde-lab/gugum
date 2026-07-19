@@ -92,6 +92,7 @@ Acceptance criteria:
 
 - Each memory preview has a small selection circle in its upper-right corner. Any viewer can use it to download selected ready files; only contributors can delete selected memories.
 - A compact action panel above the memory grid shows the number of selected memories and lets the user clear the selection or download it; contributors can also choose an album and add the selected memories to it or move them there, as well as delete them.
+- When viewing a specific album, the action panel also lets the user select every active memory in that album, including ones not yet loaded into the grid; it is not shown for the unfiltered All memories view.
 - Bulk album changes follow the drag-and-drop membership rules for every selected memory: adding places it in the selected album, while moving leaves it only in that album.
 - Bulk deletion requires one explicit confirmation, clearly explaining that every selected memory will move to **Видалені спогади**, can be restored for seven days, and will then be permanently removed with its attached media.
 - The backend authorizes every memory and moves it to the bucket through the `CONTRIBUTE`-protected deletion path.

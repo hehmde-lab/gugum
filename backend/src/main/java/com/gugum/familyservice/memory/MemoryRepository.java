@@ -95,6 +95,15 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             @Param("mediaPrefix") String mediaPrefix);
 
     @Query(value = """
+            select memory.id
+            from memories memory
+            join memory_albums membership on membership.memory_id = memory.id
+            where memory.collection_id = :collectionId and memory.deleted_at is null and membership.album_id = :albumId
+            order by memory.created_at desc, memory.id desc
+            """, nativeQuery = true)
+    List<Long> findActiveIdsByCollectionAndAlbum(@Param("collectionId") Long collectionId, @Param("albumId") Long albumId);
+
+    @Query(value = """
             select membership.memory_id as memoryId, membership.album_id as albumId, album.is_no_album as noAlbum
             from memory_albums membership
             join albums album on album.id = membership.album_id

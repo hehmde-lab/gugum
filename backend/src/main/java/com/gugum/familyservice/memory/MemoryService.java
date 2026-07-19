@@ -134,6 +134,12 @@ public class MemoryService {
         return new MemoryPreviewChunkResponse(items, nextCursor, hasMore, totalItems);
     }
 
+    public List<Long> selectionIds(Long collectionId, Long externalAlbumId, RequestActor actor) {
+        collectionAccess.requireView(collectionId, actor);
+        Long albumId = externalAlbumId == AlbumService.NO_ALBUM_ID ? albums.noAlbumId(collectionId) : externalAlbumId;
+        return memoryRepository.findActiveIdsByCollectionAndAlbum(collectionId, albumId);
+    }
+
     public List<DeletedMemoryResponse> listDeleted(Long collectionId, RequestActor actor) {
         collectionAccess.requireContribute(collectionId, actor);
         return memoryRepository.findAllByCollectionIdAndDeletedAtIsNotNullOrderByDeletedAtDesc(collectionId).stream()
