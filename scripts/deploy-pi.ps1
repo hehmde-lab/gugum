@@ -65,6 +65,12 @@ $artifactsDirectory = Join-Path $repositoryRoot '.deploy-artifacts'
 $backendArchive = Join-Path $artifactsDirectory "gugum-backend-$version-arm64.tar"
 $frontendArchive = Join-Path $artifactsDirectory "gugum-frontend-$version-arm64.tar"
 $chartDirectory = Join-Path $repositoryRoot 'helm\gugum'
+$sshControlPath = Join-Path $env:TEMP "gugum-ssh-$PID"
+$sshConnectionOptions = @(
+    '-o', 'ControlMaster=auto',
+    '-o', 'ControlPersist=10m',
+    '-o', "ControlPath=$sshControlPath"
+)
 
 New-Item -ItemType Directory -Path $artifactsDirectory -Force | Out-Null
 
@@ -84,16 +90,28 @@ finally {
     Pop-Location
 }
 
-Write-Host "Copying Gugum $version archives to $PiTarget..."
-Invoke-ExternalCommand ssh @($PiTarget, "mkdir -p '$RemoteDirectory'")
-Invoke-ExternalCommand scp @($backendArchive, $frontendArchive, "${PiTarget}:$RemoteDirectory/")
+Write-Host "Opening one SSH connection to $PiTarget (enter the password once if prompted)..."
+$sshMasterStarted = $false
+try {
+    Invoke-ExternalCommand ssh @($sshConnectionOptions + @('-MNf', $PiTarget))
+    $sshMasterStarted = $true
 
-$remoteBackendArchive = "$RemoteDirectory/gugum-backend-$version-arm64.tar"
-$remoteFrontendArchive = "$RemoteDirectory/gugum-frontend-$version-arm64.tar"
-$remoteCommand = "sudo k3s ctr images import '$remoteBackendArchive' && sudo k3s ctr images import '$remoteFrontendArchive' && sudo k3s ctr images ls | grep -E 'gugum-(backend|frontend):$version' && rm -f '$remoteBackendArchive' '$remoteFrontendArchive'"
+    Write-Host "Copying Gugum $version archives to the Pi..."
+    Invoke-ExternalCommand ssh @($sshConnectionOptions + @($PiTarget, "mkdir -p '$RemoteDirectory'"))
+    Invoke-ExternalCommand scp @($sshConnectionOptions + @($backendArchive, $frontendArchive, "${PiTarget}:$RemoteDirectory/"))
 
-Write-Host 'Importing images into the Pi K3s containerd store...'
-Invoke-ExternalCommand ssh @($PiTarget, $remoteCommand)
+    $remoteBackendArchive = "$RemoteDirectory/gugum-backend-$version-arm64.tar"
+    $remoteFrontendArchive = "$RemoteDirectory/gugum-frontend-$version-arm64.tar"
+    $remoteCommand = "sudo k3s ctr images import '$remoteBackendArchive' && sudo k3s ctr images import '$remoteFrontendArchive' && sudo k3s ctr images ls | grep -E 'gugum-(backend|frontend):$version' && rm -f '$remoteBackendArchive' '$remoteFrontendArchive'"
+
+    Write-Host 'Importing images into the Pi K3s containerd store...'
+    Invoke-ExternalCommand ssh @($sshConnectionOptions + @($PiTarget, $remoteCommand))
+}
+finally {
+    if ($sshMasterStarted) {
+        & ssh @sshConnectionOptions -O exit $PiTarget 2>$null
+    }
+}
 
 Write-Host "Deploying Gugum $version with Helm..."
 Invoke-ExternalCommand helm @(

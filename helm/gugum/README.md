@@ -23,9 +23,11 @@ If the platform kubeconfig has a different path, pass it explicitly:
 .\scripts\deploy-pi.ps1 -PiTarget <pi-user>@hehmde-pi.local -Kubeconfig C:\path\to\home-platform.yaml
 ```
 
-The script requires Docker Desktop with Buildx, OpenSSH `scp`/`ssh`, Helm, and kubectl. It waits for both rollouts and
-prints the image tags actually configured on the deployments. OCI archives are kept only locally in the ignored
-`.deploy-artifacts/` directory; successfully imported Pi copies are removed.
+The script requires Docker Desktop with Buildx, OpenSSH `scp`/`ssh`, Helm, and kubectl. It opens one temporary OpenSSH
+control connection, so password authentication is requested only once for the copy/import phase; no password is
+stored or passed on a command line. It waits for both rollouts and prints the image tags actually configured on the
+deployments. OCI archives are kept only locally in the ignored `.deploy-artifacts/` directory; successfully imported
+Pi copies are removed.
 
 ## Install
 
