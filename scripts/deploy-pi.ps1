@@ -32,6 +32,7 @@ function Invoke-ExternalCommand {
         [string]$Command,
 
         [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
         [string[]]$Arguments
     )
 
