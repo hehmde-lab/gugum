@@ -139,7 +139,7 @@ Acceptance criteria:
 - Preview status and object metadata are persisted so processing can be retried safely. A failed preview shows a
   neutral placeholder and does not make the original memory unavailable in the focused viewer.
 - A resumable, rate-limited backfill creates previews for existing ready assets without monopolizing Raspberry Pi CPU,
-  memory, or temporary disk. Worker concurrency defaults to one and is configurable.
+  memory, or temporary disk. Worker concurrency defaults to two, is configurable, and is capped at four.
 - Permanent deletion and reconciliation delete or repair an asset's previews together with its original object.
 - Preview generation validates MIME type, resource limits, and process timeouts before accepting generated output.
 

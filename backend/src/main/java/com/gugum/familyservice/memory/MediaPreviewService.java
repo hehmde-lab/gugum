@@ -6,11 +6,13 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -25,16 +27,21 @@ public class MediaPreviewService {
     private final MediaStorage storage;
     private final long maxSourceBytes;
     private final Duration timeout;
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("gugum-preview-", 0).factory());
+    private final int workerCount;
+    private final ExecutorService worker;
     private final AtomicBoolean backfillRunning = new AtomicBoolean();
 
     public MediaPreviewService(MemoryAssetRepository assets, MediaStorage storage,
             @Value("${app.media.preview.max-source-bytes:1073741824}") long maxSourceBytes,
-            @Value("${app.media.preview.timeout-seconds:60}") long timeoutSeconds) {
+            @Value("${app.media.preview.timeout-seconds:60}") long timeoutSeconds,
+            @Value("${app.media.preview.worker-count:2}") int configuredWorkerCount) {
         this.assets = assets;
         this.storage = storage;
         this.maxSourceBytes = maxSourceBytes;
         this.timeout = Duration.ofSeconds(Math.max(1, timeoutSeconds));
+        this.workerCount = Math.min(4, Math.max(1, configuredWorkerCount));
+        this.worker = Executors.newFixedThreadPool(workerCount,
+                Thread.ofVirtual().name("gugum-preview-", 0).factory());
     }
 
     /** Upload completion never waits for resize or poster extraction. */
@@ -45,15 +52,27 @@ public class MediaPreviewService {
     @PreDestroy
     void stop() { worker.shutdown(); }
 
-    /** A single job per interval provides resumable, CPU-safe backfill on a home server. */
+    /** A bounded batch per interval keeps retry/backfill resumable without monopolizing a home server. */
     @Scheduled(fixedDelayString = "${app.media.preview.backfill-interval-ms:900000}")
     public void backfillOne() {
         if (!backfillRunning.compareAndSet(false, true)) return;
-        assets.findTopByStatusAndPreviewStatusInOrderByCreatedAtAsc(MemoryAssetStatus.READY,
-                        List.of(PreviewStatus.PENDING, PreviewStatus.FAILED))
-                .ifPresentOrElse(asset -> worker.execute(() -> {
-                    try { process(asset.getId()); } finally { backfillRunning.set(false); }
-                }), () -> backfillRunning.set(false));
+        List<MemoryAsset> pending = assets.findByStatusAndPreviewStatusInOrderByCreatedAtAsc(
+                MemoryAssetStatus.READY, List.of(PreviewStatus.PENDING, PreviewStatus.FAILED),
+                org.springframework.data.domain.PageRequest.of(0, workerCount));
+        if (pending.isEmpty()) {
+            backfillRunning.set(false);
+            return;
+        }
+        AtomicInteger remaining = new AtomicInteger(pending.size());
+        for (MemoryAsset asset : pending) {
+            worker.execute(() -> {
+                try {
+                    process(asset.getId());
+                } finally {
+                    if (remaining.decrementAndGet() == 0) backfillRunning.set(false);
+                }
+            });
+        }
     }
 
     void process(String assetId) {
@@ -85,11 +104,9 @@ public class MediaPreviewService {
 
     @Transactional
     protected MemoryAsset claim(String assetId) {
-        MemoryAsset asset = assets.findById(assetId).orElse(null);
-        if (asset == null || asset.getStatus() != MemoryAssetStatus.READY
-                || (asset.getPreviewStatus() != PreviewStatus.PENDING && asset.getPreviewStatus() != PreviewStatus.FAILED)) return null;
-        asset.markPreviewProcessing();
-        return assets.save(asset);
+        if (assets.claimPreview(assetId, MemoryAssetStatus.READY,
+                List.of(PreviewStatus.PENDING, PreviewStatus.FAILED), PreviewStatus.PROCESSING) == 0) return null;
+        return assets.findById(assetId).orElse(null);
     }
 
     @Transactional
@@ -108,7 +125,7 @@ public class MediaPreviewService {
 
     private void generateWebp(Path source, Path destination, String contentType, int maximumDimension)
             throws IOException, InterruptedException {
-        List<String> command = new java.util.ArrayList<>(List.of("ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin"));
+        List<String> command = new ArrayList<>(List.of("ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin"));
         if (contentType.startsWith("video/")) command.addAll(List.of("-ss", "00:00:01"));
         command.addAll(List.of("-i", source.toString(), "-frames:v", "1", "-vf",
                 "scale=w='min(" + maximumDimension + ",iw)':h='min(" + maximumDimension + ",ih)':force_original_aspect_ratio=decrease",

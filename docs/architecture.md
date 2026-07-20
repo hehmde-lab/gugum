@@ -95,7 +95,7 @@ Only `image/*` and `video/*` MIME types are accepted. The maximum configured dec
 2. It calls the asset-initiation endpoint with filename, MIME type, and size. The backend creates a `PENDING_UPLOAD` record and returns a 15-minute signed `PUT` URL.
 3. The browser uploads directly to the MinIO host. It never receives MinIO credentials.
 4. The UI calls the completion endpoint. The backend `stat`s the object, verifies the expected byte count, and marks the asset `READY`.
-5. Completion enqueues a single-worker preview job and returns immediately. FFmpeg creates private 480px and 1280px WebP variants (or video poster variants), stores them under server-generated keys, and records its state. Existing ready assets are backfilled one at a time on a configurable interval.
+5. Completion enqueues a bounded background preview job and returns immediately. By default, two FFmpeg jobs run concurrently (configurable from one to four) to create private 480px and 1280px WebP variants or video posters, which are stored under server-generated keys with their processing state. Existing ready assets are retried/backfilled in equally bounded batches on a configurable interval.
 6. Album cards, feeds, adjacent-memory decoration, and deleted-memory cards use the signed small preview URL when it is ready. A missing or failed preview renders a neutral placeholder; it does not prevent opening the original media.
 7. `GET /api/collections/{id}/memories/{memoryId}` returns focused-memory details with signed original URLs. The browser requests it only when opening a memory; browse endpoints contain no original-media URL.
 
@@ -177,6 +177,7 @@ The defaults in `application.properties` use an in-memory H2 database. The `k8s`
 | `GUGUM_HTTP_COMPRESSION_MIN_RESPONSE_SIZE` | Minimum JSON response size in bytes before HTTP compression, default 2,048. Media remains served directly by MinIO. |
 | `GUGUM_MEDIA_PREVIEW_MAX_SOURCE_BYTES` | Largest original accepted by the bounded preview worker, default 1 GiB. Larger originals remain available without a browse preview. |
 | `GUGUM_MEDIA_PREVIEW_TIMEOUT_SECONDS` | FFmpeg timeout for one preview variant, default 60 seconds. |
+| `GUGUM_MEDIA_PREVIEW_WORKER_COUNT` | Concurrent FFmpeg preview jobs, clamped from 1 to 4; default 2. The Helm backend defaults reserve 512 MiB and allow 1 GiB for preview processing. |
 | `GUGUM_MEDIA_PREVIEW_BACKFILL_INTERVAL_MS` | Delay between retry/backfill jobs, default 15 minutes. |
 
 Useful local commands:

@@ -3,16 +3,29 @@ package com.gugum.familyservice.memory;
 import java.util.List;
 import java.util.Optional;
 import java.util.Collection;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface MemoryAssetRepository extends JpaRepository<MemoryAsset, String> {
     List<MemoryAsset> findAllByMemoryIdOrderByCreatedAtAsc(Long memoryId);
     Optional<MemoryAsset> findByIdAndMemoryId(String id, Long memoryId);
-    Optional<MemoryAsset> findTopByStatusAndPreviewStatusInOrderByCreatedAtAsc(
-            MemoryAssetStatus status, Collection<PreviewStatus> previewStatuses);
+    List<MemoryAsset> findByStatusAndPreviewStatusInOrderByCreatedAtAsc(
+            MemoryAssetStatus status, Collection<PreviewStatus> previewStatuses, Pageable pageable);
+
+    @Modifying
+    @Transactional
+    @Query("""
+            update MemoryAsset asset
+            set asset.previewStatus = :processing
+            where asset.id = :assetId and asset.status = :status and asset.previewStatus in :claimableStatuses
+            """)
+    int claimPreview(@Param("assetId") String assetId, @Param("status") MemoryAssetStatus status,
+            @Param("claimableStatuses") Collection<PreviewStatus> claimableStatuses,
+            @Param("processing") PreviewStatus processing);
 
     @Query(value = """
             select ranked.id as id, ranked.memory_id as memoryId, ranked.preview_small_object_key as previewObjectKey,
