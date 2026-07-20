@@ -18,7 +18,9 @@ param(
     [string]$ReleaseName = 'gugum',
 
     [ValidateNotNullOrEmpty()]
-    [string]$RemoteDirectory = '/tmp/gugum-images'
+    [string]$RemoteDirectory = '/tmp/gugum-images',
+
+    [string]$SshKeyPath = (Join-Path $env:USERPROFILE '.ssh\gugum-deploy')
 )
 
 Set-StrictMode -Version Latest
@@ -50,7 +52,7 @@ if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$'
     throw "VERSION must be a Docker-compatible semantic version such as 0.1.1 or 0.1.1-rc.1; found '$version'."
 }
 
-foreach ($command in 'docker', 'scp', 'ssh', 'helm', 'kubectl') {
+foreach ($command in 'docker', 'scp', 'ssh', 'ssh-keygen', 'helm', 'kubectl') {
     if (-not (Get-Command $command -ErrorAction SilentlyContinue)) {
         throw "Required command was not found on PATH: $command"
     }
@@ -65,12 +67,8 @@ $artifactsDirectory = Join-Path $repositoryRoot '.deploy-artifacts'
 $backendArchive = Join-Path $artifactsDirectory "gugum-backend-$version-arm64.tar"
 $frontendArchive = Join-Path $artifactsDirectory "gugum-frontend-$version-arm64.tar"
 $chartDirectory = Join-Path $repositoryRoot 'helm\gugum'
-$sshControlPath = Join-Path $env:TEMP "gugum-ssh-$PID"
-$sshConnectionOptions = @(
-    '-o', 'ControlMaster=auto',
-    '-o', 'ControlPersist=10m',
-    '-o', "ControlPath=$sshControlPath"
-)
+$sshPublicKeyPath = "$SshKeyPath.pub"
+$sshKeyOptions = @('-i', $SshKeyPath, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes')
 
 New-Item -ItemType Directory -Path $artifactsDirectory -Force | Out-Null
 
@@ -90,28 +88,39 @@ finally {
     Pop-Location
 }
 
-Write-Host "Opening one SSH connection to $PiTarget (enter the password once if prompted)..."
-$sshMasterStarted = $false
-try {
-    Invoke-ExternalCommand ssh @($sshConnectionOptions + @('-MNf', $PiTarget))
-    $sshMasterStarted = $true
-
-    Write-Host "Copying Gugum $version archives to the Pi..."
-    Invoke-ExternalCommand ssh @($sshConnectionOptions + @($PiTarget, "mkdir -p '$RemoteDirectory'"))
-    Invoke-ExternalCommand scp @($sshConnectionOptions + @($backendArchive, $frontendArchive, "${PiTarget}:$RemoteDirectory/"))
-
-    $remoteBackendArchive = "$RemoteDirectory/gugum-backend-$version-arm64.tar"
-    $remoteFrontendArchive = "$RemoteDirectory/gugum-frontend-$version-arm64.tar"
-    $remoteCommand = "sudo k3s ctr images import '$remoteBackendArchive' && sudo k3s ctr images import '$remoteFrontendArchive' && sudo k3s ctr images ls | grep -E 'gugum-(backend|frontend):$version' && rm -f '$remoteBackendArchive' '$remoteFrontendArchive'"
-
-    Write-Host 'Importing images into the Pi K3s containerd store...'
-    Invoke-ExternalCommand ssh @($sshConnectionOptions + @($PiTarget, $remoteCommand))
+if (-not (Test-Path -LiteralPath $SshKeyPath)) {
+    $sshKeyDirectory = Split-Path -Parent $SshKeyPath
+    New-Item -ItemType Directory -Path $sshKeyDirectory -Force | Out-Null
+    Write-Host "Creating the dedicated deployment key at $SshKeyPath..."
+    Invoke-ExternalCommand ssh-keygen @('-t', 'ed25519', '-f', $SshKeyPath, '-N', '', '-C', 'gugum-deploy')
 }
-finally {
-    if ($sshMasterStarted) {
-        & ssh @sshConnectionOptions -O exit $PiTarget 2>$null
+if (-not (Test-Path -LiteralPath $sshPublicKeyPath)) {
+    throw "Deployment public key was not found: $sshPublicKeyPath"
+}
+
+& ssh @sshKeyOptions -q $PiTarget exit
+$sshKeyAuthorized = $LASTEXITCODE -eq 0
+if (-not $sshKeyAuthorized) {
+    $publicKey = (Get-Content -LiteralPath $sshPublicKeyPath -Raw).Trim()
+    if ($publicKey -match "[\r\n']") {
+        throw "Deployment public key contains an unsupported character: $sshPublicKeyPath"
     }
+
+    $installKeyCommand = "umask 077; mkdir -p ~/.ssh; touch ~/.ssh/authorized_keys; grep -qxF '$publicKey' ~/.ssh/authorized_keys || printf '%s\n' '$publicKey' >> ~/.ssh/authorized_keys"
+    Write-Host "Installing the deployment key on $PiTarget (enter the SSH password once if prompted)..."
+    Invoke-ExternalCommand ssh @('-o', 'PreferredAuthentications=password,keyboard-interactive', '-o', 'PubkeyAuthentication=no', $PiTarget, $installKeyCommand)
 }
+
+Write-Host "Copying Gugum $version archives to the Pi..."
+Invoke-ExternalCommand ssh @($sshKeyOptions + @($PiTarget, "mkdir -p '$RemoteDirectory'"))
+Invoke-ExternalCommand scp @($sshKeyOptions + @($backendArchive, $frontendArchive, "${PiTarget}:$RemoteDirectory/"))
+
+$remoteBackendArchive = "$RemoteDirectory/gugum-backend-$version-arm64.tar"
+$remoteFrontendArchive = "$RemoteDirectory/gugum-frontend-$version-arm64.tar"
+$remoteCommand = "sudo k3s ctr images import '$remoteBackendArchive' && sudo k3s ctr images import '$remoteFrontendArchive' && sudo k3s ctr images ls | grep -E 'gugum-(backend|frontend):$version' && rm -f '$remoteBackendArchive' '$remoteFrontendArchive'"
+
+Write-Host 'Importing images into the Pi K3s containerd store...'
+Invoke-ExternalCommand ssh @($sshKeyOptions + @($PiTarget, $remoteCommand))
 
 Write-Host "Deploying Gugum $version with Helm..."
 Invoke-ExternalCommand helm @(
