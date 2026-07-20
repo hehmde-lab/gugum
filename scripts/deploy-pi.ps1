@@ -53,7 +53,7 @@ if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$'
     throw "VERSION must be a Docker-compatible semantic version such as 0.1.1 or 0.1.1-rc.1; found '$version'."
 }
 
-foreach ($command in 'docker', 'scp', 'ssh', 'ssh-keygen', 'helm', 'kubectl') {
+foreach ($command in 'docker', 'scp', 'ssh', 'ssh-keygen', 'cmd.exe', 'helm', 'kubectl') {
     if (-not (Get-Command $command -ErrorAction SilentlyContinue)) {
         throw "Required command was not found on PATH: $command"
     }
@@ -93,7 +93,9 @@ if (-not (Test-Path -LiteralPath $SshKeyPath)) {
     $sshKeyDirectory = Split-Path -Parent $SshKeyPath
     New-Item -ItemType Directory -Path $sshKeyDirectory -Force | Out-Null
     Write-Host "Creating the dedicated deployment key at $SshKeyPath..."
-    Invoke-ExternalCommand ssh-keygen @('-t', 'ed25519', '-f', $SshKeyPath, '-N', '', '-C', 'gugum-deploy')
+    # Windows PowerShell drops an empty native-process argument. cmd.exe preserves -N "" for ssh-keygen.
+    $sshKeygenCommand = 'ssh-keygen -t ed25519 -f "' + $SshKeyPath + '" -N "" -C gugum-deploy'
+    Invoke-ExternalCommand cmd.exe @('/d', '/c', $sshKeygenCommand)
 }
 if (-not (Test-Path -LiteralPath $sshPublicKeyPath)) {
     throw "Deployment public key was not found: $sshPublicKeyPath"
