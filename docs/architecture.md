@@ -227,8 +227,11 @@ shared-service versions, ingress infrastructure, and backup procedures.
 - Local Kind host ports remain `8080` and `8443` when configured by the platform.
 - The Pi LAN contract uses `http://hehmde-pi.local` with `GUGUM_MEDIA_PUBLIC_PATH_PREFIX=/media`, so direct signed
   uploads and downloads stay on the local cluster without a media subdomain. A Kind override may use its mapped port.
-- After building `gugum-backend:latest` and `gugum-frontend:latest`, load both with `kind load docker-image`, install
-  the chart with the Kind values override, then wait for both rollouts before browser verification.
+- `VERSION` is the shared frontend/backend release tag for Pi deployments. `scripts/deploy-pi.ps1` builds both ARM64
+  images, imports them into the Pi's K3s image store, and upgrades the Gugum chart using that exact immutable tag.
+  This prevents a restarted Pod from silently reusing a cached `latest` image. For Kind, load both versioned images
+  with `kind load docker-image`, install the chart with the Kind values override, then wait for both rollouts before
+  browser verification.
 
 ## Known gaps and change guidance
 

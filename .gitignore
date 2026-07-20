@@ -30,6 +30,7 @@ local-storage/
 *.log
 *.tmp
 *.temp
+.deploy-artifacts/
 
 # Gradle
 .gradle/

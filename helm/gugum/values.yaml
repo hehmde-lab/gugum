@@ -7,7 +7,7 @@ application:
     replicas: 1
     image:
       repository: gugum-backend
-      tag: latest
+      tag: 0.1.0
       pullPolicy: IfNotPresent
     podAnnotations: {}
     podLabels: {}
@@ -55,7 +55,7 @@ application:
     replicas: 1
     image:
       repository: gugum-frontend
-      tag: latest
+      tag: 0.1.0
       pullPolicy: IfNotPresent
     podAnnotations: {}
     podLabels: {}

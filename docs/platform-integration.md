@@ -43,9 +43,11 @@ the `/media` prefix, forward the unchanged query string, HTTP method, and body t
 `Host` header. Those details preserve the S3 canonical request used by the signed URL. The route must expose only
 signed object requests; the bucket remains private.
 
-After platform administrator and Gugum application/TLS Secrets have been supplied, build and import the ARM64 Gugum
-workload images into the Pi before installing the application chart. The full commands are in
-[`helm/gugum/README.md`](../helm/gugum/README.md). The top-level platform chart creates the Gugum namespace, platform
+After platform administrator and Gugum application/TLS Secrets have been supplied, run
+`scripts/deploy-pi.ps1 -PiTarget <pi-user>@hehmde-pi.local` from the Gugum repository. It builds both ARM64 workload
+images from the shared `VERSION` tag, imports them into the Pi's K3s image store, and upgrades the application chart
+with those exact tags. The full prerequisites and options are in [`helm/gugum/README.md`](../helm/gugum/README.md).
+The top-level platform chart creates the Gugum namespace, platform
 contract, restricted credentials, and idempotent onboarding resources:
 
 ```bash

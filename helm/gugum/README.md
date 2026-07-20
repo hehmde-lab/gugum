@@ -4,24 +4,28 @@ This chart installs only the Gugum frontend and backend in the `gugum` namespace
 `home-platform` chart supplies the namespace, restricted credentials, non-secret platform contract, database/bucket
 onboarding, and ingress. This chart does not create Secrets, provisioning Jobs, or platform resources.
 
-## Build images for the Raspberry Pi
+## Deploy a versioned release to the Raspberry Pi
 
-The default image names are deliberately local: `gugum-backend:latest` and `gugum-frontend:latest`. Build ARM64 OCI
-archives on the PC from the repository root, then import them into the Pi's K3s image store before installing or
-upgrading this chart:
+`VERSION` is the shared image-release version for the frontend and backend. Change it intentionally before a new
+deployment. `scripts/deploy-pi.ps1` builds both Linux ARM64 OCI archives with that immutable tag, copies them to the
+Pi, imports them into K3s containerd, and upgrades Helm with exactly those tags. This prevents K3s from reusing a
+cached `latest` image.
+
+From the repository root, run:
 
 ```powershell
-docker buildx build --platform linux/arm64 --tag gugum-backend:latest --output type=oci,dest=gugum-backend-arm64.tar backend
-docker buildx build --platform linux/arm64 --tag gugum-frontend:latest --output type=oci,dest=gugum-frontend-arm64.tar frontend
-scp .\gugum-backend-arm64.tar .\gugum-frontend-arm64.tar <pi-user>@<pi-host>:/tmp/
-ssh <pi-user>@<pi-host> "sudo k3s ctr images import /tmp/gugum-backend-arm64.tar && sudo k3s ctr images import /tmp/gugum-frontend-arm64.tar && rm /tmp/gugum-backend-arm64.tar /tmp/gugum-frontend-arm64.tar"
+.\scripts\deploy-pi.ps1 -PiTarget <pi-user>@hehmde-pi.local
 ```
 
-Verify the exact tags on the Pi:
+If the platform kubeconfig has a different path, pass it explicitly:
 
-```bash
-sudo k3s ctr images ls | grep -E 'gugum-(backend|frontend):latest'
+```powershell
+.\scripts\deploy-pi.ps1 -PiTarget <pi-user>@hehmde-pi.local -Kubeconfig C:\path\to\home-platform.yaml
 ```
+
+The script requires Docker Desktop with Buildx, OpenSSH `scp`/`ssh`, Helm, and kubectl. It waits for both rollouts and
+prints the image tags actually configured on the deployments. OCI archives are kept only locally in the ignored
+`.deploy-artifacts/` directory; successfully imported Pi copies are removed.
 
 ## Install
 

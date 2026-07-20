@@ -47,4 +47,15 @@ Set-Location ..\frontend
 npm run build
 ```
 
+## Deploy to the Raspberry Pi
+
+`VERSION` is the shared immutable image tag for a frontend/backend release. Update it for a new release, then run:
+
+```powershell
+.\scripts\deploy-pi.ps1 -PiTarget <pi-user>@hehmde-pi.local
+```
+
+The script builds Linux ARM64 images, imports them into the Pi K3s image store, and upgrades Helm with that exact
+version. See the [Helm deployment guide](helm/gugum/README.md) for prerequisites and options.
+
 For a Kind cluster, follow the complete [Kubernetes guide](k8s/README.md). A Kind node has a separate image store, so locally built backend images must be loaded with `kind load docker-image` before the deployment can use them.
