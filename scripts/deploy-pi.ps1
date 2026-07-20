@@ -110,8 +110,8 @@ if (-not $sshKeyAuthorized) {
     }
 
     $installKeyCommand = "umask 077; mkdir -p ~/.ssh; touch ~/.ssh/authorized_keys; grep -qxF '$publicKey' ~/.ssh/authorized_keys || printf '%s\n' '$publicKey' >> ~/.ssh/authorized_keys"
-    Write-Host "Installing the deployment key on $PiTarget (enter the SSH password once if prompted)..."
-    Invoke-ExternalCommand ssh @('-o', 'PreferredAuthentications=password,keyboard-interactive', '-o', 'PubkeyAuthentication=no', $PiTarget, $installKeyCommand)
+    Write-Host "Installing the deployment key on $PiTarget (use the existing SSH authentication if prompted)..."
+    Invoke-ExternalCommand ssh @($PiTarget, $installKeyCommand)
 }
 
 Write-Host "Copying Gugum $version archives to the Pi..."

@@ -24,10 +24,11 @@ If the platform kubeconfig has a different path, pass it explicitly:
 ```
 
 The script requires Docker Desktop with Buildx, OpenSSH `scp`/`ssh`, Helm, and kubectl. On its first run it creates a
-dedicated unencrypted deployment key at `~/.ssh/gugum-deploy` and asks for the Pi SSH password once to add its public
-key to the Pi account. Later `ssh` and `scp` commands use that key non-interactively; no password is stored or passed
-on a command line. Pass `-SshKeyPath` to use a different already-authorized key. It waits for both rollouts and prints
-the image tags actually configured on the deployments. OCI archives are kept only locally in the ignored
+dedicated unencrypted deployment key at `~/.ssh/gugum-deploy` and uses your existing SSH authentication once to add
+its public key to the Pi account. That can be a password or an existing SSH key, depending on the Pi configuration.
+Later `ssh` and `scp` commands use the deployment key non-interactively; no password is stored or passed on a command
+line. Pass `-SshKeyPath` to use a different already-authorized key. It waits for both rollouts and prints the image
+tags actually configured on the deployments. OCI archives are kept only locally in the ignored
 `.deploy-artifacts/` directory; successfully imported Pi copies are removed.
 
 ## Install
