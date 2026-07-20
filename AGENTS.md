@@ -43,7 +43,7 @@ The repository currently contains:
 - Family images and videos are stored in the platform MinIO service, not MySQL. Gugum never mounts or directly manages the platform storage directories.
 - MinIO owns its data directory; no FTP, SMB, NFS, or other process may modify MinIO object files directly.
 - The reusable local Kind cluster, host storage mounts, ingress controller, TLS, and network configuration are managed by the `home-platform` workspace. Platform ingress uses one shared host, routing Gugum at `/gugum`, its API at `/gugum/api`, and signed media at `/media` without exposing the bucket publicly.
-- Local browser access is `http://hehmde-pi.local:8080/gugum`; public access is `https://hehmde.com/gugum`. Signed media uses `https://hehmde.com/media`; the bucket remains private and only signed URLs grant object access.
+- Local browser access is `http://hehmde-pi.local/gugum`; public access is `https://hehmde.com/gugum`. Signed media uses `https://hehmde.com/media`; the bucket remains private and only signed URLs grant object access.
 - Keep deployment decisions compatible with containerized, self-hosted environments.
 
 ## Working conventions

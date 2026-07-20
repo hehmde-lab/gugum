@@ -218,15 +218,15 @@ shared-service versions, ingress infrastructure, and backup procedures.
 - `gugum-platform-secret` supplies `MYSQL_USERNAME`, `MYSQL_PASSWORD`, `MINIO_ACCESS_KEY`, and `MINIO_SECRET_KEY`.
   Platform administrator credentials never enter the Gugum namespace.
 - `home-platform` owns the ingress manifests, TLS Secret references, and Traefik middleware. It exposes one host:
-  `http://hehmde-pi.local:8080` on the LAN and `https://hehmde.com` publicly. Gugum is served at `/gugum`, its API at
+  `http://hehmde-pi.local` on the LAN and `https://hehmde.com` publicly. Gugum is served at `/gugum`, its API at
   `/gugum/api`, and signed media at `/media`. The frontend proxies the API over cluster networking. A browser receives
   signed media URLs such as
   `https://hehmde.com/media/gugum-media/...`. The media route removes `/media` before forwarding to MinIO while
   preserving the request host, method, body, and query string; this is required for the original S3 signature to
   remain valid. No public `media.hehmde.com` route exists.
 - Local Kind host ports remain `8080` and `8443` when configured by the platform.
-- The platform-owned Kind contract uses `http://hehmde-pi.local:8080` with `GUGUM_MEDIA_PUBLIC_PATH_PREFIX=/media`,
-  so direct signed uploads and downloads stay on the local cluster without a media subdomain.
+- The Pi LAN contract uses `http://hehmde-pi.local` with `GUGUM_MEDIA_PUBLIC_PATH_PREFIX=/media`, so direct signed
+  uploads and downloads stay on the local cluster without a media subdomain. A Kind override may use its mapped port.
 - After building `gugum-backend:latest` and `gugum-frontend:latest`, load both with `kind load docker-image`, install
   the chart with the Kind values override, then wait for both rollouts before browser verification.
 

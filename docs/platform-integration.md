@@ -21,9 +21,9 @@ credentials.
 | MinIO endpoint | `http://minio.platform.svc.cluster.local:9000` |
 | LAN Gugum endpoint | `http://hehmde-pi.local/gugum` |
 | Public Gugum endpoint | `https://hehmde.com/gugum` |
-| LAN Gugum API route | `http://hehmde-pi.local:8080/gugum/api` |
+| LAN Gugum API route | `http://hehmde-pi.local/gugum/api` |
 | Public Gugum API route | `https://hehmde.com/gugum/api` |
-| LAN signed-media route | `http://hehmde-pi.local:8080/media` |
+| LAN signed-media route | `http://hehmde-pi.local/media` |
 | Public signed-media route | `https://hehmde.com/media` |
 
 The `home-platform` chart creates `gugum/gugum-platform-secret` when it is absent, with `MYSQL_USERNAME`,
@@ -37,7 +37,7 @@ The platform ingress strips the `/gugum` prefix before forwarding to the `gugum-
 serves the SPA and proxies browser-facing `/api/*` requests to the cluster-internal `gugum-backend` Service.
 
 The platform contract must set `GUGUM_MEDIA_PUBLIC_ENDPOINT` to the shared origin (`https://hehmde.com` in
-production, `http://hehmde-pi.local:8080` for Kind) and `GUGUM_MEDIA_PUBLIC_PATH_PREFIX=/media`. Gugum signs the
+production, `http://hehmde-pi.local` for the Pi LAN ingress) and `GUGUM_MEDIA_PUBLIC_PATH_PREFIX=/media`. Gugum signs the
 MinIO path without that prefix and publishes the URL under `/media`. The `/media` ingress route must remove exactly
 the `/media` prefix, forward the unchanged query string, HTTP method, and body to MinIO, and preserve the incoming
 `Host` header. Those details preserve the S3 canonical request used by the signed URL. The route must expose only
