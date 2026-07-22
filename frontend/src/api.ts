@@ -159,8 +159,8 @@ export const api = {
     if (options.cursor) query.set('cursor', options.cursor);
     return request<MemoryPreviewChunk>(`/api/collections/${collectionId}/memories/previews?${query}`, { signal }, token);
   },
-  listAlbumMemorySelection(token: string, collectionId: number, albumId: number) {
-    return request<number[]>(`/api/collections/${collectionId}/memories/selection?albumId=${encodeURIComponent(albumId)}`, {}, token);
+  listAlbumMemorySelection(token: string, collectionId: number, albumId: number, signal?: AbortSignal) {
+    return request<number[]>(`/api/collections/${collectionId}/memories/selection?albumId=${encodeURIComponent(albumId)}`, { signal }, token);
   },
   listDeletedMemories(token: string, collectionId: number) {
     return request<DeletedMemory[]>(`/api/collections/${collectionId}/memories/deleted`, {}, token);
