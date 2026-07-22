@@ -69,7 +69,7 @@ Acceptance criteria:
 - Selecting a preview opens a large viewer that stays within the viewport, with a blurred version of the selected media behind it.
 - The viewer shows the memory description when provided, creator, attached media, and relevant download and deletion actions.
 - A contributor can update the memory name and optional description directly in the viewer; changes save when a field loses focus, and a view-only user cannot edit them.
-- The viewer uses only left/right navigation controls for neighbouring memories and shows blurred previews of those memories beside the current media.
+- The viewer uses left/right navigation controls for neighbouring memories on desktop and a seamless horizontal finger swipe on mobile. Mobile does not show navigation arrows; blurred previews of neighbouring memories appear beside the current media while swiping.
 - The viewer closes with its visible close control, `Escape`, or a click outside it.
 
 ## US-04: Focused creation and access dialogs

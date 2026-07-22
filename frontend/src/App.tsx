@@ -439,13 +439,15 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
   const touchPoints = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ distance: number; zoom: number }>();
   const imageDrag = useRef<{ pointerId: number; x: number; y: number; panX: number; panY: number }>();
+  const memorySwipe = useRef<{ pointerId: number; x: number; y: number }>();
+  const [swipeOffset, setSwipeOffset] = useState(0);
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [onClose]);
 
-  useEffect(() => { setImageZoom(1); setZoomOrigin({ x: 50, y: 50 }); setImagePan({ x: 0, y: 0 }); }, [memory.id, selectedAssetId]);
+  useEffect(() => { setImageZoom(1); setZoomOrigin({ x: 50, y: 50 }); setImagePan({ x: 0, y: 0 }); memorySwipe.current = undefined; setSwipeOffset(0); }, [memory.id, selectedAssetId]);
   useEffect(() => { if (immersiveView) { setImageZoom(1); setImagePan({ x: 0, y: 0 }); } }, [immersiveView]);
   useEffect(() => { setTitle(memory.title); setDescription(memory.description ?? ''); setDetailsError(undefined); setImmersiveView(false); }, [memory.id]);
   useEffect(() => { resizeDescription(); }, [description]);
@@ -532,6 +534,42 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
   const endImageDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     if (imageDrag.current?.pointerId === event.pointerId) imageDrag.current = undefined;
   };
+  const startMemorySwipe = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== 'touch' || window.matchMedia('(max-width: 700px)').matches === false) return;
+    if (touchPoints.current.size !== 1 || imageZoom !== 1) {
+      memorySwipe.current = undefined;
+      setSwipeOffset(0);
+      return;
+    }
+    memorySwipe.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+  };
+  const moveMemorySwipe = (event: React.PointerEvent<HTMLDivElement>) => {
+    const swipe = memorySwipe.current;
+    if (!swipe || swipe.pointerId !== event.pointerId) return;
+    if (touchPoints.current.size !== 1 || imageZoom !== 1) {
+      memorySwipe.current = undefined;
+      setSwipeOffset(0);
+      return;
+    }
+    const horizontalDistance = event.clientX - swipe.x;
+    if (Math.abs(horizontalDistance) <= Math.abs(event.clientY - swipe.y)) return;
+    setSwipeOffset(Math.max(-88, Math.min(88, horizontalDistance)));
+  };
+  const endMemorySwipe = (event: React.PointerEvent<HTMLDivElement>) => {
+    const swipe = memorySwipe.current;
+    if (!swipe || swipe.pointerId !== event.pointerId) return;
+    memorySwipe.current = undefined;
+    const horizontalDistance = event.clientX - swipe.x;
+    const threshold = Math.min(96, event.currentTarget.clientWidth * .18);
+    const isHorizontalSwipe = Math.abs(horizontalDistance) >= threshold
+      && Math.abs(horizontalDistance) > Math.abs(event.clientY - swipe.y);
+    setSwipeOffset(0);
+    if (!isHorizontalSwipe || imageZoom !== 1) return;
+    if (horizontalDistance > 0 && previousMemory) onSelectMemory(previousMemory);
+    if (horizontalDistance < 0 && nextMemory) onSelectMemory(nextMemory);
+  };
+  const activeMediaClassName = swipeOffset === 0 ? 'memory-viewer-active-media' : 'memory-viewer-active-media is-swiping';
+  const activeMediaStyle = { '--viewer-swipe-offset': `${swipeOffset}px` } as React.CSSProperties;
   function resizeDescription(element = descriptionInput.current) {
     if (!element) return;
     element.style.height = 'auto';
@@ -551,13 +589,13 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
       <button type="button" className="memory-viewer-immersive-toggle" onClick={() => setImmersiveView((current) => !current)} aria-label={immersiveView ? 'Повернути деталі спогаду' : 'Переглянути зображення без деталей'} title={immersiveView ? 'Повернути деталі' : 'На весь екран'}><ExpandIcon expanded={immersiveView} /></button>
       <button type="button" className="memory-viewer-close" onClick={onClose} aria-label="Закрити перегляд спогаду">×</button>
       <div className="memory-viewer-content">
-        <div className="memory-viewer-media">
+        <div className="memory-viewer-media" onPointerDown={startMemorySwipe} onPointerMove={moveMemorySwipe} onPointerUp={endMemorySwipe} onPointerCancel={() => { memorySwipe.current = undefined; setSwipeOffset(0); }}>
           {previousMemory && <div className="memory-viewer-adjacent previous" aria-hidden="true">{browseUrl(previewAsset(previousMemory)) ? <img src={browseUrl(previewAsset(previousMemory))} alt="" /> : <span />}</div>}
-          {activeAsset?.contentType.startsWith('image/') && activeAsset.viewUrl ? <div ref={activeMedia} className="memory-viewer-active-media" aria-label="Масштабування зображення коліщатком миші або жестом двома пальцями" onPointerDown={(event) => { startTouchZoom(event); startImageDrag(event); }} onPointerMove={(event) => { moveTouchZoom(event); moveImageDrag(event); }} onPointerUp={(event) => { endTouchZoom(event); endImageDrag(event); }} onPointerCancel={(event) => { endTouchZoom(event); endImageDrag(event); }}>
+          {activeAsset?.contentType.startsWith('image/') && activeAsset.viewUrl ? <div ref={activeMedia} className={activeMediaClassName} style={activeMediaStyle} aria-label="Масштабування зображення коліщатком миші або жестом двома пальцями" onPointerDown={(event) => { startTouchZoom(event); startImageDrag(event); }} onPointerMove={(event) => { moveTouchZoom(event); moveImageDrag(event); }} onPointerUp={(event) => { endTouchZoom(event); endImageDrag(event); }} onPointerCancel={(event) => { endTouchZoom(event); endImageDrag(event); }}>
             {activeAsset.previewUrl && <img className="memory-viewer-preview-image" src={activeAsset.previewUrl} alt="" aria-hidden="true" />}
             <img ref={fullImage} className={originalImageLoaded ? 'memory-viewer-full-image is-loaded' : 'memory-viewer-full-image'} draggable={false} src={activeAsset.viewUrl} alt={activeAsset.filename} decoding="async" onLoad={() => setOriginalImageLoaded(true)} onError={() => onRefreshAsset(memory, activeAsset)} style={{ cursor: imageZoom > 1 ? 'grab' : 'zoom-in', transform: `translate(${imagePan.x}px, ${imagePan.y}px) scale(${imageZoom})`, transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%` }} />
           </div>
-            : activeAsset?.viewUrl ? <div className="memory-viewer-active-media"><video className="memory-viewer-full-video" controls autoPlay playsInline preload="metadata" src={activeAsset.viewUrl} onError={() => onRefreshAsset(memory, activeAsset)} /></div>
+            : activeAsset?.viewUrl ? <div className={activeMediaClassName} style={activeMediaStyle}><video className="memory-viewer-full-video" controls autoPlay playsInline preload="metadata" src={activeAsset.viewUrl} onError={() => onRefreshAsset(memory, activeAsset)} /></div>
               : <div className="memory-viewer-empty">У цьому спогаді ще немає готового медіа.</div>}
           {nextMemory && <div className="memory-viewer-adjacent next" aria-hidden="true">{browseUrl(previewAsset(nextMemory)) ? <img src={browseUrl(previewAsset(nextMemory))} alt="" /> : <span />}</div>}
           {previousMemory && <button type="button" className="memory-viewer-nav previous" onClick={() => onSelectMemory(previousMemory)} aria-label="Попередній спогад">‹</button>}
