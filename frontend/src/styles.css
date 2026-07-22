@@ -494,3 +494,10 @@ h1, h2 { color: #302b4c; font-family: Georgia, 'Times New Roman', serif; letter-
 .album-add-action:focus-visible { outline: 3px solid #b8c2ff; outline-offset: 2px; }
 .album-add-action svg { width: 1.2rem; height: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 700px) { .album-add-action { width: 2rem; height: 2rem; border-radius: .65rem .85rem .6rem .78rem; }.album-add-action svg { width: 1.05rem; height: 1.05rem; } }
+
+/* While browsing, the date marker is enough context; keep the actual slider chrome out of the memory grid. */
+.memory-grid-slider { top: .85rem; right: .85rem; bottom: auto; display: block; width: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; cursor: default; pointer-events: none; backdrop-filter: none; }
+.memory-grid-slider.is-visible { pointer-events: none; }
+.memory-grid-period { position: static; display: block; padding: .42rem .68rem; }
+.memory-grid-scroll-track { display: none; }
+@media (max-width: 700px) { .memory-grid-slider { top: .65rem; right: .55rem; width: auto; padding: 0; }.memory-grid-period { padding: .36rem .55rem; } }
