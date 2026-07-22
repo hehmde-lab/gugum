@@ -4,6 +4,7 @@ import { api, Album, AlbumSummary, AlbumSummaryPage, ApiError, Asset, Collection
 const sessionStorageKey = 'gugum-session';
 const navigationStorageKey = 'gugum-navigation';
 const formatDate = (value: string) => new Intl.DateTimeFormat('uk-UA', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+const formatMonthYear = (value: string) => new Intl.DateTimeFormat('uk-UA', { month: 'long', year: 'numeric' }).format(new Date(value));
 const formatSize = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} МБ`;
 const desktopAlbumsPerPage = 4;
 const mobileViewportQuery = '(max-width: 700px)';
@@ -316,7 +317,7 @@ function MemoryPreview({ memory, asset, onOpen, onDownload, onDelete, selected, 
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     if (cancelled) window.dispatchEvent(new Event('gugum-memory-drag-end'));
   };
-  return <article ref={cardRef} className={`${draggable ? 'memory-preview-card draggable-memory' : 'memory-preview-card'}${isSending ? ' memory-is-sending' : ''}`} draggable={useNativeDrag} onContextMenu={(event) => { if (draggable) event.preventDefault(); }} onPointerDown={beginTouchDrag} onPointerMove={moveTouchDrag} onPointerUp={endTouchDrag} onPointerCancel={(event) => endTouchDrag(event, true)} onDragStart={(event) => { setIsSending(true); const dragImage = document.createElement('canvas'); dragImage.width = 1; dragImage.height = 1; event.dataTransfer.setDragImage(dragImage, 0, 0); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(memory.id)); window.dispatchEvent(new CustomEvent<Memory>('gugum-memory-drag', { detail: memory })); window.dispatchEvent(new CustomEvent<MemoryTouchDrag>('gugum-memory-drag-preview', { detail: { memory, x: event.clientX, y: event.clientY } })); onDragStart?.(); }} onDragEnd={() => { setIsSending(false); window.dispatchEvent(new Event('gugum-memory-drag-end')); }}>
+  return <article ref={cardRef} className={`${draggable ? 'memory-preview-card draggable-memory' : 'memory-preview-card'}${isSending ? ' memory-is-sending' : ''}`} data-memory-created-at={memory.createdAt} draggable={useNativeDrag} onContextMenu={(event) => { if (draggable) event.preventDefault(); }} onPointerDown={beginTouchDrag} onPointerMove={moveTouchDrag} onPointerUp={endTouchDrag} onPointerCancel={(event) => endTouchDrag(event, true)} onDragStart={(event) => { setIsSending(true); const dragImage = document.createElement('canvas'); dragImage.width = 1; dragImage.height = 1; event.dataTransfer.setDragImage(dragImage, 0, 0); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(memory.id)); window.dispatchEvent(new CustomEvent<Memory>('gugum-memory-drag', { detail: memory })); window.dispatchEvent(new CustomEvent<MemoryTouchDrag>('gugum-memory-drag-preview', { detail: { memory, x: event.clientX, y: event.clientY } })); onDragStart?.(); }} onDragEnd={() => { setIsSending(false); window.dispatchEvent(new Event('gugum-memory-drag-end')); }}>
     {onToggleSelection && <button type="button" className={selected ? 'memory-selection-toggle selected' : 'memory-selection-toggle'} onClick={(event) => { event.stopPropagation(); onToggleSelection(); }} aria-label={selected ? `Прибрати спогад ${memory.title} з вибраних` : `Додати спогад ${memory.title} до вибраних`} aria-pressed={selected} title={selected ? 'Прибрати з вибраних' : 'Вибрати спогад'}><span aria-hidden="true">✓</span></button>}
     <button type="button" className="memory-preview-open" onClick={onOpen} aria-label={`Відкрити спогад ${memory.title}`}>
       <span className="memory-preview-image">
@@ -360,11 +361,28 @@ function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMe
   const sliderDrag = useRef<{ pointerId: number; startY: number; startScrollTop: number } | undefined>(undefined);
   const didSwipe = useRef(false);
   const scrollTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const sliderHideTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [scrollProgress, setScrollProgress] = useState(0);
-  const thumbHeightPercent = 15; // Thumb takes 15% of track
+  const [sliderVisible, setSliderVisible] = useState(false);
+  const [visiblePeriod, setVisiblePeriod] = useState('');
+
+  const revealSlider = () => {
+    const grid = gridRef.current;
+    if (!grid || grid.scrollHeight <= grid.clientHeight + 1) return;
+    setSliderVisible(true);
+    if (sliderHideTimeout.current) clearTimeout(sliderHideTimeout.current);
+    sliderHideTimeout.current = setTimeout(() => setSliderVisible(false), 1200);
+  };
+
+  useEffect(() => () => {
+    if (scrollTimeout.current) clearTimeout(scrollTimeout.current);
+    if (sliderHideTimeout.current) clearTimeout(sliderHideTimeout.current);
+  }, []);
+
   const scrollByPage = (direction: number, behavior: ScrollBehavior = 'smooth') => {
     const grid = gridRef.current;
     if (!grid) return;
+    revealSlider();
     grid.scrollBy({ top: grid.clientHeight * direction, behavior });
   };
 
@@ -386,11 +404,16 @@ function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMe
     if (!gridRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = gridRef.current;
     const maxScroll = scrollHeight - clientHeight;
+    const visibleMemory = Array.from(gridRef.current.querySelectorAll<HTMLElement>('[data-memory-created-at]'))
+      .find((memory) => memory.offsetTop + memory.offsetHeight > scrollTop + 4);
+    if (visibleMemory?.dataset.memoryCreatedAt) setVisiblePeriod(formatMonthYear(visibleMemory.dataset.memoryCreatedAt));
     if (maxScroll <= 0) {
       setScrollProgress(0);
       return;
     }
-    const trackHeight = 100 - thumbHeightPercent;
+    const trackHeightInPixels = scrollTrackRef.current?.getBoundingClientRect().height ?? 0;
+    const thumbHeightInPixels = scrollThumbRef.current?.getBoundingClientRect().height ?? 0;
+    const trackHeight = trackHeightInPixels > 0 ? Math.max(0, 100 - (thumbHeightInPixels / trackHeightInPixels) * 100) : 0;
     const rawProgress = (scrollTop / maxScroll) * 100;
     const constrainedProgress = Math.min(rawProgress, trackHeight);
     setScrollProgress(constrainedProgress);
@@ -401,6 +424,8 @@ function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMe
     if (!event.isPrimary || !grid) return;
     event.preventDefault();
     event.stopPropagation();
+    revealSlider();
+    updateScrollProgress();
     sliderDrag.current = { pointerId: event.pointerId, startY: event.clientY, startScrollTop: grid.scrollTop };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -414,6 +439,7 @@ function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMe
     const trackTravel = track.getBoundingClientRect().height - thumb.getBoundingClientRect().height;
     const maxScroll = grid.scrollHeight - grid.clientHeight;
     if (trackTravel <= 0 || maxScroll <= 0) return;
+    revealSlider();
     grid.scrollTo({ top: drag.startScrollTop + ((event.clientY - drag.startY) / trackTravel) * maxScroll, behavior: 'auto' });
   };
 
@@ -427,19 +453,21 @@ function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMe
     const grid = gridRef.current;
     if (!grid) return;
     event.preventDefault();
+    revealSlider();
     grid.scrollBy({ top: event.deltaY, behavior: 'auto' });
   };
 
   const handleGridScroll = () => {
     const grid = gridRef.current;
     if (!grid) return;
+    revealSlider();
     if (scrollTimeout.current) clearTimeout(scrollTimeout.current);
     scrollTimeout.current = setTimeout(updateScrollProgress, 50);
     updateScrollProgress();
     if (hasMore && !loadingMore && !loadError && grid.scrollHeight - grid.scrollTop - grid.clientHeight <= grid.clientHeight) onNearEnd?.();
   };
   return <div className="memory-grid-window" onPointerDown={(event) => { if (!event.isPrimary) return; didSwipe.current = false; dragStart.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY }; }} onPointerUp={(event) => { const start = dragStart.current; dragStart.current = undefined; if (!start || start.pointerId !== event.pointerId) return; const horizontalDistance = event.clientX - start.x; if (Math.abs(horizontalDistance) < 48 || Math.abs(horizontalDistance) < Math.abs(event.clientY - start.y)) return; didSwipe.current = true; scrollByPage(horizontalDistance > 0 ? -1 : 1); }} onPointerCancel={() => { dragStart.current = undefined; }} onClickCapture={(event) => { if (!didSwipe.current) return; event.preventDefault(); event.stopPropagation(); didSwipe.current = false; }}><div className="all-memories-grid memory-grid-page" ref={gridRef} onScroll={handleGridScroll}>{items.map(({ memory, asset }) => <MemoryPreview key={asset?.id ?? `memory-${memory.id}`} memory={memory} asset={asset} onOpen={() => onOpen(memory, asset)} onDownload={onDownload} onDelete={canDelete ? () => onDelete(memory) : undefined} selected={selectedMemoryIds.has(memory.id)} onToggleSelection={() => onToggleSelection(memory.id)} draggable={canDelete} onDragStart={() => onDragMemory?.(memory)} />)}{loadingMore && Array.from({ length: 12 }, (_, index) => <span className="memory-loading-placeholder" key={`loading-${index}`} aria-hidden="true" />)}{loadError && <div className="memory-feed-retry"><span>{loadError}</span><button type="button" onClick={onRetry}>Повторити</button></div>}</div>
-    <div className="memory-grid-slider" aria-label="Гортання спогадів" onWheel={scrollFromSlider} onPointerDown={beginSliderDrag} onPointerMove={moveSliderDrag} onPointerUp={endSliderDrag} onPointerCancel={endSliderDrag}><div className="memory-grid-scroll-track" ref={scrollTrackRef}><div className="memory-grid-scroll-thumb" ref={scrollThumbRef} style={{ top: `${scrollProgress}%` }} /></div></div>
+    <div className={sliderVisible ? 'memory-grid-slider is-visible' : 'memory-grid-slider'} aria-hidden={!sliderVisible} aria-label="Гортання спогадів" onWheel={scrollFromSlider} onPointerDown={beginSliderDrag} onPointerMove={moveSliderDrag} onPointerUp={endSliderDrag} onPointerCancel={endSliderDrag}><span className="memory-grid-period" aria-live="polite">{visiblePeriod}</span><div className="memory-grid-scroll-track" ref={scrollTrackRef}><div className="memory-grid-scroll-thumb" ref={scrollThumbRef} style={{ top: `${scrollProgress}%` }} /></div></div>
   </div>;
 }
 
