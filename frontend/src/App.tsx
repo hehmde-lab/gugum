@@ -367,8 +367,6 @@ function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMe
   const [visiblePeriod, setVisiblePeriod] = useState('');
 
   const revealSlider = () => {
-    const grid = gridRef.current;
-    if (!grid || grid.scrollHeight <= grid.clientHeight + 1) return;
     setSliderVisible(true);
     if (sliderHideTimeout.current) clearTimeout(sliderHideTimeout.current);
     sliderHideTimeout.current = setTimeout(() => setSliderVisible(false), 1200);
@@ -383,6 +381,7 @@ function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMe
     const grid = gridRef.current;
     if (!grid) return;
     revealSlider();
+    updateScrollProgress();
     grid.scrollBy({ top: grid.clientHeight * direction, behavior });
   };
 
@@ -404,8 +403,9 @@ function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMe
     if (!gridRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = gridRef.current;
     const maxScroll = scrollHeight - clientHeight;
+    const gridTop = gridRef.current.getBoundingClientRect().top;
     const visibleMemory = Array.from(gridRef.current.querySelectorAll<HTMLElement>('[data-memory-created-at]'))
-      .find((memory) => memory.offsetTop + memory.offsetHeight > scrollTop + 4);
+      .find((memory) => memory.getBoundingClientRect().bottom > gridTop + 4);
     if (visibleMemory?.dataset.memoryCreatedAt) setVisiblePeriod(formatMonthYear(visibleMemory.dataset.memoryCreatedAt));
     if (maxScroll <= 0) {
       setScrollProgress(0);
