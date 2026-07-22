@@ -432,6 +432,7 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
   const [savingDetails, setSavingDetails] = useState(false);
   const [detailsError, setDetailsError] = useState<string>();
   const [immersiveView, setImmersiveView] = useState(false);
+  const [originalImageLoaded, setOriginalImageLoaded] = useState(false);
   const descriptionInput = useRef<HTMLTextAreaElement>(null);
   const activeMedia = useRef<HTMLDivElement>(null);
   const fullImage = useRef<HTMLImageElement>(null);
@@ -451,6 +452,7 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
 
   const readyAssets = memory.assets.filter((asset) => asset.status === 'READY');
   const activeAsset = readyAssets.find((asset) => asset.id === selectedAssetId) ?? readyAssets.find((asset) => asset.viewUrl) ?? readyAssets[0];
+  useEffect(() => { setOriginalImageLoaded(false); }, [memory.id, selectedAssetId, activeAsset?.viewUrl]);
   const selectedMemoryIndex = memories.findIndex((candidate) => candidate.id === memory.id);
   const previousMemory = selectedMemoryIndex > 0 ? memories[selectedMemoryIndex - 1] : undefined;
   const nextMemory = selectedMemoryIndex >= 0 && selectedMemoryIndex < memories.length - 1 ? memories[selectedMemoryIndex + 1] : undefined;
@@ -551,7 +553,10 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
       <div className="memory-viewer-content">
         <div className="memory-viewer-media">
           {previousMemory && <div className="memory-viewer-adjacent previous" aria-hidden="true">{browseUrl(previewAsset(previousMemory)) ? <img src={browseUrl(previewAsset(previousMemory))} alt="" /> : <span />}</div>}
-          {activeAsset?.contentType.startsWith('image/') && activeAsset.viewUrl ? <div ref={activeMedia} className="memory-viewer-active-media" aria-label="Масштабування зображення коліщатком миші або жестом двома пальцями" onPointerDown={(event) => { startTouchZoom(event); startImageDrag(event); }} onPointerMove={(event) => { moveTouchZoom(event); moveImageDrag(event); }} onPointerUp={(event) => { endTouchZoom(event); endImageDrag(event); }} onPointerCancel={(event) => { endTouchZoom(event); endImageDrag(event); }}><img ref={fullImage} className="memory-viewer-full-image" draggable={false} src={activeAsset.viewUrl} alt={activeAsset.filename} onError={() => onRefreshAsset(memory, activeAsset)} style={{ cursor: imageZoom > 1 ? 'grab' : 'zoom-in', transform: `translate(${imagePan.x}px, ${imagePan.y}px) scale(${imageZoom})`, transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%` }} /></div>
+          {activeAsset?.contentType.startsWith('image/') && activeAsset.viewUrl ? <div ref={activeMedia} className="memory-viewer-active-media" aria-label="Масштабування зображення коліщатком миші або жестом двома пальцями" onPointerDown={(event) => { startTouchZoom(event); startImageDrag(event); }} onPointerMove={(event) => { moveTouchZoom(event); moveImageDrag(event); }} onPointerUp={(event) => { endTouchZoom(event); endImageDrag(event); }} onPointerCancel={(event) => { endTouchZoom(event); endImageDrag(event); }}>
+            {activeAsset.previewUrl && <img className="memory-viewer-preview-image" src={activeAsset.previewUrl} alt="" aria-hidden="true" />}
+            <img ref={fullImage} className={originalImageLoaded ? 'memory-viewer-full-image is-loaded' : 'memory-viewer-full-image'} draggable={false} src={activeAsset.viewUrl} alt={activeAsset.filename} decoding="async" onLoad={() => setOriginalImageLoaded(true)} onError={() => onRefreshAsset(memory, activeAsset)} style={{ cursor: imageZoom > 1 ? 'grab' : 'zoom-in', transform: `translate(${imagePan.x}px, ${imagePan.y}px) scale(${imageZoom})`, transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%` }} />
+          </div>
             : activeAsset?.viewUrl ? <div className="memory-viewer-active-media"><video className="memory-viewer-full-video" controls autoPlay playsInline preload="metadata" src={activeAsset.viewUrl} onError={() => onRefreshAsset(memory, activeAsset)} /></div>
               : <div className="memory-viewer-empty">У цьому спогаді ще немає готового медіа.</div>}
           {nextMemory && <div className="memory-viewer-adjacent next" aria-hidden="true">{browseUrl(previewAsset(nextMemory)) ? <img src={browseUrl(previewAsset(nextMemory))} alt="" /> : <span />}</div>}

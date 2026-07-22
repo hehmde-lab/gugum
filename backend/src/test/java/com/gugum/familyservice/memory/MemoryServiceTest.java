@@ -95,15 +95,19 @@ class MemoryServiceTest {
         when(assets.findAllByMemoryIdOrderByCreatedAtAsc(42L)).thenReturn(List.of(first, second));
         when(albums.externalIds(1L, java.util.Set.of(7L))).thenReturn(List.of(7L));
         when(storage.createViewUrl(second.getObjectKey())).thenReturn("https://media.example/second");
+        when(storage.createViewUrl(second.getPreviewSmallObjectKey())).thenReturn("https://media.example/second-preview");
 
         MemoryService service = new MemoryService(memories, assets, storage, collectionAccess, albums, 1_000_000L);
         MemoryResponse response = service.get(1L, 42L, second.getId(), new RequestActor("viewer@gugum.local", UserRole.MEMBER));
 
         assertThat(response.assets()).extracting(MemoryAssetResponse::viewUrl)
                 .containsExactly(null, "https://media.example/second");
-        assertThat(response.assets().get(1).previewUrl()).isNull();
+        assertThat(response.assets().get(1).previewUrl()).isEqualTo("https://media.example/second-preview");
         assertThat(response.assets().get(1).viewUrlExpiresAt()).isAfter(Instant.now().plusSeconds(890));
+        assertThat(response.assets().get(1).previewUrlExpiresAt()).isAfter(Instant.now().plusSeconds(890));
         verify(storage, times(1)).createViewUrl(second.getObjectKey());
+        verify(storage, times(1)).createViewUrl(second.getPreviewSmallObjectKey());
+        verify(storage, never()).createViewUrl(first.getObjectKey());
         verify(storage, never()).createDownloadUrl(any(), any());
     }
 
