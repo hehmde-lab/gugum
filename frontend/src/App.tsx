@@ -1157,7 +1157,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     setPreviewLoadError(undefined);
     try {
       const [latest, preview] = await Promise.all([
-        reset ? api.listLatestMemories(session.accessToken, collectionId, controller.signal) : Promise.resolve<Memory[] | undefined>(undefined),
+        reset ? api.listLatestMemories(session.accessToken, collectionId, request.albumId, controller.signal) : Promise.resolve<Memory[] | undefined>(undefined),
         api.listMemoryPreviews(session.accessToken, collectionId, {
           albumId: request.albumId, mediaType: request.mediaType, cursor: cursor || undefined, size: 36,
         }, controller.signal),

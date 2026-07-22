@@ -48,8 +48,9 @@ public class MemoryController {
     }
 
     @GetMapping("/latest")
-    public List<MemoryResponse> latestMemories(@PathVariable Long collectionId, Authentication authentication) {
-        return memoryService.latest(collectionId, RequestActor.from(authentication));
+    public List<MemoryResponse> latestMemories(@PathVariable Long collectionId,
+            @RequestParam(required = false) Long albumId, Authentication authentication) {
+        return memoryService.latest(collectionId, albumId, RequestActor.from(authentication));
     }
 
     @GetMapping("/{memoryId}")

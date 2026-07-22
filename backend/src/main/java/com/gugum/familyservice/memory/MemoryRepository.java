@@ -69,10 +69,13 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                    memory.created_by_email as createdByEmail, memory.created_at as createdAt
             from memories memory
             where memory.collection_id = :collectionId and memory.deleted_at is null
+              and (:albumId is null or exists (select 1 from memory_albums membership
+                                               where membership.memory_id = memory.id and membership.album_id = :albumId))
             order by memory.created_at desc, memory.id desc
             limit 5
             """, nativeQuery = true)
-    List<MemoryLatestProjection> findLatestPreviewItems(@Param("collectionId") Long collectionId);
+    List<MemoryLatestProjection> findLatestPreviewItems(@Param("collectionId") Long collectionId,
+            @Param("albumId") Long albumId);
 
     @Query(value = """
             select count(*) from memories memory join memory_assets asset on asset.memory_id = memory.id and asset.status = 'READY'

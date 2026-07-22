@@ -230,6 +230,10 @@ class MemoryControllerTest {
                 .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[0].assets.length()").value(0));
 
+        mockMvc.perform(get("/api/collections/{collectionId}/memories/latest?albumId={albumId}", collectionId, images))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+
         String firstChunk = mockMvc.perform(get("/api/collections/{collectionId}/memories/previews?size=2", collectionId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(2))

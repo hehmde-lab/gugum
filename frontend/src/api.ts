@@ -150,8 +150,9 @@ export const api = {
     const query = assetId ? `?assetId=${encodeURIComponent(assetId)}` : '';
     return request<Memory>(`/api/collections/${collectionId}/memories/${memoryId}${query}`, { signal }, token);
   },
-  listLatestMemories(token: string, collectionId: number, signal?: AbortSignal) {
-    return request<Memory[]>(`/api/collections/${collectionId}/memories/latest`, { signal }, token);
+  listLatestMemories(token: string, collectionId: number, albumId?: number, signal?: AbortSignal) {
+    const query = albumId === undefined ? '' : `?albumId=${encodeURIComponent(albumId)}`;
+    return request<Memory[]>(`/api/collections/${collectionId}/memories/latest${query}`, { signal }, token);
   },
   listMemoryPreviews(token: string, collectionId: number, options: { albumId?: number; mediaType: 'ALL' | 'IMAGE' | 'VIDEO'; cursor?: string | null; size?: number }, signal?: AbortSignal) {
     const query = new URLSearchParams({ mediaType: options.mediaType, size: String(options.size ?? 36) });

@@ -81,9 +81,11 @@ public class MemoryService {
                 .toList();
     }
 
-    public List<MemoryResponse> latest(Long collectionId, RequestActor actor) {
+    public List<MemoryResponse> latest(Long collectionId, Long externalAlbumId, RequestActor actor) {
         collectionAccess.requireView(collectionId, actor);
-        List<MemoryRepository.MemoryLatestProjection> latest = memoryRepository.findLatestPreviewItems(collectionId);
+        Long albumId = externalAlbumId == null ? null : externalAlbumId == AlbumService.NO_ALBUM_ID
+                ? albums.noAlbumId(collectionId) : externalAlbumId;
+        List<MemoryRepository.MemoryLatestProjection> latest = memoryRepository.findLatestPreviewItems(collectionId, albumId);
         if (latest.isEmpty()) return List.of();
         List<Long> memoryIds = latest.stream().map(MemoryRepository.MemoryLatestProjection::getMemoryId).toList();
         Map<Long, MemoryAssetRepository.MemoryPreviewAssetProjection> previews = new LinkedHashMap<>();
@@ -94,6 +96,10 @@ public class MemoryService {
         return latest.stream().map(memory -> new MemoryResponse(memory.getMemoryId(),
                 albumIds.getOrDefault(memory.getMemoryId(), List.of()), memory.getTitle(), memory.getDescription(),
                 memory.getCreatedByEmail(), memory.getCreatedAt(), previewAsset(previews.get(memory.getMemoryId())))).toList();
+    }
+
+    public List<MemoryResponse> latest(Long collectionId, RequestActor actor) {
+        return latest(collectionId, null, actor);
     }
 
     public MemoryResponse get(Long collectionId, Long memoryId, String selectedAssetId, RequestActor actor) {
