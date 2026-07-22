@@ -507,3 +507,23 @@ h1, h2 { color: #302b4c; font-family: Georgia, 'Times New Roman', serif; letter-
 .memory-grid-period.is-visible { opacity: 1; transform: translateY(0); }
 @media (max-width: 700px) { .memory-grid-period { top: .65rem; right: .55rem; padding: .36rem .55rem; font-size: .66rem; } }
 @media (prefers-reduced-motion: reduce) { .memory-grid-period { transition: none; } }
+
+/* The browsing date is a brief heads-up display, never a second header beside the grid. */
+.memory-grid-period {
+  top: 50%;
+  right: auto;
+  left: 50%;
+  padding: .5rem .78rem;
+  border-color: rgba(255,255,255,.72);
+  color: #fffaf3;
+  background: rgba(54, 39, 46, .76);
+  box-shadow: 0 .45rem 1.3rem rgba(58, 37, 28, .28), inset 0 1px rgba(255,255,255,.18);
+  font-size: .78rem;
+  letter-spacing: .025em;
+  backdrop-filter: blur(10px) saturate(1.08);
+  transform: translate(-50%, -50%) scale(.94);
+}
+.memory-grid-period.is-visible { transform: translate(-50%, -50%) scale(1); }
+@media (max-width: 700px) {
+  .memory-grid-period { top: 50%; left: 50%; padding: .42rem .66rem; font-size: .7rem; }
+}
