@@ -70,6 +70,7 @@ Acceptance criteria:
 - The viewer shows the memory description when provided, creator, attached media, and relevant download and deletion actions.
 - A contributor can update the memory name and optional description directly in the viewer; changes save when a field loses focus, and a view-only user cannot edit them.
 - The viewer uses left/right navigation controls for neighbouring memories on desktop and a seamless horizontal finger swipe on mobile. Mobile does not show navigation arrows; blurred previews of neighbouring memories appear beside the current media while swiping.
+- Once the current image original has loaded, the client preloads the small previews for the next two memories and may preload one next image original at low priority. It skips the original preload when the browser requests reduced data use or reports a 2G-class connection, and cancels obsolete preloads when navigation changes.
 - The viewer closes with its visible close control, `Escape`, or a click outside it.
 
 ## US-04: Focused creation and access dialogs

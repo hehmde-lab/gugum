@@ -123,6 +123,26 @@ function previewAsset(memory: Memory) {
 
 function browseUrl(asset?: Asset) { return asset?.previewUrl ?? undefined; }
 
+function mergeFocusedMemoryDetail(memory: Memory, detail: Memory): Memory {
+  const previewByAssetId = new Map(memory.assets.map((asset) => [asset.id, asset]));
+  return {
+    ...detail,
+    assets: detail.assets.map((detailAsset) => {
+      const existingAsset = previewByAssetId.get(detailAsset.id);
+      return existingAsset?.previewUrl ? {
+        ...detailAsset,
+        previewUrl: existingAsset.previewUrl,
+        previewUrlExpiresAt: existingAsset.previewUrlExpiresAt,
+      } : detailAsset;
+    }),
+  };
+}
+
+function permitsOriginalMediaPrefetch() {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  return !connection?.saveData && connection?.effectiveType !== 'slow-2g' && connection?.effectiveType !== '2g';
+}
+
 function previewUrlIsStillValid(expiresAt: string | null) {
   return Boolean(expiresAt && new Date(expiresAt).getTime() > Date.now() + 30_000);
 }
@@ -423,7 +443,7 @@ function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMe
   </div>;
 }
 
-function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, canDelete, onClose, onSelectMemory, onRefreshAsset, onUpdate, onDownload, onDelete }: { memory: Memory; memories: Memory[]; albumName?: string; selectedAssetId?: string; canEdit: boolean; canDelete: boolean; onClose: () => void; onSelectMemory: (memory: Memory, asset?: Asset) => void; onRefreshAsset: (memory: Memory, asset: Asset) => void; onUpdate: (title: string, description: string) => Promise<void>; onDownload: (memory: Memory, asset: Asset) => void; onDelete: () => void }) {
+function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, canDelete, onClose, onSelectMemory, onOriginalLoaded, onRefreshAsset, onUpdate, onDownload, onDelete }: { memory: Memory; memories: Memory[]; albumName?: string; selectedAssetId?: string; canEdit: boolean; canDelete: boolean; onClose: () => void; onSelectMemory: (memory: Memory, asset?: Asset) => void; onOriginalLoaded: (memory: Memory) => void; onRefreshAsset: (memory: Memory, asset: Asset) => void; onUpdate: (title: string, description: string) => Promise<void>; onDownload: (memory: Memory, asset: Asset) => void; onDelete: () => void }) {
   const [imageZoom, setImageZoom] = useState(1);
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
   const [imagePan, setImagePan] = useState({ x: 0, y: 0 });
@@ -565,8 +585,8 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
       && Math.abs(horizontalDistance) > Math.abs(event.clientY - swipe.y);
     setSwipeOffset(0);
     if (!isHorizontalSwipe || imageZoom !== 1) return;
-    if (horizontalDistance > 0 && previousMemory) onSelectMemory(previousMemory);
-    if (horizontalDistance < 0 && nextMemory) onSelectMemory(nextMemory);
+    if (horizontalDistance > 0 && previousMemory) onSelectMemory(previousMemory, previewAsset(previousMemory));
+    if (horizontalDistance < 0 && nextMemory) onSelectMemory(nextMemory, previewAsset(nextMemory));
   };
   const activeMediaClassName = swipeOffset === 0 ? 'memory-viewer-active-media' : 'memory-viewer-active-media is-swiping';
   const activeMediaStyle = { '--viewer-swipe-offset': `${swipeOffset}px` } as React.CSSProperties;
@@ -593,13 +613,13 @@ function MemoryViewer({ memory, memories, albumName, selectedAssetId, canEdit, c
           {previousMemory && <div className="memory-viewer-adjacent previous" aria-hidden="true">{browseUrl(previewAsset(previousMemory)) ? <img src={browseUrl(previewAsset(previousMemory))} alt="" /> : <span />}</div>}
           {activeAsset?.contentType.startsWith('image/') && activeAsset.viewUrl ? <div ref={activeMedia} className={activeMediaClassName} style={activeMediaStyle} aria-label="Масштабування зображення коліщатком миші або жестом двома пальцями" onPointerDown={(event) => { startTouchZoom(event); startImageDrag(event); }} onPointerMove={(event) => { moveTouchZoom(event); moveImageDrag(event); }} onPointerUp={(event) => { endTouchZoom(event); endImageDrag(event); }} onPointerCancel={(event) => { endTouchZoom(event); endImageDrag(event); }}>
             {activeAsset.previewUrl && <img className="memory-viewer-preview-image" src={activeAsset.previewUrl} alt="" aria-hidden="true" />}
-            <img ref={fullImage} className={originalImageLoaded ? 'memory-viewer-full-image is-loaded' : 'memory-viewer-full-image'} draggable={false} src={activeAsset.viewUrl} alt={activeAsset.filename} decoding="async" onLoad={() => setOriginalImageLoaded(true)} onError={() => onRefreshAsset(memory, activeAsset)} style={{ cursor: imageZoom > 1 ? 'grab' : 'zoom-in', transform: `translate(${imagePan.x}px, ${imagePan.y}px) scale(${imageZoom})`, transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%` }} />
+            <img ref={fullImage} className={originalImageLoaded ? 'memory-viewer-full-image is-loaded' : 'memory-viewer-full-image'} draggable={false} src={activeAsset.viewUrl} alt={activeAsset.filename} decoding="async" onLoad={() => { setOriginalImageLoaded(true); onOriginalLoaded(memory); }} onError={() => onRefreshAsset(memory, activeAsset)} style={{ cursor: imageZoom > 1 ? 'grab' : 'zoom-in', transform: `translate(${imagePan.x}px, ${imagePan.y}px) scale(${imageZoom})`, transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%` }} />
           </div>
             : activeAsset?.viewUrl ? <div className={activeMediaClassName} style={activeMediaStyle}><video className="memory-viewer-full-video" controls autoPlay playsInline preload="metadata" src={activeAsset.viewUrl} onError={() => onRefreshAsset(memory, activeAsset)} /></div>
               : <div className="memory-viewer-empty">У цьому спогаді ще немає готового медіа.</div>}
           {nextMemory && <div className="memory-viewer-adjacent next" aria-hidden="true">{browseUrl(previewAsset(nextMemory)) ? <img src={browseUrl(previewAsset(nextMemory))} alt="" /> : <span />}</div>}
-          {previousMemory && <button type="button" className="memory-viewer-nav previous" onClick={() => onSelectMemory(previousMemory)} aria-label="Попередній спогад">‹</button>}
-          {nextMemory && <button type="button" className="memory-viewer-nav next" onClick={() => onSelectMemory(nextMemory)} aria-label="Наступний спогад">›</button>}
+          {previousMemory && <button type="button" className="memory-viewer-nav previous" onClick={() => onSelectMemory(previousMemory, previewAsset(previousMemory))} aria-label="Попередній спогад">‹</button>}
+          {nextMemory && <button type="button" className="memory-viewer-nav next" onClick={() => onSelectMemory(nextMemory, previewAsset(nextMemory))} aria-label="Наступний спогад">›</button>}
         </div>
         <div className="memory-viewer-details">
           <p className="eyebrow">Спогад</p>{canEdit ? <input className="memory-viewer-title-input" value={title} onChange={(event) => setTitle(event.target.value)} onBlur={() => void saveDetails()} maxLength={255} required disabled={savingDetails} aria-label="Назва спогаду" /> : <h2>{memory.title}</h2>}<p className="memory-viewer-date">{formatDate(memory.createdAt)} · {memory.createdByEmail}</p>
@@ -906,6 +926,10 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   const [activeDialog, setActiveDialog] = useState<ActiveDialog>();
   const [memoryToView, setMemoryToView] = useState<{ memory: Memory; assetId?: string }>();
   const focusedMemoryRequest = useRef<AbortController>();
+  const focusedMemoryPrefetchRequest = useRef<AbortController>();
+  const focusedMemoryPrefetchImage = useRef<HTMLImageElement>();
+  const focusedPreviewPreloads = useRef<HTMLImageElement[]>([]);
+  const prefetchedFocusedMemories = useRef(new Map<string, Memory>());
   const refreshedFocusedAssets = useRef(new Set<string>());
   const [memoryToDelete, setMemoryToDelete] = useState<Memory>();
   const [deletedMemoryToDelete, setDeletedMemoryToDelete] = useState<DeletedMemory>();
@@ -961,28 +985,33 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   const roleAccessBlockReason = selected?.global ? 'Усі авторизовані користувачі вже мають доступ до сімейної колекції.'
     : existingRoleAccess ? 'Для цієї ролі вже налаштовано доступ.' : undefined;
   const closeDialog = () => { setActiveDialog(undefined); setMemoryToDelete(undefined); setDeletedMemoryToDelete(undefined); setAlbumMembershipChange(undefined); setAccessGrantToDelete(undefined); setError(undefined); };
-  useEffect(() => () => focusedMemoryRequest.current?.abort(), [selected?.id, selectedAlbumId, mediaTypeFilter]);
+  const cancelFocusedPrefetches = () => {
+    focusedMemoryPrefetchRequest.current?.abort();
+    focusedMemoryPrefetchRequest.current = undefined;
+    if (focusedMemoryPrefetchImage.current) focusedMemoryPrefetchImage.current.src = '';
+    focusedMemoryPrefetchImage.current = undefined;
+    focusedPreviewPreloads.current.forEach((image) => { image.src = ''; });
+    focusedPreviewPreloads.current = [];
+  };
+  useEffect(() => () => { focusedMemoryRequest.current?.abort(); cancelFocusedPrefetches(); prefetchedFocusedMemories.current.clear(); }, [selected?.id, selectedAlbumId, mediaTypeFilter]);
   const openMemoryViewer = (memory: Memory, asset?: Asset) => {
     if (!selected) return;
     focusedMemoryRequest.current?.abort();
+    const cacheKey = asset ? `${memory.id}:${asset.id}` : undefined;
+    const prefetched = cacheKey ? prefetchedFocusedMemories.current.get(cacheKey) : undefined;
+    if (prefetched?.assets.some((candidate) => candidate.id === asset?.id && candidate.viewUrl && previewUrlIsStillValid(candidate.viewUrlExpiresAt))) {
+      cancelFocusedPrefetches();
+      setMemoryToView({ memory: mergeFocusedMemoryDetail(memory, prefetched), assetId: asset?.id });
+      return;
+    }
+    cancelFocusedPrefetches();
     const request = new AbortController();
     focusedMemoryRequest.current = request;
     void api.getMemory(session.accessToken, selected.id, memory.id, asset?.id, request.signal)
       .then((detail) => {
         if (request.signal.aborted) return;
-        const previewByAssetId = new Map(memory.assets.map((existingAsset) => [existingAsset.id, existingAsset]));
         setMemoryToView({
-          memory: {
-            ...detail,
-            assets: detail.assets.map((detailAsset) => {
-              const existingAsset = previewByAssetId.get(detailAsset.id);
-              return existingAsset?.previewUrl ? {
-                ...detailAsset,
-                previewUrl: existingAsset.previewUrl,
-                previewUrlExpiresAt: existingAsset.previewUrlExpiresAt,
-              } : detailAsset;
-            }),
-          },
+          memory: mergeFocusedMemoryDetail(memory, detail),
           assetId: asset?.id,
         });
       })
@@ -991,6 +1020,41 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
         if (reason instanceof ApiError && reason.sessionInvalid) onUnauthorized();
         else setError(reason instanceof Error ? reason.message : 'Не вдалося відкрити спогад. Спробуйте ще раз.');
       }).finally(() => { if (focusedMemoryRequest.current === request) focusedMemoryRequest.current = undefined; });
+  };
+  const prefetchFocusedNeighbors = (memory: Memory, memories: Memory[]) => {
+    const currentIndex = memories.findIndex((candidate) => candidate.id === memory.id);
+    if (currentIndex < 0) return;
+    cancelFocusedPrefetches();
+    prefetchedFocusedMemories.current.clear();
+    const upcoming = memories.slice(currentIndex + 1, currentIndex + 3);
+    focusedPreviewPreloads.current = upcoming.map((candidate) => browseUrl(previewAsset(candidate)))
+      .filter((url): url is string => Boolean(url)).map((url) => {
+        const image = new Image();
+        image.decoding = 'async';
+        image.setAttribute('fetchpriority', 'low');
+        image.src = url;
+        return image;
+      });
+    if (!selected || !permitsOriginalMediaPrefetch()) return;
+    const nextImage = upcoming.map((candidate) => ({ memory: candidate, asset: previewAsset(candidate) }))
+      .find((candidate): candidate is { memory: Memory; asset: Asset } => Boolean(candidate.asset?.contentType.startsWith('image/')));
+    if (!nextImage) return;
+    const request = new AbortController();
+    focusedMemoryPrefetchRequest.current = request;
+    void api.getMemory(session.accessToken, selected.id, nextImage.memory.id, nextImage.asset.id, request.signal)
+      .then((detail) => {
+        if (request.signal.aborted) return;
+        const prefetchedAsset = detail.assets.find((candidate) => candidate.id === nextImage.asset.id);
+        if (!prefetchedAsset?.viewUrl) return;
+        prefetchedFocusedMemories.current.set(`${nextImage.memory.id}:${nextImage.asset.id}`, detail);
+        const image = new Image();
+        image.decoding = 'async';
+        image.setAttribute('fetchpriority', 'low');
+        image.src = prefetchedAsset.viewUrl;
+        focusedMemoryPrefetchImage.current = image;
+      })
+      .catch((reason: unknown) => { if (reason instanceof ApiError && reason.sessionInvalid) onUnauthorized(); })
+      .finally(() => { if (focusedMemoryPrefetchRequest.current === request) focusedMemoryPrefetchRequest.current = undefined; });
   };
   const refreshFocusedAsset = (memory: Memory, asset: Asset) => {
     const key = `${memory.id}:${asset.id}`;
@@ -1738,7 +1802,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
       <p>Спогад <strong>«{memoryToDelete.title}»</strong> є ще в інших альбомах.</p><p className="muted">Можна прибрати його лише з цього альбому або назавжди видалити спогад і всі медіафайли звідусіль.</p>{error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" className="secondary" onClick={() => void removeMemoryFromAlbum()} disabled={saving}>{saving ? 'Прибираємо…' : 'Прибрати лише з цього альбому'}</button><button type="button" className="danger-button" onClick={() => void deleteMemory()} disabled={saving}>{saving ? 'Переміщуємо…' : 'Перемістити у видалені'}</button></div>
     </div></Dialog>}
-    {memoryToView && <MemoryViewer memory={memoryToView.memory} memories={memoryView === 'LATEST' ? latestMemories : allMemories} albumName={albums.filter((album) => memoryToView.memory.albumIds.includes(album.id)).map((album) => album.name).join(', ')} selectedAssetId={memoryToView.assetId} canEdit={Boolean(selected?.canContribute)} canDelete={Boolean(selected?.canContribute)} onClose={() => setMemoryToView(undefined)} onSelectMemory={(memory, asset) => openMemoryViewer(memory, asset)} onRefreshAsset={refreshFocusedAsset} onUpdate={(updatedTitle, updatedDescription) => updateMemoryDetails(memoryToView.memory.id, updatedTitle, updatedDescription)} onDownload={downloadMemoryAsset} onDelete={() => { requestMemoryDeletion(memoryToView.memory); setMemoryToView(undefined); }} />}
+    {memoryToView && <MemoryViewer memory={memoryToView.memory} memories={memoryView === 'LATEST' ? latestMemories : allMemories} albumName={albums.filter((album) => memoryToView.memory.albumIds.includes(album.id)).map((album) => album.name).join(', ')} selectedAssetId={memoryToView.assetId} canEdit={Boolean(selected?.canContribute)} canDelete={Boolean(selected?.canContribute)} onClose={() => { cancelFocusedPrefetches(); prefetchedFocusedMemories.current.clear(); setMemoryToView(undefined); }} onSelectMemory={(memory, asset) => openMemoryViewer(memory, asset)} onOriginalLoaded={(memory) => prefetchFocusedNeighbors(memory, memoryView === 'LATEST' ? latestMemories : allMemories)} onRefreshAsset={refreshFocusedAsset} onUpdate={(updatedTitle, updatedDescription) => updateMemoryDetails(memoryToView.memory.id, updatedTitle, updatedDescription)} onDownload={downloadMemoryAsset} onDelete={() => { cancelFocusedPrefetches(); prefetchedFocusedMemories.current.clear(); requestMemoryDeletion(memoryToView.memory); setMemoryToView(undefined); }} />}
     {activeDialog === 'COLLECTION' && <Dialog title="Нова колекція" onClose={closeDialog}><form onSubmit={createCollection} className="form-stack dialog-form"><p className="muted">Створіть окремий простір для приватних або тематичних спогадів. Ви зможете налаштувати доступ після створення.</p><label>Назва<input value={newCollectionName} onChange={(event) => setNewCollectionName(event.target.value)} required maxLength={255} autoFocus /></label><label>Опис<textarea value={newCollectionDescription} onChange={(event) => setNewCollectionDescription(event.target.value)} maxLength={1000} rows={3} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="submit" disabled={saving}>{saving ? 'Створюємо…' : 'Створити колекцію'}</button></div></form></Dialog>}
     {activeDialog === 'MEMORY' && selected && <Dialog title="Новий спогад" onClose={closeDialog}><form onSubmit={createMemory} className="form-stack dialog-form"><p className="muted">Спогад буде додано до колекції «{selected.name}». Оберіть наявний альбом або створіть новий.</p><label>Альбом<select value={memoryAlbumChoice} onChange={(event) => setMemoryAlbumChoice(event.target.value === 'NEW' ? 'NEW' : Number(event.target.value))}><option value="NEW">Створити новий альбом</option>{albums.map((album) => <option key={album.id} value={album.id}>{album.name}</option>)}</select></label>{memoryAlbumChoice === 'NEW' && <label>Назва нового альбому<input value={newAlbumName} onChange={(event) => setNewAlbumName(event.target.value)} required maxLength={255} autoFocus /></label>}<label>Назва спогаду<input value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={255} autoFocus={memoryAlbumChoice !== 'NEW'} /></label><label>Опис (необов’язково)<textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4000} rows={4} /></label><label className={files.length > 0 ? 'media-upload-field has-files' : 'media-upload-field'}><span className="media-upload-label">Зображення або відео</span><span className="media-upload-dropzone"><span className="media-upload-icon"><MediaUploadIcon /></span><span className="media-upload-copy"><strong>{files.length > 0 ? `Вибрано файлів: ${files.length}` : 'Оберіть медіафайли'}</strong><small>{files.length > 0 ? files.slice(0, 2).map((file) => file.name).join(' · ') + (files.length > 2 ? ` та ще ${files.length - 2}` : '') : 'Фото й відео — можна вибрати кілька'}</small></span><span className="media-upload-action">Обрати</span></span><input ref={fileInput} className="media-upload-native-input" type="file" accept="image/*,video/*" multiple onChange={(event) => setFiles(Array.from(event.target.files ?? []))} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="submit" disabled={saving}>{saving ? 'Завантажуємо медіа…' : files.length > 1 ? 'Зберегти спогади' : 'Зберегти спогад'}</button></div></form></Dialog>}
     {activeDialog === 'ACCESS' && selected && <Dialog title="Доступ до колекції" onClose={closeDialog}><div className="dialog-form"><p className="muted">Надайте перегляд або можливість додавати спогади. Зміни застосовуються одразу.</p><section className="current-access"><h3>Поточний доступ</h3><ul><li><strong>{selected.global ? 'Уся сім’я' : selected.createdByEmail}</strong> — {selected.global ? 'перегляд і додавання за замовчуванням' : 'власник колекції'}</li>{selected.accessList.map((grant) => <li className="current-access-grant" key={grant.id}><span><strong>{grant.userEmail ?? (grant.role === 'MEMBER' ? 'Усі учасники' : 'Усі власники')}</strong> — {permissionLabel(grant.permission)}</span><button type="button" className="danger-link" onClick={() => requestAccessRevocation(grant)}>Видалити</button></li>)}</ul></section><section className="dialog-access-section"><h3>Користувач за email</h3><form onSubmit={grantUser} className="form-stack"><label>Електронна пошта<input list="family-users" type="email" placeholder="user@example.com" value={accessEmail} onChange={(event) => setAccessEmail(event.target.value)} required autoFocus /></label><datalist id="family-users">{users.map((user) => <option key={user.id} value={user.email}>{user.role === 'OWNER' ? 'Власник' : 'Учасник'}</option>)}</datalist><label>Рівень доступу<select value={accessPermission} onChange={(event) => setAccessPermission(event.target.value as 'VIEW' | 'CONTRIBUTE')}><option value="VIEW">Лише перегляд</option><option value="CONTRIBUTE">Перегляд і додавання</option></select></label>{userAccessBlockReason && <p className="access-notice" role="status">{userAccessBlockReason}</p>}<button disabled={saving || Boolean(userAccessBlockReason)}>Додати користувача</button></form></section><section className="dialog-access-section"><h3>Роль</h3><form onSubmit={grantRole} className="form-stack"><label>Кому<select value={role} onChange={(event) => setRole(event.target.value as 'OWNER' | 'MEMBER')}><option value="MEMBER">Усі учасники</option><option value="OWNER">Усі власники</option></select></label><label>Рівень доступу<select value={rolePermission} onChange={(event) => setRolePermission(event.target.value as 'VIEW' | 'CONTRIBUTE')}><option value="VIEW">Лише перегляд</option><option value="CONTRIBUTE">Перегляд і додавання</option></select></label>{roleAccessBlockReason && <p className="access-notice" role="status">{roleAccessBlockReason}</p>}<button className="secondary" disabled={saving || Boolean(roleAccessBlockReason)}>Додати роль</button></form></section>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Готово</button></div></div></Dialog>}
