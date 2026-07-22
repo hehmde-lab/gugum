@@ -355,14 +355,9 @@ function MemoryList({ memories, onOpen }: { memories: Memory[]; onOpen: (memory:
 
 function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMemoryIds, onToggleSelection, onDragMemory, hasMore, loadingMore, loadError, onNearEnd, onRetry }: { items: { memory: Memory; asset?: Asset }[]; onOpen: (memory: Memory, asset?: Asset) => void; onDownload: (memory: Memory, asset: Asset) => void; canDelete: boolean; onDelete: (memory: Memory) => void; selectedMemoryIds: Set<number>; onToggleSelection: (memoryId: number) => void; onDragMemory?: (memory: Memory) => void; hasMore?: boolean; loadingMore?: boolean; loadError?: string; onNearEnd?: () => void; onRetry?: () => void }) {
   const gridRef = useRef<HTMLDivElement>(null);
-  const scrollTrackRef = useRef<HTMLDivElement>(null);
-  const scrollThumbRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef<{ pointerId: number; x: number; y: number } | undefined>(undefined);
-  const sliderDrag = useRef<{ pointerId: number; startY: number; startScrollTop: number } | undefined>(undefined);
   const didSwipe = useRef(false);
-  const scrollTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const sliderHideTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const [scrollProgress, setScrollProgress] = useState(0);
   const [sliderVisible, setSliderVisible] = useState(false);
   const [visiblePeriod, setVisiblePeriod] = useState('');
 
@@ -373,7 +368,6 @@ function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMe
   };
 
   useEffect(() => () => {
-    if (scrollTimeout.current) clearTimeout(scrollTimeout.current);
     if (sliderHideTimeout.current) clearTimeout(sliderHideTimeout.current);
   }, []);
 
@@ -381,7 +375,7 @@ function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMe
     const grid = gridRef.current;
     if (!grid) return;
     revealSlider();
-    updateScrollProgress();
+    updateVisiblePeriod();
     grid.scrollBy({ top: grid.clientHeight * direction, behavior });
   };
 
@@ -399,75 +393,24 @@ function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMe
     return () => grid.removeEventListener('wheel', handleWheelEvent);
   }, []);
 
-  const updateScrollProgress = () => {
-    if (!gridRef.current) return;
-    const { scrollTop, scrollHeight, clientHeight } = gridRef.current;
-    const maxScroll = scrollHeight - clientHeight;
-    const gridTop = gridRef.current.getBoundingClientRect().top;
-    const visibleMemory = Array.from(gridRef.current.querySelectorAll<HTMLElement>('[data-memory-created-at]'))
-      .find((memory) => memory.getBoundingClientRect().bottom > gridTop + 4);
-    if (visibleMemory?.dataset.memoryCreatedAt) setVisiblePeriod(formatMonthYear(visibleMemory.dataset.memoryCreatedAt));
-    if (maxScroll <= 0) {
-      setScrollProgress(0);
-      return;
-    }
-    const trackHeightInPixels = scrollTrackRef.current?.getBoundingClientRect().height ?? 0;
-    const thumbHeightInPixels = scrollThumbRef.current?.getBoundingClientRect().height ?? 0;
-    const trackHeight = trackHeightInPixels > 0 ? Math.max(0, 100 - (thumbHeightInPixels / trackHeightInPixels) * 100) : 0;
-    const rawProgress = (scrollTop / maxScroll) * 100;
-    const constrainedProgress = Math.min(rawProgress, trackHeight);
-    setScrollProgress(constrainedProgress);
-  };
-
-  const beginSliderDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    const grid = gridRef.current;
-    if (!event.isPrimary || !grid) return;
-    event.preventDefault();
-    event.stopPropagation();
-    revealSlider();
-    updateScrollProgress();
-    sliderDrag.current = { pointerId: event.pointerId, startY: event.clientY, startScrollTop: grid.scrollTop };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-
-  const moveSliderDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    const drag = sliderDrag.current;
-    const grid = gridRef.current;
-    const track = scrollTrackRef.current;
-    const thumb = scrollThumbRef.current;
-    if (!drag || drag.pointerId !== event.pointerId || !grid || !track || !thumb) return;
-    const trackTravel = track.getBoundingClientRect().height - thumb.getBoundingClientRect().height;
-    const maxScroll = grid.scrollHeight - grid.clientHeight;
-    if (trackTravel <= 0 || maxScroll <= 0) return;
-    revealSlider();
-    grid.scrollTo({ top: drag.startScrollTop + ((event.clientY - drag.startY) / trackTravel) * maxScroll, behavior: 'auto' });
-  };
-
-  const endSliderDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (sliderDrag.current?.pointerId !== event.pointerId) return;
-    sliderDrag.current = undefined;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-  };
-
-  const scrollFromSlider = (event: React.WheelEvent<HTMLDivElement>) => {
+  const updateVisiblePeriod = () => {
     const grid = gridRef.current;
     if (!grid) return;
-    event.preventDefault();
-    revealSlider();
-    grid.scrollBy({ top: event.deltaY, behavior: 'auto' });
+    const gridTop = grid.getBoundingClientRect().top;
+    const visibleMemory = Array.from(grid.querySelectorAll<HTMLElement>('[data-memory-created-at]'))
+      .find((memory) => memory.getBoundingClientRect().bottom > gridTop + 4);
+    if (visibleMemory?.dataset.memoryCreatedAt) setVisiblePeriod(formatMonthYear(visibleMemory.dataset.memoryCreatedAt));
   };
 
   const handleGridScroll = () => {
     const grid = gridRef.current;
     if (!grid) return;
     revealSlider();
-    if (scrollTimeout.current) clearTimeout(scrollTimeout.current);
-    scrollTimeout.current = setTimeout(updateScrollProgress, 50);
-    updateScrollProgress();
+    updateVisiblePeriod();
     if (hasMore && !loadingMore && !loadError && grid.scrollHeight - grid.scrollTop - grid.clientHeight <= grid.clientHeight) onNearEnd?.();
   };
   return <div className="memory-grid-window" onPointerDown={(event) => { if (!event.isPrimary) return; didSwipe.current = false; dragStart.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY }; }} onPointerUp={(event) => { const start = dragStart.current; dragStart.current = undefined; if (!start || start.pointerId !== event.pointerId) return; const horizontalDistance = event.clientX - start.x; if (Math.abs(horizontalDistance) < 48 || Math.abs(horizontalDistance) < Math.abs(event.clientY - start.y)) return; didSwipe.current = true; scrollByPage(horizontalDistance > 0 ? -1 : 1); }} onPointerCancel={() => { dragStart.current = undefined; }} onClickCapture={(event) => { if (!didSwipe.current) return; event.preventDefault(); event.stopPropagation(); didSwipe.current = false; }}><div className="all-memories-grid memory-grid-page" ref={gridRef} onScroll={handleGridScroll}>{items.map(({ memory, asset }) => <MemoryPreview key={asset?.id ?? `memory-${memory.id}`} memory={memory} asset={asset} onOpen={() => onOpen(memory, asset)} onDownload={onDownload} onDelete={canDelete ? () => onDelete(memory) : undefined} selected={selectedMemoryIds.has(memory.id)} onToggleSelection={() => onToggleSelection(memory.id)} draggable={canDelete} onDragStart={() => onDragMemory?.(memory)} />)}{loadingMore && Array.from({ length: 12 }, (_, index) => <span className="memory-loading-placeholder" key={`loading-${index}`} aria-hidden="true" />)}{loadError && <div className="memory-feed-retry"><span>{loadError}</span><button type="button" onClick={onRetry}>Повторити</button></div>}</div>
-    <div className={sliderVisible ? 'memory-grid-slider is-visible' : 'memory-grid-slider'} aria-hidden={!sliderVisible} aria-label="Гортання спогадів" onWheel={scrollFromSlider} onPointerDown={beginSliderDrag} onPointerMove={moveSliderDrag} onPointerUp={endSliderDrag} onPointerCancel={endSliderDrag}><span className="memory-grid-period" aria-live="polite">{visiblePeriod}</span><div className="memory-grid-scroll-track" ref={scrollTrackRef}><div className="memory-grid-scroll-thumb" ref={scrollThumbRef} style={{ top: `${scrollProgress}%` }} /></div></div>
+    <span className={sliderVisible ? 'memory-grid-period is-visible' : 'memory-grid-period'} aria-live="polite">{visiblePeriod}</span>
   </div>;
 }
 
