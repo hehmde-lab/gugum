@@ -488,3 +488,9 @@ h1, h2 { color: #302b4c; font-family: Georgia, 'Times New Roman', serif; letter-
 .memory-grid-scroll-thumb { left: 50%; right: auto; width: 2.35rem; height: 3.35rem; min-height: 3.35rem; border: 1px solid rgba(255,255,255,.92); border-radius: 1.3rem; background: linear-gradient(145deg, #c97a55, #9f513b); box-shadow: 0 .25rem .65rem rgba(125,65,43,.28), inset 0 1px rgba(255,255,255,.34); transform: translateX(-50%); }
 @media (max-width: 700px) { .memory-grid-page { padding-right: .35rem; }.memory-grid-slider { top: .65rem; right: .55rem; bottom: .65rem; width: 3.35rem; padding: .45rem .28rem; border-radius: 1.75rem; }.memory-grid-period { top: .48rem; right: calc(100% + .45rem); padding: .34rem .5rem; font-size: .66rem; }.memory-grid-scroll-thumb { width: 2.05rem; height: 3rem; min-height: 3rem; } }
 @media (prefers-reduced-motion: reduce) { .memory-grid-slider { transition: none; } }
+
+.album-add-action { display: grid; width: 2.3rem; height: 2.3rem; flex: 0 0 auto; place-items: center; padding: 0; border: 1px solid rgba(255,255,255,.86); border-radius: .78rem .98rem .7rem .9rem; color: #fffaf2; background: linear-gradient(145deg, #6970ba, #4c5296); box-shadow: .12rem .18rem 0 rgba(70,73,142,.22), 0 .28rem .65rem rgba(55,61,126,.2); }
+.album-add-action:hover:not(:disabled) { background: linear-gradient(145deg, #777fca, #565db0); transform: translateY(-.1rem) rotate(-2deg); }
+.album-add-action:focus-visible { outline: 3px solid #b8c2ff; outline-offset: 2px; }
+.album-add-action svg { width: 1.2rem; height: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 700px) { .album-add-action { width: 2rem; height: 2rem; border-radius: .65rem .85rem .6rem .78rem; }.album-add-action svg { width: 1.05rem; height: 1.05rem; } }
