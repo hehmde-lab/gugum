@@ -415,7 +415,7 @@ function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMe
   </div>;
 }
 
-function MemoryViewer({ memory, memories, albumName, position, selectedAssetId, canEdit, canDelete, onClose, onSelectMemory, onOriginalLoaded, onRefreshAsset, onUpdate, onDownload, onDelete }: { memory: Memory; memories: Memory[]; albumName?: string; position?: { current: number; total: number }; selectedAssetId?: string; canEdit: boolean; canDelete: boolean; onClose: () => void; onSelectMemory: (memory: Memory, asset?: Asset) => void; onOriginalLoaded: (memory: Memory) => void; onRefreshAsset: (memory: Memory, asset: Asset) => void; onUpdate: (title: string, description: string) => Promise<void>; onDownload: (memory: Memory, asset: Asset) => void; onDelete: () => void }) {
+function MemoryViewer({ memory, memories, albumName, position, selectedAssetId, canEdit, canDelete, onClose, onSelectMemory, onRequestNextMemory, onOriginalLoaded, onRefreshAsset, onUpdate, onDownload, onDelete }: { memory: Memory; memories: Memory[]; albumName?: string; position?: { current: number; total: number }; selectedAssetId?: string; canEdit: boolean; canDelete: boolean; onClose: () => void; onSelectMemory: (memory: Memory, asset?: Asset) => void; onRequestNextMemory?: (memory: Memory) => void; onOriginalLoaded: (memory: Memory) => void; onRefreshAsset: (memory: Memory, asset: Asset) => void; onUpdate: (title: string, description: string) => Promise<void>; onDownload: (memory: Memory, asset: Asset) => void; onDelete: () => void }) {
   const [imageZoom, setImageZoom] = useState(1);
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
   const [imagePan, setImagePan] = useState({ x: 0, y: 0 });
@@ -558,7 +558,10 @@ function MemoryViewer({ memory, memories, albumName, position, selectedAssetId, 
     setSwipeOffset(0);
     if (!isHorizontalSwipe || imageZoom !== 1) return;
     if (horizontalDistance > 0 && previousMemory) onSelectMemory(previousMemory, previewAsset(previousMemory));
-    if (horizontalDistance < 0 && nextMemory) onSelectMemory(nextMemory, previewAsset(nextMemory));
+    if (horizontalDistance < 0) {
+      if (nextMemory) onSelectMemory(nextMemory, previewAsset(nextMemory));
+      else onRequestNextMemory?.(memory);
+    }
   };
   const activeMediaClassName = swipeOffset === 0 ? 'memory-viewer-active-media' : 'memory-viewer-active-media is-swiping';
   const activeMediaStyle = { '--viewer-swipe-offset': `${swipeOffset}px` } as React.CSSProperties;
@@ -1152,6 +1155,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
       applyCachedFeed(cached);
       setFeedStale(false);
       if (!preserveError) setError(undefined);
+      return preview;
     } catch (reason) {
       if (controller.signal.aborted || (reason instanceof DOMException && reason.name === 'AbortError')) return;
       if (reason instanceof ApiError && reason.status === 403) feedCache.current.clear();
@@ -1174,10 +1178,22 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     previewRequest.current = request;
     await loadMemoryFeeds(collectionId, true, preserveError);
   }, [feedCacheKey, loadMemoryFeeds, mediaTypeFilter, selectedAlbumId]);
-  const loadNextPreviewChunk = useCallback(() => {
-    if (!selectedCollectionId) return;
-    void loadMemoryFeeds(selectedCollectionId, false, true);
+  const loadNextPreviewChunk = useCallback(async () => {
+    if (!selectedCollectionId) return undefined;
+    return loadMemoryFeeds(selectedCollectionId, false, true);
   }, [loadMemoryFeeds, selectedCollectionId]);
+  const openNextViewerMemory = useCallback(async (currentMemory: Memory) => {
+    let nextChunk = await loadNextPreviewChunk();
+    while (nextChunk) {
+      const nextMemory = nextChunk.items.map((item) => item.memory).find((memory) => memory.id !== currentMemory.id);
+      if (nextMemory) {
+        openMemoryViewer(nextMemory, previewAsset(nextMemory));
+        return;
+      }
+      if (!nextChunk.hasMore) return;
+      nextChunk = await loadNextPreviewChunk();
+    }
+  }, [loadNextPreviewChunk]);
   const replaceMemoryInFeeds = useCallback((updated: Memory) => {
     feedCache.current.forEach((cached) => {
       if (cached.latest) cached.latest = cached.latest.map((memory) => memory.id === updated.id ? retainPreviewUrl(memory, updated) : memory);
@@ -1820,7 +1836,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
       <p>Спогад <strong>«{memoryToDelete.title}»</strong> є ще в інших альбомах.</p><p className="muted">Можна прибрати його лише з цього альбому або назавжди видалити спогад і всі медіафайли звідусіль.</p>{error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" className="secondary" onClick={() => void removeMemoryFromAlbum()} disabled={saving}>{saving ? 'Прибираємо…' : 'Прибрати лише з цього альбому'}</button><button type="button" className="danger-button" onClick={() => void deleteMemory()} disabled={saving}>{saving ? 'Переміщуємо…' : 'Перемістити у видалені'}</button></div>
     </div></Dialog>}
-    {memoryToView && <MemoryViewer memory={memoryToView.memory} memories={memoryView === 'LATEST' ? latestMemories : allMemories} albumName={albums.filter((album) => memoryToView.memory.albumIds.includes(album.id)).map((album) => album.name).join(', ')} position={viewerAlbumMemoryIds ? (() => { const current = viewerAlbumMemoryIds.indexOf(memoryToView.memory.id) + 1; return current > 0 ? { current, total: viewerAlbumMemoryIds.length } : undefined; })() : undefined} selectedAssetId={memoryToView.assetId} canEdit={Boolean(selected?.canContribute)} canDelete={Boolean(selected?.canContribute)} onClose={() => { cancelFocusedPrefetches(); prefetchedFocusedMemories.current.clear(); setMemoryToView(undefined); }} onSelectMemory={(memory, asset) => openMemoryViewer(memory, asset)} onOriginalLoaded={(memory) => prefetchFocusedNeighbors(memory, memoryView === 'LATEST' ? latestMemories : allMemories)} onRefreshAsset={refreshFocusedAsset} onUpdate={(updatedTitle, updatedDescription) => updateMemoryDetails(memoryToView.memory.id, updatedTitle, updatedDescription)} onDownload={downloadMemoryAsset} onDelete={() => { cancelFocusedPrefetches(); prefetchedFocusedMemories.current.clear(); requestMemoryDeletion(memoryToView.memory); setMemoryToView(undefined); }} />}
+    {memoryToView && <MemoryViewer memory={memoryToView.memory} memories={memoryView === 'LATEST' ? latestMemories : allMemories} albumName={albums.filter((album) => memoryToView.memory.albumIds.includes(album.id)).map((album) => album.name).join(', ')} position={viewerAlbumMemoryIds ? (() => { const current = viewerAlbumMemoryIds.indexOf(memoryToView.memory.id) + 1; return current > 0 ? { current, total: viewerAlbumMemoryIds.length } : undefined; })() : undefined} selectedAssetId={memoryToView.assetId} canEdit={Boolean(selected?.canContribute)} canDelete={Boolean(selected?.canContribute)} onClose={() => { cancelFocusedPrefetches(); prefetchedFocusedMemories.current.clear(); setMemoryToView(undefined); }} onSelectMemory={(memory, asset) => openMemoryViewer(memory, asset)} onRequestNextMemory={memoryView === 'ALL' && previewHasMore ? openNextViewerMemory : undefined} onOriginalLoaded={(memory) => prefetchFocusedNeighbors(memory, memoryView === 'LATEST' ? latestMemories : allMemories)} onRefreshAsset={refreshFocusedAsset} onUpdate={(updatedTitle, updatedDescription) => updateMemoryDetails(memoryToView.memory.id, updatedTitle, updatedDescription)} onDownload={downloadMemoryAsset} onDelete={() => { cancelFocusedPrefetches(); prefetchedFocusedMemories.current.clear(); requestMemoryDeletion(memoryToView.memory); setMemoryToView(undefined); }} />}
     {activeDialog === 'ALBUM' && selected && <Dialog title="Новий альбом" onClose={closeDialog}><form onSubmit={createStandaloneAlbum} className="form-stack dialog-form"><p className="muted">Створіть порожній альбом у колекції «{selected.name}». Додати до нього спогади можна пізніше.</p><label>Назва альбому<input value={standaloneAlbumName} onChange={(event) => setStandaloneAlbumName(event.target.value)} required maxLength={255} autoFocus /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="submit" disabled={saving}>{saving ? 'Створюємо…' : 'Створити альбом'}</button></div></form></Dialog>}
     {activeDialog === 'COLLECTION' && <Dialog title="Нова колекція" onClose={closeDialog}><form onSubmit={createCollection} className="form-stack dialog-form"><p className="muted">Створіть окремий простір для приватних або тематичних спогадів. Ви зможете налаштувати доступ після створення.</p><label>Назва<input value={newCollectionName} onChange={(event) => setNewCollectionName(event.target.value)} required maxLength={255} autoFocus /></label><label>Опис<textarea value={newCollectionDescription} onChange={(event) => setNewCollectionDescription(event.target.value)} maxLength={1000} rows={3} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="submit" disabled={saving}>{saving ? 'Створюємо…' : 'Створити колекцію'}</button></div></form></Dialog>}
     {activeDialog === 'MEMORY' && selected && <Dialog title="Новий спогад" onClose={closeDialog}><form onSubmit={createMemory} className="form-stack dialog-form"><p className="muted">Спогад буде додано до колекції «{selected.name}». Оберіть наявний альбом або створіть новий.</p><label>Альбом<select value={memoryAlbumChoice} onChange={(event) => setMemoryAlbumChoice(event.target.value === 'NEW' ? 'NEW' : Number(event.target.value))}><option value="NEW">Створити новий альбом</option>{albums.map((album) => <option key={album.id} value={album.id}>{album.name}</option>)}</select></label>{memoryAlbumChoice === 'NEW' && <label>Назва нового альбому<input value={newAlbumName} onChange={(event) => setNewAlbumName(event.target.value)} required maxLength={255} autoFocus /></label>}<label>Назва спогаду<input value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={255} autoFocus={memoryAlbumChoice !== 'NEW'} /></label><label>Опис (необов’язково)<textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4000} rows={4} /></label><label className={files.length > 0 ? 'media-upload-field has-files' : 'media-upload-field'}><span className="media-upload-label">Зображення або відео</span><span className="media-upload-dropzone"><span className="media-upload-icon"><MediaUploadIcon /></span><span className="media-upload-copy"><strong>{files.length > 0 ? `Вибрано файлів: ${files.length}` : 'Оберіть медіафайли'}</strong><small>{files.length > 0 ? files.slice(0, 2).map((file) => file.name).join(' · ') + (files.length > 2 ? ` та ще ${files.length - 2}` : '') : 'Фото й відео — можна вибрати кілька'}</small></span><span className="media-upload-action">Обрати</span></span><input ref={fileInput} className="media-upload-native-input" type="file" accept="image/*,video/*" multiple onChange={(event) => setFiles(Array.from(event.target.files ?? []))} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="submit" disabled={saving}>{saving ? 'Завантажуємо медіа…' : files.length > 1 ? 'Зберегти спогади' : 'Зберегти спогад'}</button></div></form></Dialog>}
