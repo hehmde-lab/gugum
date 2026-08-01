@@ -136,6 +136,8 @@ Invoke-ExternalCommand helm @(
     '--wait', '--timeout', '10m'
 )
 
+Write-Host 'Restarting Gugum workloads so the imported images are used...'
+Invoke-ExternalCommand kubectl @('--kubeconfig', $Kubeconfig, 'rollout', 'restart', "deployment/$ReleaseName-backend", "deployment/$ReleaseName-frontend", '--namespace', $Namespace)
 Invoke-ExternalCommand kubectl @('--kubeconfig', $Kubeconfig, 'rollout', 'status', "deployment/$ReleaseName-backend", '--namespace', $Namespace, '--timeout=300s')
 Invoke-ExternalCommand kubectl @('--kubeconfig', $Kubeconfig, 'rollout', 'status', "deployment/$ReleaseName-frontend", '--namespace', $Namespace, '--timeout=300s')
 

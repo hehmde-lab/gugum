@@ -49,11 +49,13 @@ npm run build
 
 ## Deploy to the Raspberry Pi
 
-`VERSION` is the shared immutable image tag for a frontend/backend release. Update it for a new release, then run:
+`VERSION` is the shared image tag for a frontend/backend release. Update it for a new release, then run:
 
 ```powershell
 .\scripts\deploy-pi.ps1 -PiTarget <pi-user>@hehmde-pi.local
 ```
+
+The script always restarts both workloads after importing the images, so rerunning it with the same version deploys the newly built images too.
 
 The script builds Linux ARM64 images, imports them into the Pi K3s image store, and upgrades Helm with that exact
 version. See the [Helm deployment guide](helm/gugum/README.md) for prerequisites and options.

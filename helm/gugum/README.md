@@ -6,10 +6,9 @@ onboarding, and ingress. This chart does not create Secrets, provisioning Jobs, 
 
 ## Deploy a versioned release to the Raspberry Pi
 
-`VERSION` is the shared image-release version for the frontend and backend. Change it intentionally before a new
-deployment. `scripts/deploy-pi.ps1` builds both Linux ARM64 OCI archives with that immutable tag, copies them to the
-Pi, imports them into K3s containerd, and upgrades Helm with exactly those tags. This prevents K3s from reusing a
-cached `latest` image.
+`VERSION` is the shared image-release version for the frontend and backend. `scripts/deploy-pi.ps1` builds both Linux
+ARM64 OCI archives with that tag, copies them to the Pi, imports them into K3s containerd, upgrades Helm, then restarts
+both workloads. This also makes a same-version redeployment use the newly imported images instead of retaining old Pods.
 
 From the repository root, run:
 

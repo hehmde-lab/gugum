@@ -232,8 +232,8 @@ shared-service versions, ingress infrastructure, and backup procedures.
 - The Pi LAN contract uses `http://hehmde-pi.local` with `GUGUM_MEDIA_PUBLIC_PATH_PREFIX=/media`, so direct signed
   uploads and downloads stay on the local cluster without a media subdomain. A Kind override may use its mapped port.
 - `VERSION` is the shared frontend/backend release tag for Pi deployments. `scripts/deploy-pi.ps1` builds both ARM64
-  images, imports them into the Pi's K3s image store, and upgrades the Gugum chart using that exact immutable tag.
-  This prevents a restarted Pod from silently reusing a cached `latest` image. For Kind, load both versioned images
+  images, imports them into the Pi's K3s image store, upgrades the Gugum chart, and restarts both workloads so an
+  imported image is used even when the tag is unchanged. For Kind, load both versioned images
   with `kind load docker-image`, install the chart with the Kind values override, then wait for both rollouts before
   browser verification.
 
