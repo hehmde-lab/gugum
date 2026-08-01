@@ -484,10 +484,13 @@ h1, h2 { color: #302b4c; font-family: Georgia, 'Times New Roman', serif; letter-
 .album-add-action svg { width: 1.2rem; height: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 700px) { .album-add-action { width: 2rem; height: 2rem; border-radius: .65rem .85rem .6rem .78rem; }.album-add-action svg { width: 1.05rem; height: 1.05rem; } }
 
-/* The memory slider is intentionally only a short-lived date label: no rail takes space from the photos. */
+/* The memory slider stays out of the grid until browsing starts; its date moves with the thumb. */
 .memory-grid-window { position: relative; grid-template-columns: minmax(0, 1fr); }
 .memory-grid-page { grid-column: 1 / -1; }
-.memory-grid-scroll-label { position: absolute; z-index: 7; top: .85rem; right: .85rem; display: block; min-width: max-content; padding: .4rem .64rem; border: 1px solid rgba(255,255,255,.5); border-radius: 999px; color: #fffaf3; background: rgba(54,39,46,.56); box-shadow: 0 .25rem .8rem rgba(58,37,28,.16), inset 0 1px rgba(255,255,255,.16); font-size: .72rem; font-weight: 800; letter-spacing: .025em; line-height: 1; opacity: 0; pointer-events: none; transform: translateY(-.28rem) scale(.96); transition: opacity .16s ease, transform .18s cubic-bezier(.2,.8,.25,1); backdrop-filter: blur(8px) saturate(1.05); }
-.memory-grid-scroll-label.is-visible { opacity: 1; transform: translateY(0) scale(1); }
-@media (max-width: 700px) { .memory-grid-scroll-label { top: .65rem; right: .55rem; padding: .34rem .54rem; font-size: .66rem; } }
-@media (prefers-reduced-motion: reduce) { .memory-grid-scroll-label { transition: none; } }
+.memory-grid-slider { position: absolute; z-index: 7; top: 1rem; right: 1rem; bottom: 1rem; display: block; width: .58rem; padding: 0; border: 1px solid rgba(255,255,255,.38); border-radius: 999px; background: rgba(67,47,47,.12); box-shadow: inset 0 1px rgba(255,255,255,.32); cursor: grab; opacity: 0; pointer-events: none; transform: translateX(.45rem); transition: opacity .16s ease, transform .18s cubic-bezier(.2,.8,.25,1); touch-action: none; backdrop-filter: blur(6px); }
+.memory-grid-slider.is-visible { opacity: 1; pointer-events: auto; transform: translateX(0); }
+.memory-grid-slider:active { cursor: grabbing; }
+.memory-grid-scroll-thumb { position: absolute; left: 50%; width: .72rem; min-height: 2.6rem; border: 1px solid rgba(255,255,255,.66); border-radius: 999px; background: linear-gradient(180deg, rgba(205,122,84,.84), rgba(148,72,57,.82)); box-shadow: 0 .16rem .5rem rgba(96,48,35,.25), inset 0 1px rgba(255,255,255,.28); transform: translateX(-50%); }
+.memory-grid-scroll-label { position: absolute; right: calc(100% + .65rem); display: block; min-width: max-content; padding: .4rem .64rem; border: 1px solid rgba(255,255,255,.46); border-radius: 999px; color: #fffaf3; background: rgba(54,39,46,.56); box-shadow: 0 .25rem .8rem rgba(58,37,28,.16), inset 0 1px rgba(255,255,255,.16); font-size: .72rem; font-weight: 800; letter-spacing: .025em; line-height: 1; pointer-events: none; transform: translateY(-50%); backdrop-filter: blur(8px) saturate(1.05); }
+@media (max-width: 700px) { .memory-grid-slider { top: .65rem; right: .55rem; bottom: .65rem; width: .5rem; }.memory-grid-scroll-thumb { width: .64rem; min-height: 2.2rem; }.memory-grid-scroll-label { right: calc(100% + .5rem); padding: .34rem .54rem; font-size: .66rem; } }
+@media (prefers-reduced-motion: reduce) { .memory-grid-slider { transition: none; } }
