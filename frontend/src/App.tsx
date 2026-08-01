@@ -688,6 +688,7 @@ function CollectionSlider({ collections, selectedCollectionId, onSelect }: { col
   const [scrollProgress, setScrollProgress] = useState(0);
   const [isMobile, setIsMobile] = useState(() => window.matchMedia(mobileViewportQuery).matches);
   const thumbHeightPercent = 35;
+  const showsSlider = collections.length > (isMobile ? 4 : 2);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia(mobileViewportQuery);
@@ -743,8 +744,8 @@ function CollectionSlider({ collections, selectedCollectionId, onSelect }: { col
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
 
-  return <div className="collection-list-window"><nav ref={listRef} className="collection-list" aria-label="Список колекцій" onScroll={updateScrollProgress}>{collections.map((collection) => <button key={collection.id} className={collection.id === selectedCollectionId ? 'collection-item selected' : 'collection-item'} onClick={() => onSelect(collection.id)}><strong>{collection.name}</strong><small>{collection.global ? 'Сімейна' : collection.canManage ? 'Ваша' : 'Надано доступ'}</small></button>)}</nav>
-    <div className="collection-slider" aria-label="Гортання колекцій" onPointerDown={beginSliderDrag} onPointerMove={moveSliderDrag} onPointerUp={endSliderDrag} onPointerCancel={endSliderDrag}><div className="collection-scroll-track" ref={trackRef}><div className="collection-scroll-thumb" ref={thumbRef} style={isMobile ? { left: `${scrollProgress}%`, width: `${thumbHeightPercent}%` } : { top: `${scrollProgress}%`, height: `${thumbHeightPercent}%` }} /></div></div>
+  return <div className={showsSlider ? 'collection-list-window' : 'collection-list-window no-slider'}><nav ref={listRef} className="collection-list" aria-label="Список колекцій" onScroll={updateScrollProgress}>{collections.map((collection) => <button key={collection.id} className={collection.id === selectedCollectionId ? 'collection-item selected' : 'collection-item'} onClick={() => onSelect(collection.id)}><strong>{collection.name}</strong><small>{collection.global ? 'Сімейна' : collection.canManage ? 'Ваша' : 'Надано доступ'}</small></button>)}</nav>
+    {showsSlider && <div className="collection-slider" aria-label="Гортання колекцій" onPointerDown={beginSliderDrag} onPointerMove={moveSliderDrag} onPointerUp={endSliderDrag} onPointerCancel={endSliderDrag}><div className="collection-scroll-track" ref={trackRef}><div className="collection-scroll-thumb" ref={thumbRef} style={isMobile ? { left: `${scrollProgress}%`, width: `${thumbHeightPercent}%` } : { top: `${scrollProgress}%`, height: `${thumbHeightPercent}%` }} /></div></div>}
   </div>;
 }
 
@@ -756,6 +757,7 @@ function MobileAlbumSlider({ albums, selectedAlbumId, allSelected, hasMore, load
   const prefetchedFirstChunk = useRef(false);
   const [scrollProgress, setScrollProgress] = useState(0);
   const thumbWidthPercent = 35;
+  const showsSlider = albums.length > 4 || hasMore || loadingMore;
 
   const updateScrollProgress = () => {
     const grid = gridRef.current;
@@ -807,8 +809,8 @@ function MobileAlbumSlider({ albums, selectedAlbumId, allSelected, hasMore, load
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
 
-  return <div className="album-list-window"><div className="albums-grid album-list" ref={gridRef} aria-label="Список альбомів" onScroll={updateScrollProgress}>{albums.map((album) => <AlbumCard key={album.id} album={album} selected={album.id === selectedAlbumId} allSelected={allSelected} onOpen={() => onOpen(album.id)} />)}{loadingMore && Array.from({ length: 4 }, (_, index) => <span className="album-loading-placeholder" key={`loading-${index}`} aria-hidden="true" />)}{loadError && <div className="album-feed-retry"><span>{loadError}</span><button type="button" onClick={onRetry}>Повторити</button></div>}</div>
-    <div className="album-slider" aria-label="Гортання альбомів" onPointerDown={beginSliderDrag} onPointerMove={moveSliderDrag} onPointerUp={endSliderDrag} onPointerCancel={endSliderDrag}><div className="album-scroll-track" ref={trackRef}><div className="album-scroll-thumb" ref={thumbRef} style={{ left: `${scrollProgress}%`, width: `${thumbWidthPercent}%` }} /></div></div>
+  return <div className={showsSlider ? 'album-list-window' : 'album-list-window no-slider'}><div className="albums-grid album-list" ref={gridRef} aria-label="Список альбомів" onScroll={updateScrollProgress}>{albums.map((album) => <AlbumCard key={album.id} album={album} selected={album.id === selectedAlbumId} allSelected={allSelected} onOpen={() => onOpen(album.id)} />)}{loadingMore && Array.from({ length: 4 }, (_, index) => <span className="album-loading-placeholder" key={`loading-${index}`} aria-hidden="true" />)}{loadError && <div className="album-feed-retry"><span>{loadError}</span><button type="button" onClick={onRetry}>Повторити</button></div>}</div>
+    {showsSlider && <div className="album-slider" aria-label="Гортання альбомів" onPointerDown={beginSliderDrag} onPointerMove={moveSliderDrag} onPointerUp={endSliderDrag} onPointerCancel={endSliderDrag}><div className="album-scroll-track" ref={trackRef}><div className="album-scroll-thumb" ref={thumbRef} style={{ left: `${scrollProgress}%`, width: `${thumbWidthPercent}%` }} /></div></div>}
   </div>;
 }
 
