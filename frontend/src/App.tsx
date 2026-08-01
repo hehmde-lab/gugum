@@ -428,6 +428,7 @@ function MemoryViewer({ memory, memories, albumName, position, selectedAssetId, 
   const descriptionInput = useRef<HTMLTextAreaElement>(null);
   const activeMedia = useRef<HTMLDivElement>(null);
   const fullImage = useRef<HTMLImageElement>(null);
+  const originalImageLoadNotified = useRef(false);
   const touchPoints = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ distance: number; zoom: number }>();
   const imageDrag = useRef<{ pointerId: number; x: number; y: number; panX: number; panY: number }>();
@@ -446,7 +447,7 @@ function MemoryViewer({ memory, memories, albumName, position, selectedAssetId, 
 
   const readyAssets = memory.assets.filter((asset) => asset.status === 'READY');
   const activeAsset = readyAssets.find((asset) => asset.id === selectedAssetId) ?? readyAssets.find((asset) => asset.viewUrl) ?? readyAssets[0];
-  useEffect(() => { setOriginalImageLoaded(false); }, [memory.id, selectedAssetId, activeAsset?.viewUrl]);
+  useEffect(() => { originalImageLoadNotified.current = false; setOriginalImageLoaded(false); }, [memory.id, selectedAssetId, activeAsset?.viewUrl]);
   const selectedMemoryIndex = memories.findIndex((candidate) => candidate.id === memory.id);
   const previousMemory = selectedMemoryIndex > 0 ? memories[selectedMemoryIndex - 1] : undefined;
   const nextMemory = selectedMemoryIndex >= 0 && selectedMemoryIndex < memories.length - 1 ? memories[selectedMemoryIndex + 1] : undefined;
@@ -565,6 +566,12 @@ function MemoryViewer({ memory, memories, albumName, position, selectedAssetId, 
   };
   const activeMediaClassName = swipeOffset === 0 ? 'memory-viewer-active-media' : 'memory-viewer-active-media is-swiping';
   const activeMediaStyle = { '--viewer-swipe-offset': `${swipeOffset}px` } as React.CSSProperties;
+  const markOriginalImageLoaded = () => {
+    if (originalImageLoadNotified.current) return;
+    originalImageLoadNotified.current = true;
+    setOriginalImageLoaded(true);
+    onOriginalLoaded(memory);
+  };
   function resizeDescription(element = descriptionInput.current) {
     if (!element) return;
     element.style.height = 'auto';
@@ -588,8 +595,8 @@ function MemoryViewer({ memory, memories, albumName, position, selectedAssetId, 
         <div className="memory-viewer-media" onPointerDown={startMemorySwipe} onPointerMove={moveMemorySwipe} onPointerUp={endMemorySwipe} onPointerCancel={() => { memorySwipe.current = undefined; setSwipeOffset(0); }}>
           {previousMemory && <div className="memory-viewer-adjacent previous" aria-hidden="true">{browseUrl(previewAsset(previousMemory)) ? <img src={browseUrl(previewAsset(previousMemory))} alt="" /> : <span />}</div>}
           {activeAsset?.contentType.startsWith('image/') && activeAsset.viewUrl ? <div ref={activeMedia} className={activeMediaClassName} style={activeMediaStyle} aria-label="Масштабування зображення коліщатком миші або жестом двома пальцями" onPointerDown={(event) => { startTouchZoom(event); startImageDrag(event); }} onPointerMove={(event) => { moveTouchZoom(event); moveImageDrag(event); }} onPointerUp={(event) => { endTouchZoom(event); endImageDrag(event); }} onPointerCancel={(event) => { endTouchZoom(event); endImageDrag(event); }}>
-            {!originalImageLoaded && activeAsset.previewUrl && <img className="memory-viewer-preview-image" src={activeAsset.previewUrl} alt="" aria-hidden="true" />}
-            <img ref={fullImage} className={originalImageLoaded ? 'memory-viewer-full-image is-loaded' : 'memory-viewer-full-image'} draggable={false} src={activeAsset.viewUrl} alt={activeAsset.filename} decoding="async" onLoad={() => { setOriginalImageLoaded(true); onOriginalLoaded(memory); }} onError={() => onRefreshAsset(memory, activeAsset)} style={{ cursor: imageZoom > 1 ? 'grab' : 'zoom-in', transform: `translate(${imagePan.x}px, ${imagePan.y}px) scale(${imageZoom})`, transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%` }} />
+            {!originalImageLoaded && activeAsset.previewUrl && <img className="memory-viewer-original-preload" src={activeAsset.viewUrl} alt="" aria-hidden="true" onLoad={markOriginalImageLoaded} onError={() => onRefreshAsset(memory, activeAsset)} />}
+            <img ref={fullImage} className="memory-viewer-full-image is-loaded" draggable={false} src={!originalImageLoaded && activeAsset.previewUrl ? activeAsset.previewUrl : activeAsset.viewUrl} alt={activeAsset.filename} decoding="async" onLoad={() => { if (!activeAsset.previewUrl || originalImageLoaded) markOriginalImageLoaded(); }} onError={() => onRefreshAsset(memory, activeAsset)} style={{ cursor: imageZoom > 1 ? 'grab' : 'zoom-in', transform: `translate(${imagePan.x}px, ${imagePan.y}px) scale(${imageZoom})`, transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%` }} />
           </div>
             : activeAsset?.viewUrl ? <div className={activeMediaClassName} style={activeMediaStyle}><video className="memory-viewer-full-video" controls autoPlay playsInline preload="metadata" src={activeAsset.viewUrl} onError={() => onRefreshAsset(memory, activeAsset)} /></div>
               : <div className="memory-viewer-empty">У цьому спогаді ще немає готового медіа.</div>}
