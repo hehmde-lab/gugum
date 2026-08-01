@@ -348,11 +348,12 @@ h1, h2 { color: #302b4c; font-family: Georgia, 'Times New Roman', serif; letter-
   .app-header h1 { font-size: 1.28rem; line-height: 1.1; }
   .app-header .account { grid-column: 1 / -1; width: 100%; flex-direction: row; justify-content: space-between; gap: .5rem; }
   .collection-layout { gap: .75rem; }
-  .collection-sidebar { padding: .6rem; }
-  .collection-sidebar .section-heading { flex-direction: row; align-items: center; justify-content: space-between; padding: .15rem .2rem .45rem; }
-  .collection-list-window { grid-template-rows: 6.65rem .55rem; height: 7.2rem; }
-  .collection-sidebar nav.collection-list { grid-template-rows: repeat(2, 3.15rem); grid-auto-rows: 3.15rem; }
-  .collection-item { gap: .08rem; padding: .42rem .58rem; }
+  .collection-sidebar { padding: .45rem .5rem .5rem; }
+  .collection-sidebar .section-heading { flex-direction: row; align-items: center; justify-content: space-between; padding: .08rem .1rem .28rem; }
+  .collection-sidebar h2 { font-size: 1.1rem; }
+  .collection-list-window { grid-template-rows: 6.35rem .48rem; height: 6.83rem; margin: .35rem 0 .1rem; }
+  .collection-sidebar nav.collection-list { grid-template-rows: repeat(2, 3rem); grid-auto-rows: 3rem; }
+  .collection-item { gap: .06rem; padding: .36rem .52rem; }
   .collection-item strong { overflow: hidden; font-size: .84rem; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
   .collection-item small { overflow: hidden; font-size: .68rem; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
   .collection-slider { padding: .06rem .4rem; opacity: .78; }
