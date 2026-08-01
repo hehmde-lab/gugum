@@ -1800,7 +1800,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   }
 
   return <><main className="workspace">
-    <header className="app-header"><button type="button" className="workspace-icon-action hub-back-action" onClick={onBackToHub} aria-label="До сервісів" title="До сервісів">‹</button><img className="app-logo" src={`${import.meta.env.BASE_URL}favicon.svg`} alt="Логотип Gugum" /><div><h1>Сімейні спогади</h1></div><div className="account"><span>{session.email} · {session.role === 'OWNER' ? 'власник' : 'учасник'}</span><button type="button" className="workspace-icon-action logout-action" onClick={onLogout} aria-label="Вийти" title="Вийти"><LogoutIcon /></button></div></header>
+    <header className="app-header"><button type="button" className="workspace-icon-action hub-back-action" onClick={onBackToHub} aria-label="До сервісів" title="До сервісів">‹</button><div className="app-brand"><img className="app-logo" src={`${import.meta.env.BASE_URL}favicon.svg`} alt="Логотип Gugum" /><h1>Сімейні спогади</h1></div><div className="account"><span>{session.email} · {session.role === 'OWNER' ? 'власник' : 'учасник'}</span><button type="button" className="workspace-icon-action logout-action" onClick={onLogout} aria-label="Вийти" title="Вийти"><LogoutIcon /></button></div></header>
     <section className="collection-layout">
       <aside className="collection-sidebar"><div className="section-heading"><h2>Колекції</h2><button type="button" className="icon-button" onClick={() => setActiveDialog('COLLECTION')} aria-label="Створити колекцію">+</button></div>
         <CollectionSlider collections={collections} selectedCollectionId={selectedCollectionId} onSelect={setSelectedCollectionId} />
