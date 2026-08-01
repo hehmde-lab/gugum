@@ -367,7 +367,7 @@ function MemoryGrid({ items, onOpen, onDownload, canDelete, onDelete, selectedMe
   const revealSlider = () => {
     setSliderVisible(true);
     if (sliderHideTimeout.current) clearTimeout(sliderHideTimeout.current);
-    sliderHideTimeout.current = setTimeout(() => setSliderVisible(false), 700);
+    sliderHideTimeout.current = setTimeout(() => setSliderVisible(false), 1600);
   };
 
   useEffect(() => () => {
