@@ -578,7 +578,7 @@ function MemoryViewer({ memory, memories, albumName, position, selectedAssetId, 
   return <div className="memory-viewer-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <section className={immersiveView ? 'memory-viewer immersive' : 'memory-viewer'} role="dialog" aria-modal="true" aria-label={`Спогад ${memory.title}`}>
       {browseUrl(activeAsset) && <div className="memory-viewer-background" aria-hidden="true"><img src={browseUrl(activeAsset)} alt="" /></div>}
-      {position && <div className="memory-viewer-position" aria-label={`Спогад ${position.current} з ${position.total} в альбомі`}><span>В альбомі</span><strong>{position.current}</strong><i>/</i><b>{position.total}</b></div>}
+      {position && <div className="memory-viewer-position" aria-label={`Спогад ${position.current} з ${position.total} в альбомі`}><strong>{position.current}</strong><i>/</i><b>{position.total}</b></div>}
       <button type="button" className="memory-viewer-immersive-toggle" onClick={() => setImmersiveView((current) => !current)} aria-label={immersiveView ? 'Повернути деталі спогаду' : 'Переглянути зображення без деталей'} title={immersiveView ? 'Повернути деталі' : 'На весь екран'}><ExpandIcon expanded={immersiveView} /></button>
       <button type="button" className="memory-viewer-close" onClick={onClose} aria-label="Закрити перегляд спогаду">×</button>
       <div className="memory-viewer-content">
