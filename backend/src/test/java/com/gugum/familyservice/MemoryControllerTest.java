@@ -274,6 +274,30 @@ class MemoryControllerTest {
 
     @Test
     @WithMockUser(username = "owner@gugum.local", roles = "OWNER")
+    void collectionSelectionReturnsAllActiveMemoryIdsWhenNoAlbumIsRequested() throws Exception {
+        String collectionResponse = mockMvc.perform(post("/api/collections")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Collection selection fixture\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long collectionId = objectMapper.readTree(collectionResponse).get("id").asLong();
+        long firstAlbum = createAlbum(collectionId, "First");
+        long secondAlbum = createAlbum(collectionId, "Second");
+        long firstMemory = createMemory(collectionId, "First memory", firstAlbum);
+        long secondMemory = createMemory(collectionId, "Second memory", secondAlbum);
+        long deletedMemory = createMemory(collectionId, "Deleted", firstAlbum);
+        mockMvc.perform(delete("/api/collections/{collectionId}/memories/{memoryId}", collectionId, deletedMemory))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/collections/{collectionId}/memories/selection", collectionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0]").value(secondMemory))
+                .andExpect(jsonPath("$[1]").value(firstMemory));
+    }
+
+    @Test
+    @WithMockUser(username = "owner@gugum.local", roles = "OWNER")
     void chunkEndpointsUseAFixedNumberOfSqlStatements() throws Exception {
         String collectionResponse = mockMvc.perform(post("/api/collections")
                         .contentType(MediaType.APPLICATION_JSON)

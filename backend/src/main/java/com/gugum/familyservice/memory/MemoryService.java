@@ -142,6 +142,7 @@ public class MemoryService {
 
     public List<Long> selectionIds(Long collectionId, Long externalAlbumId, RequestActor actor) {
         collectionAccess.requireView(collectionId, actor);
+        if (externalAlbumId == null) return memoryRepository.findActiveIdsByCollection(collectionId);
         Long albumId = externalAlbumId == AlbumService.NO_ALBUM_ID ? albums.noAlbumId(collectionId) : externalAlbumId;
         return memoryRepository.findActiveIdsByCollectionAndAlbum(collectionId, albumId);
     }

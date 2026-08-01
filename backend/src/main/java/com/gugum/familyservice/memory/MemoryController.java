@@ -71,7 +71,7 @@ public class MemoryController {
     }
 
     @GetMapping("/selection")
-    public List<Long> albumMemorySelection(@PathVariable Long collectionId, @RequestParam Long albumId,
+    public List<Long> albumMemorySelection(@PathVariable Long collectionId, @RequestParam(required = false) Long albumId,
             Authentication authentication) {
         return memoryService.selectionIds(collectionId, albumId, RequestActor.from(authentication));
     }

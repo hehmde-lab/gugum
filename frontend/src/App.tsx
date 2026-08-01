@@ -973,11 +973,11 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   };
   useEffect(() => {
     viewerAlbumMemoryIdsRequest.current?.abort();
-    if (!memoryToView || !selected || selectedAlbumId === undefined) {
+    if (!memoryToView || !selected) {
       setViewerAlbumMemoryIds(undefined);
       return;
     }
-    const key = `${selected.id}:${selectedAlbumId}`;
+    const key = `${selected.id}:${selectedAlbumId ?? 'all'}`;
     const cached = viewerAlbumMemoryIdsCache.current.get(key);
     if (cached) {
       setViewerAlbumMemoryIds(cached);
