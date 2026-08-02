@@ -358,7 +358,7 @@ h1, h2 { color: #302b4c; font-family: Georgia, 'Times New Roman', serif; letter-
   .collection-item small { overflow: hidden; font-size: .68rem; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
   .collection-slider { width: 78%; justify-self: start; padding: 0; opacity: .72; }
   .collection-scroll-track { width: 100%; margin: 0; }
-  .collection-scroll-thumb { height: .12rem; min-width: 1rem; border-color: rgba(255,255,255,.56); background: rgba(83,84,163,.58); box-shadow: 0 .02rem .08rem rgba(70,76,132,.12); }
+  .collection-scroll-thumb { height: .12rem; min-width: 1rem; min-height: 0; border-color: rgba(255,255,255,.56); background: rgba(83,84,163,.58); box-shadow: 0 .02rem .08rem rgba(70,76,132,.12); }
   .sidebar-action { display: none; }
 
   .collection-title { flex-direction: row; align-items: center; gap: .65rem; margin-bottom: .7rem; padding: .75rem .85rem; }
