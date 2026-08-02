@@ -356,8 +356,8 @@ h1, h2 { color: #302b4c; font-family: Georgia, 'Times New Roman', serif; letter-
   .collection-item { gap: .08rem; padding: .42rem .58rem; }
   .collection-item strong { overflow: hidden; font-size: .84rem; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
   .collection-item small { overflow: hidden; font-size: .68rem; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
-  .collection-slider { padding: 0; opacity: .72; }
-  .collection-scroll-track { width: 64%; margin: 0 auto; }
+  .collection-slider { width: 52%; justify-self: start; padding: 0; opacity: .72; }
+  .collection-scroll-track { width: 100%; margin: 0; }
   .collection-scroll-thumb { height: .18rem; min-width: 1rem; border-color: rgba(255,255,255,.6); background: rgba(83,84,163,.6); box-shadow: 0 .03rem .1rem rgba(70,76,132,.14); }
   .sidebar-action { display: none; }
 
