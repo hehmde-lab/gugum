@@ -421,7 +421,8 @@ h1, h2 { color: #302b4c; font-family: Georgia, 'Times New Roman', serif; letter-
     position: relative;
     height: auto;
     min-height: 0;
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    align-self: stretch;
     width: 100vw;
     grid-template-columns: minmax(0, 1fr);
     margin-left: calc(50% - 50vw);
