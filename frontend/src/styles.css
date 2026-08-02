@@ -398,7 +398,7 @@ h1, h2 { color: #302b4c; font-family: Georgia, 'Times New Roman', serif; letter-
   .memory-feed { margin-top: .9rem; }
   .memory-feed:not(.latest-memory-feed) {
     width: 100vw;
-    height: 100dvh;
+    height: auto;
     display: flex;
     min-height: 0;
     flex-direction: column;
