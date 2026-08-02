@@ -687,8 +687,8 @@ function CollectionSlider({ collections, selectedCollectionId, onSelect }: { col
   const sliderDrag = useRef<{ pointerId: number; startPosition: number; startScroll: number }>();
   const [scrollProgress, setScrollProgress] = useState(0);
   const [isMobile, setIsMobile] = useState(() => window.matchMedia(mobileViewportQuery).matches);
-  const thumbHeightPercent = 35;
-  const showsSlider = collections.length > 2;
+  const thumbHeightPercent = isMobile ? 20 : 35;
+  const showsSlider = collections.length > (isMobile ? 4 : 2);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia(mobileViewportQuery);
