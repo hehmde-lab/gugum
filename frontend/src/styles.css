@@ -351,8 +351,8 @@ h1, h2 { color: #302b4c; font-family: Georgia, 'Times New Roman', serif; letter-
   .collection-sidebar { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
   .collection-sidebar .section-heading { flex-direction: row; align-items: center; justify-content: space-between; padding: .1rem .1rem .3rem; }
   .collection-sidebar h2 { font-size: 1.16rem; }
-  .collection-list-window { grid-template-rows: 6.65rem .3rem; height: 6.95rem; margin: .3rem 0 0; }
-  .collection-sidebar nav.collection-list { grid-template-rows: repeat(2, 3.15rem); grid-auto-rows: 3.15rem; }
+  .collection-list-window { grid-template-rows: 3.15rem .3rem; height: 3.45rem; margin: .3rem 0 0; }
+  .collection-sidebar nav.collection-list { grid-template-rows: 3.15rem; grid-auto-rows: 3.15rem; }
   .collection-item { gap: .08rem; padding: .42rem .58rem; }
   .collection-item strong { overflow: hidden; font-size: .84rem; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
   .collection-item small { overflow: hidden; font-size: .68rem; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
