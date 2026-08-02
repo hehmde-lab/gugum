@@ -419,9 +419,10 @@ h1, h2 { color: #302b4c; font-family: Georgia, 'Times New Roman', serif; letter-
   /* Let photo browsing use the phone's full width while its controls stay aligned with the page. */
   .memory-grid-window {
     position: relative;
-    height: auto;
+    height: 41.75rem;
+    max-height: 100dvh;
     min-height: 0;
-    flex: 1 1 0;
+    flex: 0 1 auto;
     align-self: stretch;
     width: 100vw;
     grid-template-columns: minmax(0, 1fr);
