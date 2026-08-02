@@ -30,11 +30,13 @@ public class UserAccountController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public UserResponse createMember(@Valid @RequestBody CreateMemberRequest request) {
-        AppUser user = accounts.createMember(request.email(), request.password());
-        return new UserResponse(user.getId(), user.getEmail(), user.getRole().name());
+    public CreatedMemberResponse createMember(@Valid @RequestBody CreateMemberRequest request) {
+        UserAccountService.CreatedMember createdMember = accounts.createMember(request.email());
+        AppUser user = createdMember.user();
+        return new CreatedMemberResponse(user.getId(), user.getEmail(), user.getRole().name(), createdMember.temporaryPassword());
     }
 
-    public static record CreateMemberRequest(@Email @NotBlank String email, @NotBlank @Size(min = 12, max = 128) String password) { }
+    public static record CreateMemberRequest(@Email @NotBlank @Size(max = 320) String email) { }
     public static record UserResponse(Long id, String email, String role) { }
+    public static record CreatedMemberResponse(Long id, String email, String role, String temporaryPassword) { }
 }

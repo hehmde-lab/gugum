@@ -30,6 +30,19 @@ Acceptance criteria:
 
 ## US
 
+### US-AUTH-01: Change a temporary password
+
+As a family member, I can replace the temporary password issued by the owner with my own password, so only I know the long-term credential for my Gugum account.
+
+Acceptance criteria:
+
+- An owner-created account is marked as requiring a password change; the generated temporary password is shown to the owner once only and is never stored, logged, or returned by later API calls.
+- A user signing in with a password that requires changing is taken directly to a focused Ukrainian password-change screen before they can access the hub, memories, or other protected APIs.
+- The user provides the temporary password and a new password twice; the new password follows the current password policy and cannot be saved when confirmation differs.
+- On successful change, the backend replaces only the BCrypt password hash, clears the password-change requirement, and invalidates any active sessions for that account.
+- An owner can issue a fresh temporary password for an existing member; that immediately invalidates the previous password and requires a change at the next login.
+- All password-change and reset operations are authorized and rate-limited. Password values never appear in responses, browser storage, logs, error messages, or audit records.
+
 - Creation time metadata
 - Last memories by album
 - Show current album number of memories

@@ -165,3 +165,15 @@ Acceptance criteria:
 - A scheduled backend cleanup permanently deletes memories whose seven-day retention deadline has passed, using the same safe media and metadata deletion lifecycle as an explicit permanent deletion.
 - Expired memories cannot be restored. If the deadline passes while the bucket is open, a restore request is rejected and the UI refreshes the bucket with a clear Ukrainian explanation.
 - The bucket shows a clear empty state when it contains no deleted memories.
+
+## US-14: Owner administration
+
+As the family owner, I can open a separate administration space to add family members, so account setup stays outside the family-memory experience.
+
+Acceptance criteria:
+
+- The administration space is available at `/gugum/admin` and has no visible entry in the regular hub or memories UI.
+- Only an authenticated application `OWNER` can open the administration space or create an account; the backend enforces the same role requirement independently of the UI.
+- The space lists existing accounts with their email and role, and lets the owner add a new member using only an email address.
+- Creating an account generates a high-entropy 24-character temporary password on the backend. Gugum stores only its BCrypt hash and shows the plaintext password to the owner once, with a copy action.
+- The generated password is never persisted in browser storage, written to application logs, or included in user-list responses.

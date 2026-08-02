@@ -10,6 +10,8 @@ export type User = {
   role: 'OWNER' | 'MEMBER';
 };
 
+export type CreatedMember = User & { temporaryPassword: string };
+
 export type CollectionAccess = {
   id: number;
   userEmail: string | null;
@@ -118,6 +120,9 @@ export const api = {
   },
   listUsers(token: string) {
     return request<User[]>('/api/users', {}, token);
+  },
+  createMember(token: string, email: string) {
+    return request<CreatedMember>('/api/users', { method: 'POST', body: JSON.stringify({ email }) }, token);
   },
   listCollections(token: string) {
     return request<Collection[]>('/api/collections', {}, token);

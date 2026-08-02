@@ -58,7 +58,7 @@ and ingress routing are owned by the separate `home-platform` workspace and depl
 - `GUGUM_BOOTSTRAP_OWNER_EMAIL` and `GUGUM_BOOTSTRAP_OWNER_PASSWORD` create the first owner if missing. The password must have at least 12 characters.
 - `POST /api/auth/login` returns a signed bearer token. The JWT contains the user's email subject and expires after `GUGUM_JWT_TTL_SECONDS`, defaulting to **3,600 seconds (one hour)**. There is no refresh-token flow.
 - In Kubernetes, `GUGUM_JWT_SECRET` is mandatory and must contain at least 32 characters. The non-Kubernetes development profile generates an ephemeral secret only when none is configured.
-- Only an `OWNER` can call `POST /api/users` to create a member. `GET /api/users` is authenticated and powers the access-dialog email suggestions.
+- Only an `OWNER` can call `POST /api/users` to create a member. The request contains an email; the backend generates a 24-character temporary password with `SecureRandom`, stores only its BCrypt hash, and returns the plaintext once in that creation response. `GET /api/users` is authenticated and powers the access-dialog email suggestions.
 
 ### Collections and grants
 
@@ -110,6 +110,7 @@ The S3 client uses `us-east-1` as an S3 request-signing region. This is a protoc
 ## Current frontend behaviour
 
 - The authenticated session is stored in browser `localStorage`. Gugum clears it and returns the user to login only when its backend explicitly marks the submitted bearer token as invalid or expired. A generic `401` from a proxy, an outdated backend, or another unrelated request leaves the current session intact and shows the Ukrainian request error.
+- The owner-only administration space is available by direct navigation to `/gugum/admin`; it intentionally has no entry in the normal hub or memory UI. Its backend actions remain protected by the `OWNER` role. It currently creates member accounts and reveals each generated temporary password once, without putting it in browser storage.
 - The active workspace location (hub or memories, collection, album, feed view, filter, and album page) is stored only in browser `sessionStorage` for the authenticated email. Reloading the current tab restores that location without persisting memory data; logout, a `401`, or account change clears it. Album pages, Latest results, and preview chunks are cached only in Workspace memory, keyed by authenticated user, collection, album, filter, and cursor; this private cache is never written to browser storage and is cleared on logout, `403`, access changes, and Workspace unmount.
 - Refresh revalidates the visible album page and loaded preview chunks without resetting navigation, the viewer, grid position, or valid bulk selection. Revalidation retains an unchanged asset's still-valid signed preview URL, avoiding a second thumbnail transfer solely because a new signed URL was issued. API reads bypass the browser HTTP cache while the Workspace retains its own per-session in-memory cache, so a guarded four-second polling loop continues until every visible preview reaches a terminal state without requiring a page reload. Collection/filter changes abort obsolete requests, and late responses are ignored. A failed background refresh retains the authorized visible data and presents a compact Ukrainian stale-data notice with the existing refresh action.
 - The compact count in the memories header reflects the active tab: the displayed Latest entries or the current filtered All memories result, not the collection-wide total while viewing Latest.
@@ -132,7 +133,7 @@ All endpoints except health and login require `Authorization: Bearer <token>`.
 | `GET` | `/api/health` | Public | Basic application health. |
 | `POST` | `/api/auth/login` | Public | Exchange email/password for bearer token. |
 | `GET` | `/api/users` | Authenticated | List users for access selection. |
-| `POST` | `/api/users` | `OWNER` role | Create a member account. |
+| `POST` | `/api/users` | `OWNER` role | Create a member account and return its generated temporary password once. |
 | `GET`, `POST` | `/api/collections` | Authenticated | List accessible collections / create a private collection. |
 | `GET` | `/api/collections/{id}` | `VIEW` | Read one collection. |
 | `POST` | `/api/collections/{id}/access/users` | Manage | Grant direct user permission. |
