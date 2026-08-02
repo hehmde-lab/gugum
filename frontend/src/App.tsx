@@ -987,8 +987,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   const visibleAlbums = albumSummaryPage.items;
   const allAlbumsSelected = selectedAlbumId === undefined;
   const allMemories = Array.from(new Map(previewItems.map((item) => [item.memory.id, item.memory])).values());
-  const visibleLatestMemories = isMobile ? latestMemories.slice(0, 4) : latestMemories;
-  const currentMemoryViewCount = memoryView === 'LATEST' ? visibleLatestMemories.length : previewTotalItems;
+  const currentMemoryViewCount = memoryView === 'LATEST' ? latestMemories.length : previewTotalItems;
   const allMemoryGridItems: { memory: Memory; asset?: Asset }[] = previewItems.map((item) => ({
     memory: item.memory, asset: item.assetId ? item.memory.assets.find((asset) => asset.id === item.assetId) : undefined,
   }));
@@ -1829,7 +1828,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
                 : memoryView === 'LATEST'
                   ? latestMemories.length === 0
                     ? <p className="empty-state">У вибраному альбомі ще немає спогадів.</p>
-                    : <MemoryList memories={visibleLatestMemories} onOpen={openMemoryViewer} />
+                    : <MemoryList memories={latestMemories} onOpen={openMemoryViewer} />
                   : allMemoryGridItems.length === 0
                     ? <p className="empty-state">У вибраному альбомі ще немає спогадів.</p>
                     : <MemoryGrid key={`${selectedCollectionId}-${selectedAlbumId ?? 'all'}-${mediaTypeFilter}`} items={allMemoryGridItems} onOpen={openMemoryViewer} onDownload={downloadMemoryAsset} canDelete={selected.canContribute} onDelete={requestMemoryDeletion} selectedMemoryIds={selectedMemoryIds} onToggleSelection={toggleMemorySelection} hasMore={previewHasMore} loadingMore={loadingPreview} loadError={previewLoadError} onNearEnd={loadNextPreviewChunk} onRetry={loadNextPreviewChunk} />}

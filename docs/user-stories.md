@@ -64,9 +64,9 @@ As a family member, I can open a memory in a focused viewer, so I can enjoy its 
 
 Acceptance criteria:
 
-- The **Latest** tab shows up to five recent memories as a vertical update list with media preview, title, creation date, creator, and a short description when provided. On mobile, this preview is capped at the four newest memories.
+- The **Latest** tab shows up to five recent memories as a vertical update list with media preview, title, creation date, creator, and a short description when provided.
 - The compact count in the memories header reflects the active tab: the displayed Latest entries or the current filtered All memories result, rather than the collection-wide total.
-- The **All memories** tab has a viewport-fitting memory-preview grid showing up to twelve items at a time, limited to media preview, title, and creation date. While the grid is moving, a thin translucent edge slider appears and its compact date label travels with the thumb to show the current visible block; both disappear when movement ends and reserve no grid space. A horizontal finger swipe or mouse drag anywhere in the grid changes the page.
+- The **All memories** tab has a memory-preview grid limited to four preview rows (up to twelve items) on mobile, with media preview, title, and creation date. While the grid is moving, a thin translucent edge slider appears and its compact date label travels with the thumb to show the current visible block; both disappear when movement ends and reserve no grid space. A horizontal finger swipe or mouse drag anywhere in the grid changes the page.
 - Selecting a preview opens a large viewer that stays within the viewport, with a blurred version of the selected media behind it.
 - The viewer shows the memory description when provided, creator, attached media, and relevant download and deletion actions.
 - A contributor can update the memory name and optional description directly in the viewer; changes save when a field loses focus, and a view-only user cannot edit them.
