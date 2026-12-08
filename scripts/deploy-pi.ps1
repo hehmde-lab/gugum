@@ -17,6 +17,8 @@ param(
 
     [string]$ReleaseName = 'gugum',
 
+    [string]$PlatformChart = (Join-Path $PSScriptRoot '..\..\..\home-platform\helm\application'),
+
     [ValidateNotNullOrEmpty()]
     [string]$RemoteDirectory = '/tmp/gugum-images',
 
@@ -67,7 +69,10 @@ $frontendImage = "gugum-frontend:$version"
 $artifactsDirectory = Join-Path $repositoryRoot '.deploy-artifacts'
 $backendArchive = Join-Path $artifactsDirectory "gugum-backend-$version-arm64.tar"
 $frontendArchive = Join-Path $artifactsDirectory "gugum-frontend-$version-arm64.tar"
-$chartDirectory = Join-Path $repositoryRoot 'helm\gugum'
+if (-not (Test-Path -LiteralPath (Join-Path $PlatformChart 'Chart.yaml'))) {
+    throw "Shared application chart not found: $PlatformChart. Pass -PlatformChart with the correct path."
+}
+$chartDirectory = $PlatformChart
 $sshPublicKeyPath = "$SshKeyPath.pub"
 $sshKeyOptions = @('-i', $SshKeyPath, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes')
 
@@ -131,9 +136,12 @@ Invoke-ExternalCommand helm @(
     'upgrade', '--install', $ReleaseName, $chartDirectory,
     '--namespace', $Namespace,
     '--create-namespace',
-    '--set-string', "application.backend.image.tag=$version",
-    '--set-string', "application.frontend.image.tag=$version",
-    '--wait', '--timeout', '10m'
+    '--values', (Join-Path $repositoryRoot 'helm\gugum\values.yaml'),
+    '--set-string', "infrastructure.namespace=$Namespace",
+    '--set-string', "components.backend.image.tag=$version",
+    '--set-string', "components.frontend.image.tag=$version",
+    '--set-string', "routes[0].serviceName=$ReleaseName-frontend",
+    '--wait', '--wait-for-jobs', '--timeout', '10m'
 )
 
 Write-Host 'Restarting Gugum workloads so the imported images are used...'

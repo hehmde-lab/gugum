@@ -1,15 +1,17 @@
 # Gugum
 
+Agent instructions and architecture are maintained in the shared [agent-team documentation](../agent-team/docs/gugum/instructions.md).
+
 Gugum is a self-hosted family-memory service. It stores memory metadata and access rules in MySQL, while photos and videos live as private MinIO objects on local persistent storage.
 
 The current product supports bearer-token login, family and private collections, role- and user-based collection permissions, albums, direct signed media uploads/downloads, recoverable seven-day memory deletion, and a Ukrainian React UI.
 
 ## Read first
 
-- [Architecture and product handoff](docs/architecture.md) — the current technical and product contract; start here before changing the project.
-- [User stories](docs/user-stories.md) — accepted behaviour.
-- [Backlog](docs/backlog.md) — deferred work and known gaps.
-- [Kubernetes / Kind guide](k8s/README.md) — home-server and local-cluster deployment.
+- [Architecture and product handoff](../agent-team/docs/gugum/architecture.md) — the current technical and product contract; start here before changing the project.
+- [User stories](../agent-team/docs/gugum/user-stories.md) — accepted behaviour.
+- [Backlog](../agent-team/docs/gugum/backlog.md) — deferred work and known gaps.
+- [Kubernetes / Kind guide](../agent-team/docs/gugum/helm.md) — home-server and local-cluster deployment.
 
 ## Stack
 
@@ -23,9 +25,9 @@ The current product supports bearer-token login, family and private collections,
 
 - `frontend/` — browser UI and API client
 - `backend/` — API, authorization, domain services, storage adapter, migrations, and tests
-- `k8s/` — Kubernetes manifests and deployment guide
-- `kind/` — Kind host-port and persistent-storage mount configuration
-- `docs/` — architecture, requirements, and backlog
+- `helm/gugum/` — application Helm values
+- `scripts/` — deployment tooling
+- `../agent-team/docs/` — shared architecture, project documentation, and runbooks
 
 ## Quick local start
 
@@ -58,6 +60,6 @@ npm run build
 The script always restarts both workloads after importing the images, so rerunning it with the same version deploys the newly built images too.
 
 The script builds Linux ARM64 images, imports them into the Pi K3s image store, and upgrades Helm with that exact
-version. See the [Helm deployment guide](helm/gugum/README.md) for prerequisites and options.
+version. See the [Helm deployment guide](../agent-team/docs/gugum/helm.md) for prerequisites and options.
 
-For a Kind cluster, follow the complete [Kubernetes guide](k8s/README.md). A Kind node has a separate image store, so locally built backend images must be loaded with `kind load docker-image` before the deployment can use them.
+For a Kind cluster, follow the complete [Kubernetes guide](../agent-team/docs/gugum/helm.md). A Kind node has a separate image store, so locally built backend images must be loaded with `kind load docker-image` before the deployment can use them.

@@ -1,42 +1,25 @@
-# The home-platform chart creates the namespace, restricted credential Secret,
-# and non-secret service contract. This chart consumes those resources only.
-imagePullSecrets: []
-
-application:
+# Application-specific values for home-platform/helm/application. Do not put secret values here.
+nameOverride: gugum
+components:
   backend:
     replicas: 1
     image:
       repository: gugum-backend
       tag: 0.1.0
-      pullPolicy: IfNotPresent
-    podAnnotations: {}
-    podLabels: {}
     service:
-      type: ClusterIP
       port: 80
       targetPort: 8080
-    springProfile: k8s
-    serverPort: 8080
-    platformContract:
-      configMapName: gugum-platform-contract
-      credentialsSecretName: gugum-platform-secret
-      mysqlUsernameKey: MYSQL_USERNAME
-      mysqlPasswordKey: MYSQL_PASSWORD
-      minioAccessKeyKey: MINIO_ACCESS_KEY
-      minioSecretKeyKey: MINIO_SECRET_KEY
-    applicationSecret:
-      name: gugum-backend-secret
-      jwtSecretKey: GUGUM_JWT_SECRET
-      bootstrapOwnerEmailKey: GUGUM_BOOTSTRAP_OWNER_EMAIL
-      bootstrapOwnerPasswordKey: GUGUM_BOOTSTRAP_OWNER_PASSWORD
-    extraEnv: []
     readinessProbe:
-      path: /actuator/health/readiness
+      httpGet:
+        path: /actuator/health/readiness
+        port: http
       initialDelaySeconds: 30
       periodSeconds: 10
       failureThreshold: 12
     livenessProbe:
-      path: /actuator/health/liveness
+      httpGet:
+        path: /actuator/health/liveness
+        port: http
       initialDelaySeconds: 45
       periodSeconds: 15
       failureThreshold: 6
@@ -45,31 +28,70 @@ application:
         cpu: 250m
         memory: 512Mi
       limits:
-        cpu: "2"
+        cpu: '2'
         memory: 1Gi
-    nodeSelector: {}
-    tolerations: []
-    affinity: {}
-
+    envFrom:
+    - configMapRef:
+        name: gugum-platform-contract
+    env:
+    - name: GUGUM_JWT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: gugum-backend-secret
+          key: GUGUM_JWT_SECRET
+    - name: GUGUM_BOOTSTRAP_OWNER_EMAIL
+      valueFrom:
+        secretKeyRef:
+          name: gugum-backend-secret
+          key: GUGUM_BOOTSTRAP_OWNER_EMAIL
+    - name: GUGUM_BOOTSTRAP_OWNER_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: gugum-backend-secret
+          key: GUGUM_BOOTSTRAP_OWNER_PASSWORD
+    - name: SPRING_PROFILES_ACTIVE
+      value: k8s
+    - name: SPRING_DATASOURCE_USERNAME
+      valueFrom:
+        secretKeyRef:
+          name: gugum-platform-secret
+          key: MYSQL_USERNAME
+    - name: SPRING_DATASOURCE_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: gugum-platform-secret
+          key: MYSQL_PASSWORD
+    - name: SERVER_PORT
+      value: '8080'
+    - name: GUGUM_MEDIA_ACCESS_KEY
+      valueFrom:
+        secretKeyRef:
+          name: gugum-platform-secret
+          key: MINIO_ACCESS_KEY
+    - name: GUGUM_MEDIA_SECRET_KEY
+      valueFrom:
+        secretKeyRef:
+          name: gugum-platform-secret
+          key: MINIO_SECRET_KEY
   frontend:
     replicas: 1
     image:
       repository: gugum-frontend
       tag: 0.1.0
-      pullPolicy: IfNotPresent
-    podAnnotations: {}
-    podLabels: {}
     service:
-      type: ClusterIP
       port: 80
       targetPort: 8080
     readinessProbe:
-      path: /
+      httpGet:
+        path: /
+        port: http
       initialDelaySeconds: 5
       periodSeconds: 10
       failureThreshold: 6
     livenessProbe:
-      path: /
+      httpGet:
+        path: /
+        port: http
       initialDelaySeconds: 15
       periodSeconds: 15
       failureThreshold: 6
@@ -80,6 +102,59 @@ application:
       limits:
         cpu: 100m
         memory: 128Mi
-    nodeSelector: {}
-    tolerations: []
-    affinity: {}
+configMaps:
+  gugum-platform-contract:
+    SPRING_DATASOURCE_URL: jdbc:mysql://mysql.platform.svc.cluster.local:3306/family_service?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    SPRING_DATASOURCE_DRIVER_CLASS_NAME: com.mysql.cj.jdbc.Driver
+    GUGUM_MEDIA_S3_ENDPOINT: http://minio.platform.svc.cluster.local:9000
+    GUGUM_MEDIA_PUBLIC_ENDPOINT: https://hehmde.com
+    GUGUM_MEDIA_PUBLIC_PATH_PREFIX: /media
+    GUGUM_MEDIA_BUCKET: gugum-media
+routes:
+- enabled: true
+  middlewareName: strip-gugum-prefix
+  path: /gugum
+  serviceName: gugum-frontend
+  servicePort: 80
+  hosts:
+  - enabled: true
+    name: gugum-local
+    host: hehmde-pi.local
+    entrypoint: web
+  - enabled: true
+    name: gugum-public
+    host: hehmde.com
+    entrypoint: websecure
+    tlsSecretName: hehmde-com-tls
+- enabled: true
+  namespace: platform
+  middlewareName: strip-media-prefix
+  path: /media
+  serviceName: minio
+  servicePort: 9000
+  hosts:
+  - enabled: true
+    name: gugum-media-local
+    host: hehmde-pi.local
+    entrypoint: web
+  - enabled: true
+    name: gugum-media-public
+    host: hehmde.com
+    entrypoint: websecure
+    tlsSecretName: hehmde-com-tls
+
+infrastructure:
+  name: gugum
+  namespace: gugum
+  credentialsSecretName: gugum-platform-secret
+  provisionerServiceAccountName: gugum-provisioner
+  database:
+    enabled: true
+    name: family_service
+    username: gugum_app
+    collation: utf8mb4_0900_ai_ci
+  media:
+    enabled: true
+    bucket: gugum-media
+    policyName: gugum-media
+    quota: 1500GB
