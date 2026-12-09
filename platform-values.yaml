@@ -1,11 +1,10 @@
-# Application-specific values for home-platform/helm/application. Do not put secret values here.
 nameOverride: gugum
 components:
   backend:
     replicas: 1
     image:
       repository: gugum-backend
-      tag: 0.1.0
+      tag: latest
     service:
       port: 80
       targetPort: 8080
@@ -77,7 +76,7 @@ components:
     replicas: 1
     image:
       repository: gugum-frontend
-      tag: 0.1.0
+      tag: latest
     service:
       port: 80
       targetPort: 8080
@@ -107,41 +106,19 @@ configMaps:
     SPRING_DATASOURCE_URL: jdbc:mysql://mysql.platform.svc.cluster.local:3306/family_service?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
     SPRING_DATASOURCE_DRIVER_CLASS_NAME: com.mysql.cj.jdbc.Driver
     GUGUM_MEDIA_S3_ENDPOINT: http://minio.platform.svc.cluster.local:9000
-    GUGUM_MEDIA_PUBLIC_ENDPOINT: https://hehmde.com
     GUGUM_MEDIA_PUBLIC_PATH_PREFIX: /media
     GUGUM_MEDIA_BUCKET: gugum-media
-routes:
-- enabled: true
-  middlewareName: strip-gugum-prefix
-  path: /gugum
+routes: []
+tailscaleIngress:
+  enabled: true
+  name: gugum-private
+  hostname: gugum
+  tags: tag:gugum
+  endpointConfigMap: gugum-platform-contract
+  endpointKey: GUGUM_MEDIA_PUBLIC_ENDPOINT
+  fqdn: "" # Set to the actual assigned gugum.<tailnet>.ts.net name.
   serviceName: gugum-frontend
   servicePort: 80
-  hosts:
-  - enabled: true
-    name: gugum-local
-    host: hehmde-pi.local
-    entrypoint: web
-  - enabled: true
-    name: gugum-public
-    host: hehmde.com
-    entrypoint: websecure
-    tlsSecretName: hehmde-com-tls
-- enabled: true
-  namespace: platform
-  middlewareName: strip-media-prefix
-  path: /media
-  serviceName: minio
-  servicePort: 9000
-  hosts:
-  - enabled: true
-    name: gugum-media-local
-    host: hehmde-pi.local
-    entrypoint: web
-  - enabled: true
-    name: gugum-media-public
-    host: hehmde.com
-    entrypoint: websecure
-    tlsSecretName: hehmde-com-tls
 
 infrastructure:
   name: gugum

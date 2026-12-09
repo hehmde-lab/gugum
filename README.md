@@ -25,7 +25,7 @@ The current product supports bearer-token login, family and private collections,
 
 - `frontend/` — browser UI and API client
 - `backend/` — API, authorization, domain services, storage adapter, migrations, and tests
-- `helm/gugum/` — application Helm values
+- `platform-values.yaml` — application Helm values
 - `scripts/` — deployment tooling
 - `../agent-team/docs/` — shared architecture, project documentation, and runbooks
 
@@ -62,4 +62,4 @@ The script always restarts both workloads after importing the images, so rerunni
 The script builds Linux ARM64 images, imports them into the Pi K3s image store, and upgrades Helm with that exact
 version. See the [Helm deployment guide](../agent-team/docs/gugum/helm.md) for prerequisites and options.
 
-For a Kind cluster, follow the complete [Kubernetes guide](../agent-team/docs/gugum/helm.md). A Kind node has a separate image store, so locally built backend images must be loaded with `kind load docker-image` before the deployment can use them.
+For a Kind cluster, the [Kubernetes guide](../agent-team/docs/gugum/helm.md) describes the prerequisites. A local routing and media origin override must be supplied separately, and images must be loaded into the Kind node before deployment.

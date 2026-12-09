@@ -1,4 +1,0 @@
-# Local Kind browser origin for signed media.
-configMaps:
-  gugum-platform-contract:
-    GUGUM_MEDIA_PUBLIC_ENDPOINT: http://hehmde-pi.local:8080

@@ -11,6 +11,10 @@ param(
     [ValidateNotNullOrEmpty()]
     [string]$PiTarget,
 
+    [Parameter(Mandatory = $true)]
+    [ValidatePattern('^gugum\.[a-z0-9-]+\.ts\.net$')]
+    [string]$TailscaleFqdn,
+
     [string]$Kubeconfig = (Join-Path $env:USERPROFILE '.kube\home-platform.yaml'),
 
     [string]$Namespace = 'gugum',
@@ -136,7 +140,8 @@ Invoke-ExternalCommand helm @(
     'upgrade', '--install', $ReleaseName, $chartDirectory,
     '--namespace', $Namespace,
     '--create-namespace',
-    '--values', (Join-Path $repositoryRoot 'helm\gugum\values.yaml'),
+    '--values', (Join-Path $repositoryRoot 'platform-values.yaml'),
+    '--set-string', "tailscaleIngress.fqdn=$TailscaleFqdn",
     '--set-string', "infrastructure.namespace=$Namespace",
     '--set-string', "components.backend.image.tag=$version",
     '--set-string', "components.frontend.image.tag=$version",
