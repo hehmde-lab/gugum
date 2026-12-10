@@ -10,20 +10,28 @@ import io.minio.http.Method;
 import java.net.URI;
 import java.util.concurrent.TimeUnit;
 import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.io.InputStream;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 @Service
 public class S3MediaStorage implements MediaStorage {
     private final MinioClient internalClient;
     private final MinioClient publicUrlClient;
+    private final Map<String, MinioClient> originClients;
     private final String bucket;
     private final int urlExpirySeconds;
     private final String publicPathPrefix;
 
     public S3MediaStorage(@Value("${app.media.s3.endpoint}") String endpoint,
             @Value("${app.media.s3.public-endpoint}") String publicEndpoint,
+            @Value("${app.media.s3.public-endpoints:}") String publicEndpoints,
+            @Value("${app.media.s3.additional-public-endpoint:}") String additionalPublicEndpoint,
             @Value("${app.media.s3.public-path-prefix:}") String publicPathPrefix,
             @Value("${app.media.s3.access-key}") String accessKey,
             @Value("${app.media.s3.secret-key}") String secretKey,
@@ -34,6 +42,9 @@ public class S3MediaStorage implements MediaStorage {
         }
         this.internalClient = client(endpoint, accessKey, secretKey);
         this.publicUrlClient = client(publicEndpoint, accessKey, secretKey);
+        String endpoints = publicEndpoints.isBlank() ? additionalPublicEndpoint
+                : publicEndpoints + (additionalPublicEndpoint.isBlank() ? "" : "," + additionalPublicEndpoint);
+        this.originClients = configuredOrigins(endpoints, accessKey, secretKey);
         this.bucket = bucket;
         this.urlExpirySeconds = urlExpirySeconds;
         this.publicPathPrefix = normalizePublicPathPrefix(publicPathPrefix);
@@ -100,7 +111,7 @@ public class S3MediaStorage implements MediaStorage {
 
     private String presigned(Method method, String objectKey, Map<String, String> extraQueryParams) {
         try {
-            String signedUrl = publicUrlClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
+            String signedUrl = publicClientForRequest().getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
                     .method(method)
                     .bucket(bucket)
                     .object(objectKey)
@@ -111,6 +122,44 @@ public class S3MediaStorage implements MediaStorage {
         } catch (Exception exception) {
             throw new MediaStorageException("Unable to create media access URL", exception);
         }
+    }
+
+    private MinioClient publicClientForRequest() {
+        if (originClients.isEmpty()) {
+            return publicUrlClient;
+        }
+        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) {
+            return publicUrlClient;
+        }
+        HttpServletRequest request = attributes.getRequest();
+        String host = request.getHeader("Host");
+        MinioClient selected = host == null ? null : originClients.get(host.toLowerCase(Locale.ROOT));
+        if (selected == null) {
+            throw new IllegalArgumentException("Request host is not an allowed media origin");
+        }
+        return selected;
+    }
+
+    private static Map<String, MinioClient> configuredOrigins(String configured, String accessKey, String secretKey) {
+        if (configured == null || configured.isBlank()) {
+            return Map.of();
+        }
+        Map<String, MinioClient> origins = new LinkedHashMap<>();
+        for (String item : configured.split(",", -1)) {
+            String endpoint = item.trim();
+            URI uri = URI.create(endpoint);
+            if (!("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))
+                    || uri.getHost() == null || uri.getRawUserInfo() != null
+                    || uri.getRawQuery() != null || uri.getRawFragment() != null
+                    || (uri.getRawPath() != null && !uri.getRawPath().isEmpty())) {
+                throw new IllegalArgumentException("Media public endpoints must be absolute HTTP(S) origins without paths");
+            }
+            String authority = uri.getRawAuthority().toLowerCase(Locale.ROOT);
+            if (origins.putIfAbsent(authority, client(endpoint, accessKey, secretKey)) != null) {
+                throw new IllegalArgumentException("Duplicate media public endpoint authority");
+            }
+        }
+        return Map.copyOf(origins);
     }
 
     private static MinioClient client(String endpoint, String accessKey, String secretKey) {
