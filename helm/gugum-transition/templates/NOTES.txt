@@ -1,7 +1,0 @@
-Gugum has been installed into namespace {{ .Release.Namespace }}.
-
-The backend and frontend Services are named:
-  {{ include "gugum.backendName" . }}
-  {{ include "gugum.frontendName" . }}
-
-The home-platform chart supplies Gugum's platform contract, credentials, onboarding, and ingress.
