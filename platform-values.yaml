@@ -1,4 +1,9 @@
 nameOverride: gugum
+imagePullSecrets:
+  - name: ghcr-pull
+platform:
+  imagePullSecrets:
+    - name: ghcr-pull
 components:
   backend:
     replicas: 1
@@ -106,11 +111,34 @@ configMaps:
     SPRING_DATASOURCE_URL: jdbc:mysql://mysql.platform.svc.cluster.local:3306/family_service?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
     SPRING_DATASOURCE_DRIVER_CLASS_NAME: com.mysql.cj.jdbc.Driver
     GUGUM_MEDIA_S3_ENDPOINT: http://silo.platform.svc.cluster.local:9000
+    GUGUM_MEDIA_PUBLIC_ENDPOINT: http://hehmde-pi.local
     GUGUM_MEDIA_PUBLIC_PATH_PREFIX: /media
     GUGUM_MEDIA_BUCKET: gugum-media
-routes: []
+routes:
+  - enabled: true
+    namespace: gugum
+    path: /gugum
+    middlewareName: strip-gugum-prefix
+    serviceName: gugum-frontend
+    servicePort: 80
+    hosts:
+      - enabled: true
+        name: gugum-local
+        host: hehmde-pi.local
+        entrypoint: web
+  - enabled: true
+    namespace: platform
+    path: /media
+    middlewareName: strip-media-prefix
+    serviceName: silo
+    servicePort: 9000
+    hosts:
+      - enabled: true
+        name: gugum-media-local
+        host: hehmde-pi.local
+        entrypoint: web
 tailscaleIngress:
-  enabled: true
+  enabled: false
   name: gugum-private
   hostname: gugum
   tags: tag:gugum

@@ -54,9 +54,9 @@ npm run build
 Run the application image workflow manually in Home Platform and select `gugum`. After the build and scans succeed, download its `release-manifest` artifact and deploy the recorded image digests:
 
 ```powershell
-.\scripts\deploy-pi.ps1 -ReleaseManifest C:\path\to\release.json -TailscaleFqdn gugum.<tailnet>.ts.net
+.\scripts\deploy-pi.ps1 -ReleaseManifest C:\path\to\release.json
 ```
 
-The script upgrades Helm using the backend and frontend digests in that manifest and waits for both rollouts. The Pi must be able to pull the images from GHCR. See the [Helm deployment guide](../agent-team/docs/gugum/helm.md) for prerequisites, registry access, and rollback.
+The script upgrades Helm using the backend and frontend digests in that manifest and waits for both rollouts. `platform-values.yaml` contains the Pi's local routing and pull-secret references. To use Tailscale instead, pass `-TailscaleFqdn gugum.<tailnet>.ts.net`. The Pi must be able to pull the images from GHCR. See the [Helm deployment guide](../agent-team/docs/gugum/helm.md) for prerequisites, registry access, and rollback.
 
 For a Kind cluster, the [Kubernetes guide](../agent-team/docs/gugum/helm.md) describes the prerequisites. A local routing and media origin override must be supplied separately, and images must be loaded into the Kind node before deployment.
