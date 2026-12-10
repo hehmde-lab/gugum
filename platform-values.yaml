@@ -3,7 +3,7 @@ components:
   backend:
     replicas: 1
     image:
-      repository: gugum-backend
+      repository: ghcr.io/hehmde-lab/gugum/backend
       tag: latest
     service:
       port: 80
@@ -75,7 +75,7 @@ components:
   frontend:
     replicas: 1
     image:
-      repository: gugum-frontend
+      repository: ghcr.io/hehmde-lab/gugum/frontend
       tag: latest
     service:
       port: 80
