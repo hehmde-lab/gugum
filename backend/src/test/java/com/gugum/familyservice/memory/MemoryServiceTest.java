@@ -12,7 +12,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
 import com.gugum.familyservice.media.MediaStorage;
-import com.gugum.familyservice.media.MinioMediaStorage.MediaStorageException;
+import com.gugum.familyservice.media.S3MediaStorage.MediaStorageException;
 import com.gugum.familyservice.collection.CollectionAccessService;
 import com.gugum.familyservice.collection.RequestActor;
 import com.gugum.familyservice.album.AlbumService;

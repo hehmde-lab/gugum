@@ -66,12 +66,12 @@ components:
       valueFrom:
         secretKeyRef:
           name: gugum-platform-secret
-          key: MINIO_ACCESS_KEY
+          key: SILO_ACCESS_KEY
     - name: GUGUM_MEDIA_SECRET_KEY
       valueFrom:
         secretKeyRef:
           name: gugum-platform-secret
-          key: MINIO_SECRET_KEY
+          key: SILO_SECRET_KEY
   frontend:
     replicas: 1
     image:
@@ -105,7 +105,7 @@ configMaps:
   gugum-platform-contract:
     SPRING_DATASOURCE_URL: jdbc:mysql://mysql.platform.svc.cluster.local:3306/family_service?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
     SPRING_DATASOURCE_DRIVER_CLASS_NAME: com.mysql.cj.jdbc.Driver
-    GUGUM_MEDIA_S3_ENDPOINT: http://minio.platform.svc.cluster.local:9000
+    GUGUM_MEDIA_S3_ENDPOINT: http://silo.platform.svc.cluster.local:9000
     GUGUM_MEDIA_PUBLIC_PATH_PREFIX: /media
     GUGUM_MEDIA_BUCKET: gugum-media
 routes: []

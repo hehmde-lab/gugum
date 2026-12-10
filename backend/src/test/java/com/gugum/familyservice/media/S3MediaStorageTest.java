@@ -4,11 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 
-class MinioMediaStorageTest {
+class S3MediaStorageTest {
 
     @Test
     void exposesAPresignedPathUnderTheSharedMediaRouteWithoutChangingItsSignature() {
-        String published = MinioMediaStorage.publishUnderPrefix(
+        String published = S3MediaStorage.publishUnderPrefix(
                 "https://hehmde.com/gugum-media/families/single/photo%20one.jpg?X-Amz-Signature=abc%2B123",
                 "/media");
 
@@ -20,6 +20,6 @@ class MinioMediaStorageTest {
     void leavesTheSignedUrlUnchangedWhenNoPublicPrefixIsConfigured() {
         String signedUrl = "https://hehmde.com/gugum-media/photo.jpg?X-Amz-Signature=abc";
 
-        assertThat(MinioMediaStorage.publishUnderPrefix(signedUrl, "")).isEqualTo(signedUrl);
+        assertThat(S3MediaStorage.publishUnderPrefix(signedUrl, "")).isEqualTo(signedUrl);
     }
 }

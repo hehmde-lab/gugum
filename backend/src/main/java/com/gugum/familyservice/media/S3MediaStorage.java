@@ -15,14 +15,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 @Service
-public class MinioMediaStorage implements MediaStorage {
+public class S3MediaStorage implements MediaStorage {
     private final MinioClient internalClient;
     private final MinioClient publicUrlClient;
     private final String bucket;
     private final int urlExpirySeconds;
     private final String publicPathPrefix;
 
-    public MinioMediaStorage(@Value("${app.media.s3.endpoint}") String endpoint,
+    public S3MediaStorage(@Value("${app.media.s3.endpoint}") String endpoint,
             @Value("${app.media.s3.public-endpoint}") String publicEndpoint,
             @Value("${app.media.s3.public-path-prefix:}") String publicPathPrefix,
             @Value("${app.media.s3.access-key}") String accessKey,
@@ -122,9 +122,9 @@ public class MinioMediaStorage implements MediaStorage {
     }
 
     /**
-     * Signs the path MinIO receives, then exposes it beneath the shared site's media route.
+     * Signs the path Silo receives, then exposes it beneath the shared site's media route.
      * The ingress must remove this prefix and preserve the original Host header before forwarding
-     * the request to MinIO; otherwise the S3 signature will not validate.
+     * the request to Silo; otherwise the S3 signature will not validate.
      */
     static String publishUnderPrefix(String signedUrl, String publicPathPrefix) {
         if (publicPathPrefix.isEmpty()) {

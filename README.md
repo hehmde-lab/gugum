@@ -2,7 +2,7 @@
 
 Agent instructions and architecture are maintained in the shared [agent-team documentation](../agent-team/docs/gugum/instructions.md).
 
-Gugum is a self-hosted family-memory service. It stores memory metadata and access rules in MySQL, while photos and videos live as private MinIO objects on local persistent storage.
+Gugum is a self-hosted family-memory service. It stores memory metadata and access rules in MySQL, while photos and videos live as private Silo objects on local persistent storage.
 
 The current product supports bearer-token login, family and private collections, role- and user-based collection permissions, albums, direct signed media uploads/downloads, recoverable seven-day memory deletion, and a Ukrainian React UI.
 
@@ -18,7 +18,7 @@ The current product supports bearer-token login, family and private collections,
 - Frontend: React 18, TypeScript, Vite
 - Backend: Java 21, Spring Boot 3.4, Spring Security
 - Database: MySQL with Flyway migrations; H2 is the default lightweight development database
-- Media: MinIO/S3-compatible object storage using server-issued signed URLs
+- Media: Silo S3-compatible object storage using server-issued signed URLs
 - Deployment: Docker Compose for a local stack, Kubernetes/Kind for the home-server path
 
 ## Repository layout
@@ -33,11 +33,11 @@ The current product supports bearer-token login, family and private collections,
 
 1. Copy `.env.example` to a local `.env` file and replace all placeholder credentials. `GUGUM_JWT_SECRET` must be at least 32 characters; the bootstrap owner password must be at least 12 characters.
 2. Start the stack: `docker compose up --build`.
-3. Docker Compose does not run the Kubernetes bucket-creation Job. Open the MinIO console at `http://localhost:9001` and create the private `gugum-media` bucket before testing uploads.
+3. Docker Compose does not run the Kubernetes bucket-creation Job. Open the Silo console at `http://localhost:9001` and create the private `gugum-media` bucket before testing uploads.
 4. Add `127.0.0.1 gugum.local` to your hosts file. This lets the Vite development proxy reach the Compose backend.
 5. In a second terminal, run `npm install` once and then `npm run dev` from `frontend/`. Open `http://localhost:5173`.
 
-MinIO permits the Vite origin for direct signed uploads. Its data is stored in the ignored `local-storage/minio` directory; do not modify its object files directly.
+Silo permits the Vite origin for direct signed uploads. Its data is stored in the ignored `local-storage/silo` directory; do not modify its object files directly.
 
 ## Verify changes
 

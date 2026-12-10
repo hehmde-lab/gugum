@@ -5,7 +5,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import com.gugum.familyservice.media.MinioMediaStorage.MediaStorageException;
+import com.gugum.familyservice.media.S3MediaStorage.MediaStorageException;
 
 @RestControllerAdvice
 public class MemoryExceptionHandler {
