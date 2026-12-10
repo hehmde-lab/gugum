@@ -1,0 +1,6 @@
+# Non-secret registry references for private GHCR images on the Pi.
+imagePullSecrets:
+  - name: ghcr-pull
+platform:
+  imagePullSecrets:
+    - name: ghcr-pull
