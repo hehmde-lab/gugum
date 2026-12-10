@@ -72,7 +72,7 @@ $helmArguments = @(
 )
 if ($ValuesFile) { $helmArguments += @('--values', $ValuesFile) }
 if ($TailscaleFqdn) {
-    $helmArguments += @('--set', 'tailscaleIngress.enabled=true', '--set-string', "tailscaleIngress.fqdn=$TailscaleFqdn", '--set-string', "configMaps.gugum-platform-contract.GUGUM_MEDIA_ADDITIONAL_PUBLIC_ENDPOINT=https://$TailscaleFqdn")
+    $helmArguments += @('--set', 'tailscaleIngress.enabled=true', '--set-string', "tailscaleIngress.fqdn=$TailscaleFqdn")
 }
 $helmArguments += @(
     '--set-string', "infrastructure.namespace=$Namespace",

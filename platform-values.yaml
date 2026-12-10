@@ -111,7 +111,6 @@ configMaps:
     SPRING_DATASOURCE_URL: jdbc:mysql://mysql.platform.svc.cluster.local:3306/family_service?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
     SPRING_DATASOURCE_DRIVER_CLASS_NAME: com.mysql.cj.jdbc.Driver
     GUGUM_MEDIA_S3_ENDPOINT: http://silo.platform.svc.cluster.local:9000
-    GUGUM_MEDIA_PUBLIC_ENDPOINT: http://hehmde-pi.local
     GUGUM_MEDIA_PUBLIC_ENDPOINTS: http://hehmde-pi.local
     GUGUM_MEDIA_PUBLIC_PATH_PREFIX: /media
     GUGUM_MEDIA_BUCKET: gugum-media
@@ -143,6 +142,8 @@ tailscaleIngress:
   name: gugum-private
   hostname: gugum
   tags: tag:gugum
+  endpointConfigMap: gugum-platform-contract
+  endpointListKey: GUGUM_MEDIA_PUBLIC_ENDPOINTS
   fqdn: "" # Set to the actual assigned gugum.<tailnet>.ts.net name.
   serviceName: gugum-frontend
   servicePort: 80

@@ -16,8 +16,8 @@ class S3MediaStorageTest {
         RequestContextHolder.resetRequestAttributes();
     }
 
-    private S3MediaStorage storage(String endpoints, String extra) {
-        return new S3MediaStorage("http://silo:9000", "http://localhost:9000", endpoints, extra,
+    private S3MediaStorage storage(String endpoints) {
+        return new S3MediaStorage("http://silo:9000", endpoints,
                 "/media", "accesskey", "secretkey", "gugum-media", 900);
     }
 
@@ -31,7 +31,7 @@ class S3MediaStorageTest {
 
     @Test
     void signsEachConfiguredOriginUsingTheRequestHostAndConfiguredScheme() {
-        S3MediaStorage storage = storage("http://hehmde-pi.local", "https://gugum.example.ts.net");
+        S3MediaStorage storage = storage("http://hehmde-pi.local,https://gugum.example.ts.net");
         requestWithHost("hehmde-pi.local");
         String local = storage.createUploadUrl("photo.jpg");
         requestWithHost("gugum.example.ts.net");
@@ -46,7 +46,7 @@ class S3MediaStorageTest {
 
     @Test
     void rejectsUntrustedAndAmbiguousRequestHosts() {
-        S3MediaStorage storage = storage("http://hehmde-pi.local:8080", "https://gugum.example.ts.net");
+        S3MediaStorage storage = storage("http://hehmde-pi.local:8080,https://gugum.example.ts.net");
         requestWithHost("hehmde-pi.local:8080");
         assertThat(storage.createViewUrl("photo.jpg")).startsWith("http://hehmde-pi.local:8080/media/");
         requestWithHost("attacker.example");
@@ -60,12 +60,32 @@ class S3MediaStorageTest {
 
     @Test
     void rejectsInvalidOrAmbiguousConfiguredOrigins() {
-        assertThatThrownBy(() -> storage("https://user@example.com", ""))
+        assertThatThrownBy(() -> storage("https://user@example.com"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> storage("https://example.com/path", ""))
+        assertThatThrownBy(() -> storage("https://example.com/path"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> storage("http://example.com", "https://example.com"))
+        assertThatThrownBy(() -> storage("http://example.com,https://example.com"))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> storage(""))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> storage("http://example.com,"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void usesFirstConfiguredOriginWhenNoRequestIsActive() {
+        S3MediaStorage storage = storage("http://first.example:8080,https://second.example");
+        assertThat(storage.createViewUrl("photo.jpg"))
+                .startsWith("http://first.example:8080/media/gugum-media/photo.jpg?");
+    }
+
+    @Test
+    void stillRejectsUnknownHostWhenOnlyOneOriginIsConfigured() {
+        S3MediaStorage storage = storage("http://first.example");
+        requestWithHost("attacker.example");
+        assertThatThrownBy(() -> storage.createUploadUrl("photo.jpg"))
+                .isInstanceOf(S3MediaStorage.MediaStorageException.class)
+                .hasRootCauseInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

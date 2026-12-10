@@ -34,7 +34,17 @@ The current product supports bearer-token login, family and private collections,
 1. Copy `.env.example` to a local `.env` file and replace all placeholder credentials. `GUGUM_JWT_SECRET` must be at least 32 characters; the bootstrap owner password must be at least 12 characters.
 2. Start the stack: `docker compose up --build`.
 3. Docker Compose does not run the Kubernetes bucket-creation Job. Open the Silo console at `http://localhost:9001` and create the private `gugum-media` bucket before testing uploads.
-4. Add `127.0.0.1 gugum.local` to your hosts file. This lets the Vite development proxy reach the Compose backend.
+4. Create `frontend/.env.local` with the following non-secret Vite proxy settings:
+
+   ```dotenv
+   VITE_API_PROXY_TARGET=http://localhost:8080
+   VITE_API_PROXY_HOST=localhost:9000
+   VITE_API_PROXY_PREFIX=
+   ```
+
+   The empty prefix sends `/api` directly to the Compose backend. The Host header selects the
+   configured local media-signing origin; direct API clients requesting media URLs must also use
+   `Host: localhost:9000`.
 5. In a second terminal, run `npm install` once and then `npm run dev` from `frontend/`. Open `http://localhost:5173`.
 
 Silo permits the Vite origin for direct signed uploads. Its data is stored in the ignored `local-storage/silo` directory; do not modify its object files directly.
@@ -57,6 +67,6 @@ Run the application image workflow manually in Home Platform and select `gugum`.
 .\scripts\deploy-pi.ps1 -ReleaseManifest C:\path\to\release.json
 ```
 
-The script upgrades Helm using the backend and frontend digests in that manifest and waits for both rollouts. `platform-values.yaml` contains the Pi's local routing and pull-secret references. To use Tailscale instead, pass `-TailscaleFqdn gugum.<tailnet>.ts.net`. The Pi must be able to pull the images from GHCR. See the [Helm deployment guide](../agent-team/docs/gugum/helm.md) for prerequisites, registry access, and rollback.
+The script upgrades Helm using the backend and frontend digests in that manifest and waits for both rollouts. `platform-values.yaml` contains the Pi's local routing and pull-secret references. To add Tailscale access, pass `-TailscaleFqdn gugum.<tailnet>.ts.net`. The Pi must be able to pull the images from GHCR. See the [Helm deployment guide](../agent-team/docs/gugum/helm.md) for prerequisites, registry access, and rollback.
 
 For a Kind cluster, the [Kubernetes guide](../agent-team/docs/gugum/helm.md) describes the prerequisites. A local routing and media origin override must be supplied separately, and images must be loaded into the Kind node before deployment.

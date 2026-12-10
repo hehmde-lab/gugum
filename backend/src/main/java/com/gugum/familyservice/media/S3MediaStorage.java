@@ -29,9 +29,7 @@ public class S3MediaStorage implements MediaStorage {
     private final String publicPathPrefix;
 
     public S3MediaStorage(@Value("${app.media.s3.endpoint}") String endpoint,
-            @Value("${app.media.s3.public-endpoint}") String publicEndpoint,
-            @Value("${app.media.s3.public-endpoints:}") String publicEndpoints,
-            @Value("${app.media.s3.additional-public-endpoint:}") String additionalPublicEndpoint,
+            @Value("${app.media.s3.public-endpoints}") String publicEndpoints,
             @Value("${app.media.s3.public-path-prefix:}") String publicPathPrefix,
             @Value("${app.media.s3.access-key}") String accessKey,
             @Value("${app.media.s3.secret-key}") String secretKey,
@@ -41,10 +39,8 @@ public class S3MediaStorage implements MediaStorage {
             throw new IllegalStateException("GUGUM_MEDIA_ACCESS_KEY and GUGUM_MEDIA_SECRET_KEY must be configured");
         }
         this.internalClient = client(endpoint, accessKey, secretKey);
-        this.publicUrlClient = client(publicEndpoint, accessKey, secretKey);
-        String endpoints = publicEndpoints.isBlank() ? additionalPublicEndpoint
-                : publicEndpoints + (additionalPublicEndpoint.isBlank() ? "" : "," + additionalPublicEndpoint);
-        this.originClients = configuredOrigins(endpoints, accessKey, secretKey);
+        this.originClients = configuredOrigins(publicEndpoints, accessKey, secretKey);
+        this.publicUrlClient = originClients.values().iterator().next();
         this.bucket = bucket;
         this.urlExpirySeconds = urlExpirySeconds;
         this.publicPathPrefix = normalizePublicPathPrefix(publicPathPrefix);
@@ -125,9 +121,6 @@ public class S3MediaStorage implements MediaStorage {
     }
 
     private MinioClient publicClientForRequest() {
-        if (originClients.isEmpty()) {
-            return publicUrlClient;
-        }
         if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) {
             return publicUrlClient;
         }
@@ -142,7 +135,7 @@ public class S3MediaStorage implements MediaStorage {
 
     private static Map<String, MinioClient> configuredOrigins(String configured, String accessKey, String secretKey) {
         if (configured == null || configured.isBlank()) {
-            return Map.of();
+            throw new IllegalArgumentException("At least one media public endpoint must be configured");
         }
         Map<String, MinioClient> origins = new LinkedHashMap<>();
         for (String item : configured.split(",", -1)) {
@@ -159,7 +152,7 @@ public class S3MediaStorage implements MediaStorage {
                 throw new IllegalArgumentException("Duplicate media public endpoint authority");
             }
         }
-        return Map.copyOf(origins);
+        return java.util.Collections.unmodifiableMap(origins);
     }
 
     private static MinioClient client(String endpoint, String accessKey, String secretKey) {

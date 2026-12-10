@@ -13,7 +13,7 @@ export default defineConfig(function (_a) {
                     target: env.VITE_API_PROXY_TARGET || 'http://localhost:18080',
                     changeOrigin: true,
                     headers: { Host: env.VITE_API_PROXY_HOST || 'hehmde-pi.local' },
-                    rewrite: function (path) { return "".concat(env.VITE_API_PROXY_PREFIX || '/gugum').concat(path); },
+                    rewrite: function (path) { var _a; return "".concat((_a = env.VITE_API_PROXY_PREFIX) !== null && _a !== void 0 ? _a : '/gugum').concat(path); },
                 },
             },
         },
