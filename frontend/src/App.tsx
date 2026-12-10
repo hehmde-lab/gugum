@@ -1,5 +1,5 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { api, Album, AlbumSummary, AlbumSummaryPage, ApiError, Asset, Collection, DeletedMemory, Memory, MemoryPreviewChunk, MemoryPreviewItem, Session, User } from './api';
+import { api, setPlatformAuth, AuthMode, Album, AlbumSummary, AlbumSummaryPage, ApiError, Asset, Collection, DeletedMemory, EligibleUser, Memory, MemoryPreviewChunk, MemoryPreviewItem, Session, User } from './api';
 
 const sessionStorageKey = 'gugum-session';
 const navigationStorageKey = 'gugum-navigation';
@@ -905,7 +905,7 @@ function AppHub({ session, onOpenMemories, onLogout }: { session: Session; onOpe
   </main>;
 }
 
-function Admin({ session, onBackToHub, onLogout, onUnauthorized }: { session: Session; onBackToHub: () => void; onLogout: () => void; onUnauthorized: () => void }) {
+function Admin({ session, platform, onBackToHub, onLogout, onUnauthorized }: { session: Session; platform: boolean; onBackToHub: () => void; onLogout: () => void; onUnauthorized: () => void }) {
   const [users, setUsers] = useState<User[]>([]);
   const [email, setEmail] = useState('');
   const [temporaryPassword, setTemporaryPassword] = useState<{ email: string; value: string }>();
@@ -941,7 +941,7 @@ function Admin({ session, onBackToHub, onLogout, onUnauthorized }: { session: Se
     try {
       const created = await api.createMember(session.accessToken, email);
       setEmail('');
-      setTemporaryPassword({ email: created.email, value: created.temporaryPassword });
+      if (created.temporaryPassword) setTemporaryPassword({ email: created.email, value: created.temporaryPassword });
       setUsers((current) => [...current, { id: created.id, email: created.email, role: created.role }].sort((left, right) => left.email.localeCompare(right.email)));
     } catch (reason) {
       handleError(reason, 'Не вдалося створити обліковий запис.');
@@ -975,15 +975,15 @@ function Admin({ session, onBackToHub, onLogout, onUnauthorized }: { session: Se
   return <main className="admin-space">
     <header className="admin-header"><div><p className="eyebrow">Лише для власника</p><h1>Адміністрування</h1></div><div className="admin-header-actions"><button type="button" className="secondary" onClick={onBackToHub}>До головної</button><button type="button" className="hub-logout" onClick={onLogout}>Вийти</button></div></header>
     <section className="admin-grid">
-      <section className="admin-card" aria-labelledby="new-member-title"><p className="eyebrow">Новий обліковий запис</p><h2 id="new-member-title">Додати користувача</h2><p className="muted">Gugum створить надійний тимчасовий пароль. Покажемо його лише один раз.</p><form onSubmit={createMember} className="form-stack"><label>Електронна пошта<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="user@example.com" required maxLength={320} autoFocus /></label><button type="submit" disabled={saving}>{saving ? 'Створюємо…' : 'Створити користувача'}</button></form>{error && <p className="form-error" role="alert">{error}</p>}
+      <section className="admin-card" aria-labelledby="new-member-title"><p className="eyebrow">Новий обліковий запис</p><h2 id="new-member-title">Додати користувача</h2>{platform ? <p className="muted">Облікові записи та доступ до Gugum налаштовує адміністратор платформи.</p> : <><p className="muted">Gugum створить надійний тимчасовий пароль. Покажемо його лише один раз.</p><form onSubmit={createMember} className="form-stack"><label>Електронна пошта<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="user@example.com" required maxLength={320} autoFocus /></label><button type="submit" disabled={saving}>{saving ? 'Створюємо…' : 'Створити користувача'}</button></form></>}{error && <p className="form-error" role="alert">{error}</p>}
         {temporaryPassword && <div className="temporary-password" role="status"><p className="eyebrow">Передайте користувачу</p><strong>{temporaryPassword.email}</strong><code>{temporaryPassword.value}</code><p>Збережіть цей пароль зараз — повторно його не буде показано.</p><button type="button" className="secondary" onClick={() => void copyTemporaryPassword()}>{copied ? 'Скопійовано' : 'Скопіювати пароль'}</button></div>}
       </section>
-      <section className="admin-card" aria-labelledby="users-title"><div className="admin-users-heading"><div><p className="eyebrow">Поточні облікові записи</p><h2 id="users-title">Користувачі</h2></div><button type="button" className="secondary" onClick={() => void loadUsers()} disabled={loading}>Оновити</button></div>{loading ? <p className="muted">Завантажуємо…</p> : <ul className="admin-user-list">{users.map((user) => <li key={user.id}><span>{user.email}</span><small>{user.role === 'OWNER' ? 'Власник' : 'Учасник'}</small></li>)}</ul>}</section>
+      <section className="admin-card" aria-labelledby="users-title"><div className="admin-users-heading"><div><p className="eyebrow">{platform ? 'Користувачі, які вже входили' : 'Поточні облікові записи'}</p><h2 id="users-title">Користувачі</h2></div><button type="button" className="secondary" onClick={() => void loadUsers()} disabled={loading}>Оновити</button></div>{loading ? <p className="muted">Завантажуємо…</p> : <ul className="admin-user-list">{users.map((user) => <li key={user.id}><span>{user.email}</span>{!platform && <small>{user.role === 'OWNER' ? 'Власник' : 'Учасник'}</small>}</li>)}</ul>}</section>
     </section>
   </main>;
 }
 
-function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBackToHub, onNavigationChange }: { session: Session; initialNavigation?: SavedNavigation; onLogout: () => void; onUnauthorized: () => void; onBackToHub: () => void; onNavigationChange: (navigation: SavedNavigation) => void }) {
+function Workspace({ session, platform, initialNavigation, onLogout, onUnauthorized, onBackToHub, onNavigationChange }: { session: Session; platform: boolean; initialNavigation?: SavedNavigation; onLogout: () => void; onUnauthorized: () => void; onBackToHub: () => void; onNavigationChange: (navigation: SavedNavigation) => void }) {
   const [collections, setCollections] = useState<Collection[]>([]);
   const [selectedCollectionId, setSelectedCollectionId] = useState<number | undefined>(initialNavigation?.collectionId);
   const [, setMemories] = useState<Memory[]>([]);
@@ -1058,11 +1058,23 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   const [saving, setSaving] = useState(false);
   const [newCollectionName, setNewCollectionName] = useState(''); const [newCollectionDescription, setNewCollectionDescription] = useState('');
   const [accessEmail, setAccessEmail] = useState(''); const [accessPermission, setAccessPermission] = useState<'VIEW' | 'CONTRIBUTE'>('VIEW');
+  const [accessSubject, setAccessSubject] = useState('');
+  const [eligibleUsers, setEligibleUsers] = useState<EligibleUser[]>([]);
+  const [directoryError, setDirectoryError] = useState(false);
   const [role, setRole] = useState<'OWNER' | 'MEMBER'>('MEMBER');
   const [rolePermission, setRolePermission] = useState<'VIEW' | 'CONTRIBUTE'>('VIEW');
   const preserveRestoredNavigation = useRef(Boolean(initialNavigation?.collectionId));
 
   const selected = collections.find((collection) => collection.id === selectedCollectionId);
+  useEffect(() => {
+    if (!platform || activeDialog !== 'ACCESS' || !selectedCollectionId) return;
+    let current = true;
+    setEligibleUsers([]); setAccessSubject(''); setDirectoryError(false);
+    void api.listEligibleUsers(session.accessToken, selectedCollectionId)
+      .then((result) => { if (current) setEligibleUsers(result); })
+      .catch(() => { if (current) setDirectoryError(true); });
+    return () => { current = false; };
+  }, [platform, activeDialog, selectedCollectionId, session.accessToken]);
   const selectedAlbumName = albumSummaryPage.items.find((album) => album.id === selectedAlbumId)?.name
     ?? albums.find((album) => album.id === selectedAlbumId)?.name;
   const albumPageCount = Math.max(1, Math.ceil(albumSummaryPage.totalItems / albumsPerPage));
@@ -1077,13 +1089,13 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     .filter((item) => selectedMemoryIds.has(item.memory.id) && item.memory.assets.some((asset) => asset.status === 'READY'))
     .map((item) => item.memory.id)).size;
   const normalizedAccessEmail = accessEmail.trim().toLowerCase();
-  const selectedAccessUser = users.find((user) => user.email.toLowerCase() === normalizedAccessEmail);
-  const directAccess = selected?.accessList.find((grant) => grant.userEmail?.toLowerCase() === normalizedAccessEmail);
-  const roleAccessCoveringUser = selectedAccessUser && selected?.accessList.find((grant) => grant.role === selectedAccessUser.role && permissionCovers(grant.permission, accessPermission));
-  const userAccessBlockReason = !normalizedAccessEmail ? undefined
+  const selectedAccessUser = users.find((user) => !platform && user.email.toLowerCase() === normalizedAccessEmail);
+  const directAccess = selected?.accessList.find((grant) => platform ? !!accessSubject && grant.userSubject === accessSubject : grant.userEmail?.toLowerCase() === normalizedAccessEmail);
+  const roleAccessCoveringUser = !platform && selectedAccessUser && selected?.accessList.find((grant) => grant.role === selectedAccessUser.role && permissionCovers(grant.permission, accessPermission));
+  const userAccessBlockReason = !(platform ? accessSubject : normalizedAccessEmail) ? undefined
     : selected?.global ? 'Усі авторизовані користувачі вже мають перегляд і додавання у сімейній колекції.'
       : directAccess ? 'Для цього користувача вже є окремий запис доступу.'
-        : selectedAccessUser && selected?.createdByEmail.toLowerCase() === normalizedAccessEmail ? 'Власник колекції вже має повний доступ.'
+        : !platform && selectedAccessUser && selected?.createdByEmail.toLowerCase() === normalizedAccessEmail ? 'Власник колекції вже має повний доступ.'
           : roleAccessCoveringUser ? `Доступ цього користувача вже покриває роль «${selectedAccessUser?.role === 'OWNER' ? 'Власник' : 'Учасник'}».`
             : undefined;
   const existingRoleAccess = selected?.accessList.find((grant) => grant.role === role);
@@ -1569,7 +1581,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
         await mapWithConcurrency(files, 3, async (file) => {
           const memory = await api.createMemory(session.accessToken, selected.id, title, description || undefined, albumId);
           const upload = await api.createUpload(session.accessToken, selected.id, memory.id, file);
-          await api.uploadFile(upload.uploadUrl, file);
+          await api.uploadFile(session.accessToken, selected.id, memory.id, upload.assetId, file);
           await api.completeUpload(session.accessToken, selected.id, memory.id, upload.assetId);
         });
       }
@@ -1593,7 +1605,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
   }
   async function grantUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!selected) return; setSaving(true); setError(undefined);
-    try { await api.grantUserAccess(session.accessToken, selected.id, accessEmail, accessPermission); feedCache.current.clear(); desktopAlbumSummaryCache.current.clear(); setAccessEmail(''); await loadCollections(); setActiveDialog(undefined); }
+    try { await api.grantUserAccess(session.accessToken, selected.id, platform ? accessSubject : accessEmail, accessPermission); feedCache.current.clear(); desktopAlbumSummaryCache.current.clear(); setAccessEmail(''); setAccessSubject(''); await loadCollections(); setActiveDialog(undefined); }
     catch (reason) { handleRequestError(reason, 'Не вдалося надати доступ.'); }
     finally { setSaving(false); }
   }
@@ -1964,7 +1976,7 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
     {activeDialog === 'ALBUM' && selected && <Dialog title="Новий альбом" onClose={closeDialog}><form onSubmit={createStandaloneAlbum} className="form-stack dialog-form"><p className="muted">Створіть порожній альбом у колекції «{selected.name}». Додати до нього спогади можна пізніше.</p><label>Назва альбому<input value={standaloneAlbumName} onChange={(event) => setStandaloneAlbumName(event.target.value)} required maxLength={255} autoFocus /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="submit" disabled={saving}>{saving ? 'Створюємо…' : 'Створити альбом'}</button></div></form></Dialog>}
     {activeDialog === 'COLLECTION' && <Dialog title="Нова колекція" onClose={closeDialog}><form onSubmit={createCollection} className="form-stack dialog-form"><p className="muted">Створіть окремий простір для приватних або тематичних спогадів. Ви зможете налаштувати доступ після створення.</p><label>Назва<input value={newCollectionName} onChange={(event) => setNewCollectionName(event.target.value)} required maxLength={255} autoFocus /></label><label>Опис<textarea value={newCollectionDescription} onChange={(event) => setNewCollectionDescription(event.target.value)} maxLength={1000} rows={3} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="submit" disabled={saving}>{saving ? 'Створюємо…' : 'Створити колекцію'}</button></div></form></Dialog>}
     {activeDialog === 'MEMORY' && selected && <Dialog title="Новий спогад" onClose={closeDialog}><form onSubmit={createMemory} className="form-stack dialog-form"><p className="muted">Спогад буде додано до колекції «{selected.name}». Оберіть наявний альбом або створіть новий.</p><label>Альбом<select value={memoryAlbumChoice} onChange={(event) => setMemoryAlbumChoice(event.target.value === 'NEW' ? 'NEW' : Number(event.target.value))}><option value="NEW">Створити новий альбом</option>{albums.map((album) => <option key={album.id} value={album.id}>{album.name}</option>)}</select></label>{memoryAlbumChoice === 'NEW' && <label>Назва нового альбому<input value={newAlbumName} onChange={(event) => setNewAlbumName(event.target.value)} required maxLength={255} autoFocus /></label>}<label>Назва спогаду<input value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={255} autoFocus={memoryAlbumChoice !== 'NEW'} /></label><label>Опис (необов’язково)<textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4000} rows={4} /></label><label className={files.length > 0 ? 'media-upload-field has-files' : 'media-upload-field'}><span className="media-upload-label">Зображення або відео</span><span className="media-upload-dropzone"><span className="media-upload-icon"><MediaUploadIcon /></span><span className="media-upload-copy"><strong>{files.length > 0 ? `Вибрано файлів: ${files.length}` : 'Оберіть медіафайли'}</strong><small>{files.length > 0 ? files.slice(0, 2).map((file) => file.name).join(' · ') + (files.length > 2 ? ` та ще ${files.length - 2}` : '') : 'Фото й відео — можна вибрати кілька'}</small></span><span className="media-upload-action">Обрати</span></span><input ref={fileInput} className="media-upload-native-input" type="file" accept="image/*,video/*" multiple onChange={(event) => setFiles(Array.from(event.target.files ?? []))} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="submit" disabled={saving}>{saving ? 'Завантажуємо медіа…' : files.length > 1 ? 'Зберегти спогади' : 'Зберегти спогад'}</button></div></form></Dialog>}
-    {activeDialog === 'ACCESS' && selected && <Dialog title="Доступ до колекції" onClose={closeDialog}><div className="dialog-form"><p className="muted">Надайте перегляд або можливість додавати спогади. Зміни застосовуються одразу.</p><section className="current-access"><h3>Поточний доступ</h3><ul><li><strong>{selected.global ? 'Уся сім’я' : selected.createdByEmail}</strong> — {selected.global ? 'перегляд і додавання за замовчуванням' : 'власник колекції'}</li>{selected.accessList.map((grant) => <li className="current-access-grant" key={grant.id}><span><strong>{grant.userEmail ?? (grant.role === 'MEMBER' ? 'Усі учасники' : 'Усі власники')}</strong> — {permissionLabel(grant.permission)}</span><button type="button" className="danger-link" onClick={() => requestAccessRevocation(grant)}>Видалити</button></li>)}</ul></section><section className="dialog-access-section"><h3>Користувач за email</h3><form onSubmit={grantUser} className="form-stack"><label>Електронна пошта<input list="family-users" type="email" placeholder="user@example.com" value={accessEmail} onChange={(event) => setAccessEmail(event.target.value)} required autoFocus /></label><datalist id="family-users">{users.map((user) => <option key={user.id} value={user.email}>{user.role === 'OWNER' ? 'Власник' : 'Учасник'}</option>)}</datalist><label>Рівень доступу<select value={accessPermission} onChange={(event) => setAccessPermission(event.target.value as 'VIEW' | 'CONTRIBUTE')}><option value="VIEW">Лише перегляд</option><option value="CONTRIBUTE">Перегляд і додавання</option></select></label>{userAccessBlockReason && <p className="access-notice" role="status">{userAccessBlockReason}</p>}<button disabled={saving || Boolean(userAccessBlockReason)}>Додати користувача</button></form></section><section className="dialog-access-section"><h3>Роль</h3><form onSubmit={grantRole} className="form-stack"><label>Кому<select value={role} onChange={(event) => setRole(event.target.value as 'OWNER' | 'MEMBER')}><option value="MEMBER">Усі учасники</option><option value="OWNER">Усі власники</option></select></label><label>Рівень доступу<select value={rolePermission} onChange={(event) => setRolePermission(event.target.value as 'VIEW' | 'CONTRIBUTE')}><option value="VIEW">Лише перегляд</option><option value="CONTRIBUTE">Перегляд і додавання</option></select></label>{roleAccessBlockReason && <p className="access-notice" role="status">{roleAccessBlockReason}</p>}<button className="secondary" disabled={saving || Boolean(roleAccessBlockReason)}>Додати роль</button></form></section>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Готово</button></div></div></Dialog>}
+    {activeDialog === 'ACCESS' && selected && <Dialog title="Доступ до колекції" onClose={closeDialog}><div className="dialog-form"><p className="muted">Надайте перегляд або можливість додавати спогади. Зміни застосовуються одразу.</p><section className="current-access"><h3>Поточний доступ</h3><ul><li><strong>{selected.global ? 'Уся сім’я' : selected.createdByEmail}</strong> — {selected.global ? 'перегляд і додавання за замовчуванням' : 'власник колекції'}</li>{selected.accessList.map((grant) => <li className="current-access-grant" key={grant.id}><span><strong>{grant.userEmail ?? (grant.role === 'MEMBER' ? 'Усі учасники' : 'Усі власники')}</strong> — {permissionLabel(grant.permission)}</span><button type="button" className="danger-link" onClick={() => requestAccessRevocation(grant)}>Видалити</button></li>)}</ul></section><section className="dialog-access-section"><h3>Користувач</h3><form onSubmit={grantUser} className="form-stack">{platform ? <><p className="muted">{directoryError ? 'Не вдалося завантажити користувачів платформи.' : 'Оберіть користувача платформи.'}</p><label>Користувач<select value={accessSubject} onChange={(event) => setAccessSubject(event.target.value)} required><option value="">Оберіть користувача</option>{eligibleUsers.map((user) => <option key={user.subject} value={user.subject}>{user.name ? `${user.name} · ${user.email}` : user.email}</option>)}</select></label></> : <><label>Електронна пошта<input list="family-users" type="email" placeholder="user@example.com" value={accessEmail} onChange={(event) => setAccessEmail(event.target.value)} required autoFocus /></label><datalist id="family-users">{users.map((user) => <option key={user.id} value={user.email}>{user.role === 'OWNER' ? 'Власник' : 'Учасник'}</option>)}</datalist></>}<label>Рівень доступу<select value={accessPermission} onChange={(event) => setAccessPermission(event.target.value as 'VIEW' | 'CONTRIBUTE')}><option value="VIEW">Лише перегляд</option><option value="CONTRIBUTE">Перегляд і додавання</option></select></label>{userAccessBlockReason && <p className="access-notice" role="status">{userAccessBlockReason}</p>}<button disabled={saving || Boolean(userAccessBlockReason)}>Додати користувача</button></form></section><section className="dialog-access-section"><h3>Роль</h3><form onSubmit={grantRole} className="form-stack"><label>Кому<select value={role} onChange={(event) => setRole(event.target.value as 'OWNER' | 'MEMBER')}><option value="MEMBER">Усі учасники</option><option value="OWNER">Усі власники</option></select></label><label>Рівень доступу<select value={rolePermission} onChange={(event) => setRolePermission(event.target.value as 'VIEW' | 'CONTRIBUTE')}><option value="VIEW">Лише перегляд</option><option value="CONTRIBUTE">Перегляд і додавання</option></select></label>{roleAccessBlockReason && <p className="access-notice" role="status">{roleAccessBlockReason}</p>}<button className="secondary" disabled={saving || Boolean(roleAccessBlockReason)}>Додати роль</button></form></section>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Готово</button></div></div></Dialog>}
     {activeDialog === 'DELETE_ACCESS' && accessGrantToDelete && <Dialog title="Прибрати доступ" onClose={closeDialog}><div className="dialog-form"><p>Прибрати право <strong>{permissionLabel(accessGrantToDelete.permission)}</strong> для <strong>{accessGrantToDelete.userEmail ?? (accessGrantToDelete.role === 'MEMBER' ? 'усіх учасників' : 'усіх власників')}</strong>?</p><p className="muted">Користувачі, які мають доступ через інші права, збережуть його.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" className="danger-button" onClick={() => void revokeAccess()} disabled={saving}>{saving ? 'Видаляємо…' : 'Так, прибрати'}</button></div></div></Dialog>}
     {activeDialog === 'DELETE_MEMORY' && memoryToDelete && <Dialog title="Перемістити у видалені" onClose={closeDialog}><div className="dialog-form"><p>Перемістити спогад <strong>«{memoryToDelete.title}»</strong> у видалені?</p><p className="muted">Спогад і його медіафайли зникнуть зі звичайного перегляду. Їх можна буде відновити протягом 7 днів, після чого вони будуть видалені назавжди.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" className="danger-button" onClick={() => void deleteMemory()} disabled={saving}>{saving ? 'Переміщуємо…' : 'Так, перемістити'}</button></div></div></Dialog>}
     {activeDialog === 'DELETE_MEMORIES' && <Dialog title="Перемістити вибрані у видалені" onClose={closeDialog}><div className="dialog-form"><p>Перемістити вибрані спогади: <strong>{selectedMemoryIds.size}</strong>?</p><p className="muted">Вони зникнуть зі звичайного перегляду. Їх можна буде відновити протягом 7 днів, після чого спогади та медіафайли будуть видалені назавжди.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={closeDialog}>Скасувати</button><button type="button" className="danger-button" onClick={() => void deleteSelectedMemories()} disabled={saving}>{saving ? 'Переміщуємо…' : 'Так, перемістити вибрані'}</button></div></div></Dialog>}
@@ -1974,11 +1986,38 @@ function Workspace({ session, initialNavigation, onLogout, onUnauthorized, onBac
 }
 
 const App = () => {
-  const [session, setSession] = useState<Session | null>(() => { const stored = localStorage.getItem(sessionStorageKey); return stored ? JSON.parse(stored) as Session : null; });
-  const [activeArea, setActiveArea] = useState<AppArea>(() => session?.role === 'OWNER' && isAdminLocation() ? 'ADMIN' : readSavedNavigation(session?.email)?.area ?? 'HUB');
+  const [session, setSession] = useState<Session | null>(null);
+  const [authMode, setAuthMode] = useState<AuthMode>();
+  const [authError, setAuthError] = useState<string>();
+  const [activeArea, setActiveArea] = useState<AppArea>('HUB');
   const [loginNotice, setLoginNotice] = useState<string>();
+  useEffect(() => {
+    let cancelled = false;
+    async function initialize() {
+      try {
+        const mode = await api.authMode();
+        if (mode.mode !== 'local' && mode.mode !== 'platform') throw new Error('Unknown authentication mode');
+        setPlatformAuth(mode.mode === 'platform');
+        const existing = mode.mode === 'platform' ? await api.currentUser() : (() => {
+          const stored = localStorage.getItem(sessionStorageKey);
+          return stored ? JSON.parse(stored) as Session : null;
+        })();
+        if (cancelled) return;
+        if (mode.mode === 'platform') localStorage.removeItem(sessionStorageKey);
+        setAuthMode(mode); setSession(existing);
+        setActiveArea(existing?.role === 'OWNER' && isAdminLocation() ? 'ADMIN' : readSavedNavigation(existing?.email)?.area ?? 'HUB');
+      } catch {
+        if (!cancelled) setAuthError('Не вдалося підтвердити обліковий запис. Оновіть сторінку або зверніться до адміністратора.');
+      }
+    }
+    void initialize();
+    return () => { cancelled = true; };
+  }, []);
   function login(nextSession: Session) { localStorage.setItem(sessionStorageKey, JSON.stringify(nextSession)); sessionStorage.removeItem(navigationStorageKey); setActiveArea(nextSession.role === 'OWNER' && isAdminLocation() ? 'ADMIN' : 'HUB'); setLoginNotice(undefined); setSession(nextSession); }
-  function logout() { localStorage.removeItem(sessionStorageKey); sessionStorage.removeItem(navigationStorageKey); setActiveArea('HUB'); setLoginNotice(undefined); setSession(null); }
+  function logout() {
+    localStorage.removeItem(sessionStorageKey); sessionStorage.removeItem(navigationStorageKey); setActiveArea('HUB'); setLoginNotice(undefined); setSession(null);
+    if (authMode?.mode === 'platform' && authMode.logoutUrl) window.location.assign(authMode.logoutUrl);
+  }
   const expireSession = useCallback(() => { localStorage.removeItem(sessionStorageKey); sessionStorage.removeItem(navigationStorageKey); setActiveArea('HUB'); setLoginNotice('Сеанс завершився або доступ більше не дійсний. Увійдіть ще раз.'); setSession(null); }, []);
   useEffect(() => {
     const applyLocation = () => setActiveArea(session?.role === 'OWNER' && isAdminLocation() ? 'ADMIN' : readSavedNavigation(session?.email)?.area ?? 'HUB');
@@ -1996,10 +2035,13 @@ const App = () => {
     if (session) saveNavigation({ email: session.email, area: 'HUB' });
     setActiveArea('HUB');
   };
+  if (authError) return <main className="admin-space"><p role="alert">{authError}</p></main>;
+  if (!authMode) return <main className="admin-space"><p>Перевіряємо обліковий запис…</p></main>;
+  if (!session && authMode.mode === 'platform') return <main className="admin-space"><p role="alert">Сеанс завершився. Оновіть сторінку, щоб увійти знову.</p></main>;
   if (!session) return <Login onLogin={login} notice={loginNotice} />;
-  if (activeArea === 'ADMIN' && session.role === 'OWNER') return <Admin session={session} onBackToHub={backToHub} onLogout={logout} onUnauthorized={expireSession} />;
+  if (activeArea === 'ADMIN' && session.role === 'OWNER') return <Admin session={session} platform={authMode.mode === 'platform'} onBackToHub={backToHub} onLogout={logout} onUnauthorized={expireSession} />;
   return activeArea === 'MEMORIES'
-    ? <Workspace session={session} initialNavigation={readSavedNavigation(session.email)} onLogout={logout} onUnauthorized={expireSession} onBackToHub={backToHub} onNavigationChange={saveNavigation} />
+    ? <Workspace session={session} platform={authMode.mode === 'platform'} initialNavigation={readSavedNavigation(session.email)} onLogout={logout} onUnauthorized={expireSession} onBackToHub={backToHub} onNavigationChange={saveNavigation} />
     : <AppHub session={session} onOpenMemories={openMemories} onLogout={logout} />;
 };
 export default App;

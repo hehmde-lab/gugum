@@ -28,13 +28,21 @@ public class CollectionService {
 
     @Transactional
     public CollectionResponse create(String name, String description, RequestActor actor) {
-        MemoryCollection collection = collections.save(new MemoryCollection(name, description, actor.email()));
+        MemoryCollection collection = collections.save(new MemoryCollection(name, description, actor.email(), actor.subject()));
         albums.createNoAlbum(collection.getId(), actor.email());
         return response(collection, actor);
     }
 
     public CollectionAccessResponse grantUser(Long id, String email, CollectionPermission permission, RequestActor actor) {
         return grantResponse(access.grantUser(id, email, permission, actor));
+    }
+
+    public CollectionAccessResponse grantSubject(Long id, String subject, CollectionPermission permission, RequestActor actor) {
+        return grantResponse(access.grantSubject(id, subject, permission, actor));
+    }
+
+    public List<PlatformDirectory.Entry> eligibleUsers(Long id, RequestActor actor) {
+        return access.eligibleUsers(id, actor);
     }
 
     public CollectionAccessResponse grantRole(Long id, com.gugum.familyservice.security.UserRole role,
@@ -57,11 +65,11 @@ public class CollectionService {
     }
 
     private CollectionAccessResponse grantResponse(CollectionAccessGrant grant) {
-        return new CollectionAccessResponse(grant.getId(), grant.getUserEmail(),
+        return new CollectionAccessResponse(grant.getId(), grant.getUserEmail(), grant.getUserSubject(),
                 grant.getRole() == null ? null : grant.getRole().name(), grant.getPermission().name());
     }
 
     public record CollectionResponse(Long id, String name, String description, boolean global, String createdByEmail,
             Instant createdAt, boolean canManage, boolean canContribute, List<CollectionAccessResponse> accessList) { }
-    public record CollectionAccessResponse(Long id, String userEmail, String role, String permission) { }
+    public record CollectionAccessResponse(Long id, String userEmail, String userSubject, String role, String permission) { }
 }

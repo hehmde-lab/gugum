@@ -10,6 +10,10 @@ import com.gugum.familyservice.media.S3MediaStorage.MediaStorageException;
 @RestControllerAdvice
 public class MemoryExceptionHandler {
 
+    @ExceptionHandler(MemoryService.UploadCapacityException.class)
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public Map<String, String> handleUploadCapacity() { return Map.of("error", "Upload capacity is temporarily exhausted"); }
+
     @ExceptionHandler({MemoryService.MemoryNotFoundException.class, MemoryService.MemoryAssetNotFoundException.class})
     @ResponseStatus(HttpStatus.NOT_FOUND)
     public Map<String, String> handleNotFound(RuntimeException exception) {

@@ -13,8 +13,11 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.FilterInputStream;
 import java.io.OutputStream;
 import java.time.Instant;
+import java.util.UUID;
+import java.util.concurrent.Semaphore;
 import java.time.temporal.ChronoUnit;
 import com.gugum.familyservice.collection.CollectionAccessService;
 import com.gugum.familyservice.album.AlbumService;
@@ -37,6 +40,7 @@ public class MemoryService {
     private final long maxUploadBytes;
     private final int maxPreviewFeedSize;
     private final int urlExpirySeconds;
+    private final Semaphore uploadSlots = new Semaphore(3);
 
     @org.springframework.beans.factory.annotation.Autowired
     public MemoryService(MemoryRepository memoryRepository, MemoryAssetRepository assetRepository,
@@ -206,7 +210,75 @@ public class MemoryService {
         ensureSupportedMedia(contentType, sizeBytes);
         MemoryAsset asset = assetRepository.save(new MemoryAsset(memory.getId(), filename, contentType, sizeBytes));
         Instant issuedAt = Instant.now();
-        return new UploadUrlResponse(asset.getId(), mediaStorage.createUploadUrl(asset.getObjectKey()), "PUT", issuedAt.plusSeconds(urlExpirySeconds));
+        String path = "/api/collections/" + collectionId + "/memories/" + memoryId + "/assets/" + asset.getId() + "/upload";
+        return new UploadUrlResponse(asset.getId(), path, "PUT", issuedAt.plusSeconds(urlExpirySeconds));
+    }
+
+    @Transactional
+    public void upload(Long collectionId, Long memoryId, String assetId, long contentLength, InputStream input,
+            RequestActor actor) throws IOException {
+        collectionAccess.requireContribute(collectionId, actor);
+        memoryInCollection(collectionId, memoryId);
+        if (!uploadSlots.tryAcquire()) throw new UploadCapacityException();
+        try {
+            MemoryAsset asset = assetRepository.lockByIdAndMemoryId(assetId, memoryId).orElseThrow(MemoryAssetNotFoundException::new);
+            if (asset.getStatus() != MemoryAssetStatus.PENDING_UPLOAD) {
+                throw new InvalidAssetStateException("Media has already been uploaded");
+            }
+            if (contentLength != asset.getExpectedSizeBytes() || contentLength <= 0 || contentLength > maxUploadBytes) {
+                throw new InvalidAssetStateException("Upload length does not match the expected size");
+            }
+            String finalKey = asset.getObjectKey() + ".ready-" + UUID.randomUUID();
+            BoundedUploadStream bounded = new BoundedUploadStream(input, contentLength);
+            try {
+                mediaStorage.put(finalKey, bounded, contentLength, asset.getContentType());
+                if (bounded.remaining != 0 || input.read() != -1) {
+                    throw new InvalidAssetStateException("Upload body does not match the expected size");
+                }
+                asset.setObjectKey(finalKey);
+                asset.markReady(contentLength, asset.getContentType());
+                assetRepository.save(asset);
+            } catch (RuntimeException | IOException exception) {
+                try { mediaStorage.delete(finalKey); } catch (RuntimeException cleanupFailure) { exception.addSuppressed(cleanupFailure); }
+                throw exception;
+            }
+            if (previews != null) {
+                if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                    org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                            new org.springframework.transaction.support.TransactionSynchronization() {
+                                @Override public void afterCommit() { previews.enqueue(asset.getId()); }
+                            });
+                } else {
+                    previews.enqueue(asset.getId());
+                }
+            }
+        } finally {
+            uploadSlots.release();
+        }
+    }
+
+    private static final class BoundedUploadStream extends FilterInputStream {
+        private long remaining;
+        private final long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(30);
+        private BoundedUploadStream(InputStream input, long size) { super(input); this.remaining = size; }
+        @Override public int read() throws IOException {
+            checkDeadline();
+            if (remaining == 0) return -1;
+            int value = in.read();
+            if (value != -1) remaining--;
+            return value;
+        }
+        @Override public int read(byte[] bytes, int offset, int length) throws IOException {
+            checkDeadline();
+            if (length == 0) return 0;
+            if (remaining == 0) return -1;
+            int count = in.read(bytes, offset, (int) Math.min(remaining, length));
+            if (count > 0) remaining -= count;
+            return count;
+        }
+        private void checkDeadline() throws IOException {
+            if (System.nanoTime() - deadline >= 0) throw new IOException("Upload exceeded the allowed time");
+        }
     }
 
     public MemoryAssetResponse completeUpload(Long collectionId, Long memoryId, String assetId, RequestActor actor) {
@@ -216,14 +288,7 @@ public class MemoryService {
         if (asset.getStatus() == MemoryAssetStatus.READY) {
             return toBrowseAssetResponse(asset);
         }
-        MediaStorage.StoredObject uploaded = mediaStorage.stat(asset.getObjectKey());
-        if (uploaded.sizeBytes() != asset.getExpectedSizeBytes()) {
-            throw new InvalidAssetStateException("Uploaded file size does not match the expected size");
-        }
-        asset.markReady(uploaded.sizeBytes(), uploaded.contentType());
-        MemoryAsset ready = assetRepository.save(asset);
-        if (previews != null) previews.enqueue(ready.getId());
-        return toBrowseAssetResponse(ready);
+        throw new InvalidAssetStateException("Media upload has not completed");
     }
 
     public DownloadUrlResponse downloadUrl(Long collectionId, Long memoryId, String assetId, RequestActor actor) {
@@ -304,6 +369,17 @@ public class MemoryService {
             return;
         }
         deletePermanently(memory);
+    }
+
+    @Transactional
+    public void expirePendingUpload(String assetId, Long memoryId, Instant cutoff) {
+        assetRepository.lockByIdAndMemoryId(assetId, memoryId).ifPresent(asset -> {
+            if (asset.getStatus() == MemoryAssetStatus.PENDING_UPLOAD
+                    && asset.getObjectKey().endsWith(MemoryAsset.MANAGED_PENDING_SUFFIX)
+                    && asset.getCreatedAt().isBefore(cutoff)) {
+                assetRepository.delete(asset);
+            }
+        });
     }
 
     private void ensureSupportedMedia(String contentType, long sizeBytes) {
@@ -432,6 +508,7 @@ public class MemoryService {
     static class InvalidAssetStateException extends RuntimeException {
         InvalidAssetStateException(String message) { super(message); }
     }
+    static class UploadCapacityException extends RuntimeException { }
     static class InvalidAlbumMembershipException extends RuntimeException {
         InvalidAlbumMembershipException(String message) { super(message); }
     }

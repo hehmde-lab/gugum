@@ -5,6 +5,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+@org.springframework.context.annotation.Profile("!platform")
 @Configuration
 public class BootstrapOwnerInitializer {
     @Bean

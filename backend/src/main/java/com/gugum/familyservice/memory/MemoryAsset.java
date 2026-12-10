@@ -13,6 +13,8 @@ import java.util.UUID;
 @Table(name = "memory_assets")
 public class MemoryAsset {
 
+    static final String MANAGED_PENDING_SUFFIX = ".managed-pending";
+
     @Id
     @Column(length = 36)
     private String id;
@@ -57,7 +59,7 @@ public class MemoryAsset {
     public MemoryAsset(Long memoryId, String originalFilename, String contentType, long expectedSizeBytes) {
         this.id = UUID.randomUUID().toString();
         this.memoryId = memoryId;
-        this.objectKey = "families/single/memories/" + memoryId + "/" + id;
+        this.objectKey = "families/single/memories/" + memoryId + "/" + id + MANAGED_PENDING_SUFFIX;
         this.originalFilename = originalFilename;
         this.contentType = contentType;
         this.expectedSizeBytes = expectedSizeBytes;
@@ -74,6 +76,8 @@ public class MemoryAsset {
         this.status = MemoryAssetStatus.READY;
         this.previewStatus = PreviewStatus.PENDING;
     }
+
+    public void setObjectKey(String objectKey) { this.objectKey = objectKey; }
 
     public void markPreviewProcessing() { this.previewStatus = PreviewStatus.PROCESSING; }
     public void markPreviewReady() { this.previewStatus = PreviewStatus.READY; }

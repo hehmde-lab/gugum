@@ -6,6 +6,12 @@ platform:
     - name: ghcr-pull
 components:
   backend:
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+      seccompProfile:
+        type: RuntimeDefault
     replicas: 1
     image:
       repository: ghcr.io/hehmde-lab/gugum/backend
@@ -38,23 +44,18 @@ components:
     - configMapRef:
         name: gugum-platform-contract
     env:
-    - name: GUGUM_JWT_SECRET
+    - name: GUGUM_DIRECTORY_API_TOKEN
       valueFrom:
         secretKeyRef:
-          name: gugum-backend-secret
-          key: GUGUM_JWT_SECRET
-    - name: GUGUM_BOOTSTRAP_OWNER_EMAIL
+          name: gugum-directory-secret
+          key: token
+    - name: GUGUM_DIRECTORY_CA_PEM
       valueFrom:
         secretKeyRef:
-          name: gugum-backend-secret
-          key: GUGUM_BOOTSTRAP_OWNER_EMAIL
-    - name: GUGUM_BOOTSTRAP_OWNER_PASSWORD
-      valueFrom:
-        secretKeyRef:
-          name: gugum-backend-secret
-          key: GUGUM_BOOTSTRAP_OWNER_PASSWORD
+          name: gugum-directory-secret
+          key: ca.crt
     - name: SPRING_PROFILES_ACTIVE
-      value: k8s
+      value: k8s,platform
     - name: SPRING_DATASOURCE_USERNAME
       valueFrom:
         secretKeyRef:
@@ -78,6 +79,12 @@ components:
           name: gugum-platform-secret
           key: SILO_SECRET_KEY
   frontend:
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+      seccompProfile:
+        type: RuntimeDefault
     replicas: 1
     image:
       repository: ghcr.io/hehmde-lab/gugum/frontend
@@ -111,42 +118,17 @@ configMaps:
     SPRING_DATASOURCE_URL: jdbc:mysql://mysql.platform.svc.cluster.local:3306/family_service?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
     SPRING_DATASOURCE_DRIVER_CLASS_NAME: com.mysql.cj.jdbc.Driver
     GUGUM_MEDIA_S3_ENDPOINT: http://silo.platform.svc.cluster.local:9000
-    GUGUM_MEDIA_PUBLIC_ENDPOINTS: http://hehmde-pi.local
+    GUGUM_DIRECTORY_API_URL: https://platform-authentik-directory.platform.svc.cluster.local
+    # Replace these example domains with your operator-owned HTTPS names using an override.
+    GUGUM_PUBLIC_ORIGIN: https://lab.example
+    GUGUM_LOGOUT_URL: https://lab.example/outpost.goauthentik.io/sign_out
+    GUGUM_MEDIA_PUBLIC_ENDPOINTS: https://lab.example
     GUGUM_MEDIA_PUBLIC_PATH_PREFIX: /media
     GUGUM_MEDIA_BUCKET: gugum-media
-routes:
-  - enabled: true
-    namespace: gugum
-    path: /gugum
-    middlewareName: strip-gugum-prefix
-    serviceName: gugum-frontend
-    servicePort: 80
-    hosts:
-      - enabled: true
-        name: gugum-local
-        host: hehmde-pi.local
-        entrypoint: web
-  - enabled: true
-    namespace: platform
-    path: /media
-    middlewareName: strip-media-prefix
-    serviceName: silo
-    servicePort: 9000
-    hosts:
-      - enabled: true
-        name: gugum-media-local
-        host: hehmde-pi.local
-        entrypoint: web
+# The platform authorization release owns all HTTP routes and the Tailscale gateway.
+routes: []
 tailscaleIngress:
   enabled: false
-  name: gugum-private
-  hostname: gugum
-  tags: tag:gugum
-  endpointConfigMap: gugum-platform-contract
-  endpointListKey: GUGUM_MEDIA_PUBLIC_ENDPOINTS
-  fqdn: "" # Set to the actual assigned gugum.<tailnet>.ts.net name.
-  serviceName: gugum-frontend
-  servicePort: 80
 
 infrastructure:
   name: gugum
@@ -155,11 +137,19 @@ infrastructure:
   provisionerServiceAccountName: gugum-provisioner
   database:
     enabled: true
+    clientPodSelectors:
+      - app.kubernetes.io/name: gugum
+        app.kubernetes.io/component: backend
     name: family_service
     username: gugum_app
     collation: utf8mb4_0900_ai_ci
   media:
     enabled: true
+    clientPodSelectors:
+      - app.kubernetes.io/name: gugum
+        app.kubernetes.io/component: backend
+      - app.kubernetes.io/name: gugum
+        app.kubernetes.io/component: frontend
     bucket: gugum-media
     policyName: gugum-media
     quota: 1500GB

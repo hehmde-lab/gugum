@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -18,6 +19,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 @Configuration
+@Profile("!platform")
 @EnableWebSecurity
 @EnableMethodSecurity
 public class SecurityConfiguration {
@@ -37,7 +39,7 @@ public class SecurityConfiguration {
                             "error", sessionInvalid ? "Session is invalid" : "Authentication is required"));
                 }))
                 .authorizeHttpRequests(authorize -> authorize
-                        .requestMatchers("/api/health", "/actuator/health/**", "/api/auth/login").permitAll()
+                        .requestMatchers("/api/health", "/actuator/health/**", "/api/auth/login", "/api/auth/mode").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/users").hasRole("OWNER")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)

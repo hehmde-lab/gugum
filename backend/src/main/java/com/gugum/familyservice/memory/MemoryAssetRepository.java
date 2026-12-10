@@ -9,10 +9,17 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 
 public interface MemoryAssetRepository extends JpaRepository<MemoryAsset, String> {
     List<MemoryAsset> findAllByMemoryIdOrderByCreatedAtAsc(Long memoryId);
     Optional<MemoryAsset> findByIdAndMemoryId(String id, Long memoryId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select asset from MemoryAsset asset where asset.id = :id and asset.memoryId = :memoryId")
+    Optional<MemoryAsset> lockByIdAndMemoryId(@Param("id") String id, @Param("memoryId") Long memoryId);
+    List<MemoryAsset> findByStatusAndObjectKeyEndingWithAndCreatedAtBeforeOrderByCreatedAtAsc(
+            MemoryAssetStatus status, String suffix, java.time.Instant cutoff, Pageable pageable);
     List<MemoryAsset> findByStatusAndPreviewStatusInOrderByCreatedAtAsc(
             MemoryAssetStatus status, Collection<PreviewStatus> previewStatuses, Pageable pageable);
 

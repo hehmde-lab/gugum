@@ -12,6 +12,7 @@ import org.springframework.security.web.authentication.WebAuthenticationDetailsS
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+@org.springframework.context.annotation.Profile("!platform")
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     public static final String INVALID_TOKEN_ATTRIBUTE = "gugum.invalid-token";

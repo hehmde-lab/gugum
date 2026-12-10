@@ -8,13 +8,16 @@ export type User = {
   id: number;
   email: string;
   role: 'OWNER' | 'MEMBER';
+  subject?: string | null;
 };
 
-export type CreatedMember = User & { temporaryPassword: string };
+export type CreatedMember = User & { temporaryPassword?: string };
+export type EligibleUser = { subject: string; email: string; name: string };
 
 export type CollectionAccess = {
   id: number;
   userEmail: string | null;
+  userSubject?: string | null;
   role: 'OWNER' | 'MEMBER' | null;
   permission: 'VIEW' | 'CONTRIBUTE';
 };
@@ -71,6 +74,10 @@ export type DeletedMemory = Memory & {
 type UploadUrl = { assetId: string; uploadUrl: string };
 type DownloadUrl = { downloadUrl: string; expiresAt: string };
 
+export type AuthMode = { mode: 'local' | 'platform'; logoutUrl?: string };
+let platformAuth = false;
+export function setPlatformAuth(enabled: boolean) { platformAuth = enabled; }
+
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? import.meta.env.BASE_URL.replace(/\/$/, '');
 
 export class ApiError extends Error {
@@ -81,14 +88,20 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
   const headers = new Headers(init.headers);
-  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (token && !platformAuth) headers.set('Authorization', `Bearer ${token}`);
+  if (platformAuth && !['GET', 'HEAD', 'OPTIONS'].includes((init.method ?? 'GET').toUpperCase())) {
+    await ensureCsrf();
+    const cookie = document.cookie.split('; ').find((part) => part.startsWith('XSRF-TOKEN='));
+    if (!cookie) throw new Error('Не вдалося підтвердити безпеку запиту.');
+    headers.set('X-XSRF-TOKEN', decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)));
+  }
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
   // Feed refreshes must observe background preview completion rather than a browser-cached pending response.
   // Gugum's Workspace keeps its own per-session cache for navigation and stale-data handling.
   const response = await fetch(`${apiBaseUrl}${path}`, { cache: 'no-store', ...init, headers });
   if (!response.ok) {
-    const sessionInvalid = response.headers.get('X-Gugum-Session-Invalid') === 'true';
+    const sessionInvalid = (platformAuth && response.status === 401) || response.headers.get('X-Gugum-Session-Invalid') === 'true';
     const messages: Record<number, string> = {
       401: sessionInvalid ? 'Потрібно увійти до облікового запису.' : 'Не вдалося підтвердити цей запит. Спробуйте ще раз.',
       403: 'У вас немає дозволу на цю дію.',
@@ -102,12 +115,29 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }
 
+let csrfRequest: Promise<void> | undefined;
+async function ensureCsrf() {
+  if (document.cookie.split('; ').some((part) => part.startsWith('XSRF-TOKEN='))) return;
+  if (!csrfRequest) {
+    csrfRequest = (async () => {
+      const response = await fetch(`${apiBaseUrl}/api/auth/csrf`, { cache: 'no-store', credentials: 'same-origin' });
+      if (!response.ok) throw new ApiError(response.status, 'Не вдалося підтвердити безпеку запиту.', response.status === 401);
+    })().finally(() => { csrfRequest = undefined; });
+  }
+  await csrfRequest;
+}
+
 async function download(path: string, body: unknown, token: string, filename: string) {
-  const response = await fetch(`${apiBaseUrl}${path}`, {
-    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  });
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  if (platformAuth) {
+    await ensureCsrf();
+    const cookie = document.cookie.split('; ').find((part) => part.startsWith('XSRF-TOKEN='));
+    if (!cookie) throw new Error('Не вдалося підтвердити безпеку запиту.');
+    headers.set('X-XSRF-TOKEN', decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)));
+  } else headers.set('Authorization', `Bearer ${token}`);
+  const response = await fetch(`${apiBaseUrl}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
   if (!response.ok) throw new ApiError(response.status, 'Не вдалося підготувати архів для завантаження.',
-    response.headers.get('X-Gugum-Session-Invalid') === 'true');
+    (platformAuth && response.status === 401) || response.headers.get('X-Gugum-Session-Invalid') === 'true');
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement('a');
   link.href = url; link.download = filename; document.body.appendChild(link); link.click(); link.remove();
@@ -115,14 +145,19 @@ async function download(path: string, body: unknown, token: string, filename: st
 }
 
 export const api = {
+  authMode() { return request<AuthMode>('/api/auth/mode'); },
+  async currentUser() { const user = await request<Omit<Session, 'accessToken'>>('/api/auth/me'); return { ...user, accessToken: '' }; },
   login(email: string, password: string) {
     return request<Session>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
   },
   listUsers(token: string) {
     return request<User[]>('/api/users', {}, token);
   },
-  createMember(token: string, email: string) {
-    return request<CreatedMember>('/api/users', { method: 'POST', body: JSON.stringify({ email }) }, token);
+  listEligibleUsers(token: string, collectionId: number) {
+    return request<EligibleUser[]>(`/api/collections/${collectionId}/eligible-users`, {}, token);
+  },
+  createMember(token: string, email: string, subject?: string) {
+    return request<CreatedMember>('/api/users', { method: 'POST', body: JSON.stringify({ email, subject }) }, token);
   },
   listCollections(token: string) {
     return request<Collection[]>('/api/collections', {}, token);
@@ -135,9 +170,9 @@ export const api = {
   createCollection(token: string, name: string, description: string) {
     return request<Collection>('/api/collections', { method: 'POST', body: JSON.stringify({ name, description }) }, token);
   },
-  grantUserAccess(token: string, collectionId: number, email: string, permission: CollectionAccess['permission']) {
+  grantUserAccess(token: string, collectionId: number, identity: string, permission: CollectionAccess['permission']) {
     return request<CollectionAccess>(`/api/collections/${collectionId}/access/users`, {
-      method: 'POST', body: JSON.stringify({ email, permission }),
+      method: 'POST', body: JSON.stringify(platformAuth ? { subject: identity, permission } : { email: identity, permission }),
     }, token);
   },
   grantRoleAccess(token: string, collectionId: number, role: 'OWNER' | 'MEMBER', permission: CollectionAccess['permission']) {
@@ -207,9 +242,10 @@ export const api = {
       method: 'POST', body: JSON.stringify({ filename: file.name, contentType: file.type, sizeBytes: file.size }),
     }, token);
   },
-  async uploadFile(uploadUrl: string, file: File) {
-    const response = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
-    if (!response.ok) throw new Error('Не вдалося завантажити медіафайл. Спробуйте ще раз.');
+  uploadFile(token: string, collectionId: number, memoryId: number, assetId: string, file: File) {
+    return request<void>(`/api/collections/${collectionId}/memories/${memoryId}/assets/${encodeURIComponent(assetId)}/upload`, {
+      method: 'PUT', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file,
+    }, token);
   },
   completeUpload(token: string, collectionId: number, memoryId: number, assetId: string) {
     return request(`/api/collections/${collectionId}/memories/${memoryId}/assets/${assetId}/complete`, { method: 'POST' }, token);

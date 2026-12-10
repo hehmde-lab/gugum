@@ -24,6 +24,9 @@ public class MemoryCollection {
     @Column(nullable = false, length = 320)
     private String createdByEmail;
 
+    @Column(length = 128)
+    private String createdBySubject;
+
     @Column(name = "is_global", nullable = false)
     private boolean global;
 
@@ -39,10 +42,16 @@ public class MemoryCollection {
         this.createdAt = Instant.now();
     }
 
+    public MemoryCollection(String name, String description, String createdByEmail, String createdBySubject) {
+        this(name, description, createdByEmail);
+        this.createdBySubject = createdBySubject;
+    }
+
     public Long getId() { return id; }
     public String getName() { return name; }
     public String getDescription() { return description; }
     public String getCreatedByEmail() { return createdByEmail; }
+    public String getCreatedBySubject() { return createdBySubject; }
     public boolean isGlobal() { return global; }
     public Instant getCreatedAt() { return createdAt; }
 }

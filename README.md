@@ -4,7 +4,7 @@ Agent instructions and architecture are maintained in the shared [agent-team doc
 
 Gugum is a self-hosted family-memory service. It stores memory metadata and access rules in MySQL, while photos and videos live as private Silo objects on local persistent storage.
 
-The current product supports bearer-token login, family and private collections, role- and user-based collection permissions, albums, direct signed media uploads/downloads, recoverable seven-day memory deletion, and a Ukrainian React UI.
+The current product supports local bearer-token login and platform-proxy identity, family and private collections, role- and user-based collection permissions, albums, direct signed media uploads/downloads, recoverable seven-day memory deletion, and a Ukrainian React UI.
 
 ## Read first
 
@@ -61,12 +61,18 @@ npm run build
 
 ## Deploy to the Raspberry Pi
 
+The platform authorization gateway is experimental. Do not expose the platform profile until the security prerequisites in `home-platform/helm/home-platform/AUTHORIZATION.md` have been completed and verified. In Tailscale HTTPS mode, configure the tailnet's actual `ts.net` hostname as the public origin.
+
+Platform users and application groups are managed in authentik. The gateway authenticates requests and supplies the stable authentik UID and current group memberships; Gugum creates a local reference on first access and retains collection-specific permissions by UID. An authorized collection manager can look up eligible users and grant access before their first Gugum login. The platform profile has no local owner bootstrap or password login. Preserve authentik's identity state during backup and restore; changing the installation identity can change user UIDs. Existing email-based private ownership and grants are not automatically mapped to platform identities and fail closed; a verified mapping is required before using restored data.
+
+Directory lookup requires `GUGUM_DIRECTORY_API_URL` (the HTTPS origin of the internal platform directory), `GUGUM_DIRECTORY_API_TOKEN` (a narrowly scoped read-only authentik service-account token) and, when using an internal CA, `GUGUM_DIRECTORY_CA_PEM` (the CA certificate). Supply token and CA through Kubernetes Secrets, not Helm values or Git. The directory uses hostname-verified TLS, does not follow redirects, and returns an unavailable response if lookup fails. The authentik token permissions, TLS, identity headers and cluster network isolation must be verified before use.
+
 Run the application image workflow manually in Home Platform and select `gugum`. After the build and scans succeed, download its `release-manifest` artifact and deploy the recorded image digests:
 
 ```powershell
 .\scripts\deploy-pi.ps1 -ReleaseManifest C:\path\to\release.json
 ```
 
-The script upgrades Helm using the backend and frontend digests in that manifest and waits for both rollouts. `platform-values.yaml` contains the Pi's local routing and pull-secret references. To add Tailscale access, pass `-TailscaleFqdn gugum.<tailnet>.ts.net`. The Pi must be able to pull the images from GHCR. See the [Helm deployment guide](../agent-team/docs/gugum/helm.md) for prerequisites, registry access, and rollback.
+The script upgrades Helm using the backend and frontend digests in that manifest and waits for both rollouts. `platform-values.yaml` requires an operator-supplied HTTPS origin override. Routing and Tailscale access are owned by the Home Platform authorization gateway; do not expose Gugum directly. The Pi must be able to pull the images from GHCR. See the [Helm deployment guide](../agent-team/docs/gugum/helm.md) for prerequisites, registry access, and rollback.
 
 For a Kind cluster, the [Kubernetes guide](../agent-team/docs/gugum/helm.md) describes the prerequisites. A local routing and media origin override must be supplied separately, and images must be loaded into the Kind node before deployment.

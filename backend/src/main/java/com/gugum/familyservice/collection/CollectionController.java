@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.AssertTrue;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -48,7 +49,14 @@ public class CollectionController {
     @ResponseStatus(HttpStatus.CREATED)
     public CollectionService.CollectionAccessResponse grantUser(@PathVariable Long collectionId,
             @Valid @RequestBody UserAccessRequest request, Authentication authentication) {
-        return collections.grantUser(collectionId, request.email(), request.permission(), RequestActor.from(authentication));
+        RequestActor actor = RequestActor.from(authentication);
+        return actor.subject() == null ? collections.grantUser(collectionId, request.email(), request.permission(), actor)
+                : collections.grantSubject(collectionId, request.subject(), request.permission(), actor);
+    }
+
+    @GetMapping("/{collectionId}/eligible-users")
+    public List<PlatformDirectory.Entry> eligibleUsers(@PathVariable Long collectionId, Authentication authentication) {
+        return collections.eligibleUsers(collectionId, RequestActor.from(authentication));
     }
 
     @PostMapping("/{collectionId}/access/roles")
@@ -65,6 +73,8 @@ public class CollectionController {
     }
 
     record CreateCollectionRequest(@NotBlank @Size(max = 255) String name, @Size(max = 1000) String description) { }
-    record UserAccessRequest(@Email @NotBlank String email, @NotNull CollectionPermission permission) { }
+    record UserAccessRequest(@Email String email, String subject, @NotNull CollectionPermission permission) {
+        @AssertTrue public boolean isOneTarget() { return (email != null && !email.isBlank()) != (subject != null && !subject.isBlank()); }
+    }
     record RoleAccessRequest(@NotNull UserRole role, @NotNull CollectionPermission permission) { }
 }

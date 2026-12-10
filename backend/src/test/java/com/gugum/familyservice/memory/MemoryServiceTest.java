@@ -1,6 +1,7 @@
 package com.gugum.familyservice.memory;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -28,7 +29,7 @@ import org.junit.jupiter.api.Test;
 class MemoryServiceTest {
 
     @Test
-    void createsPendingAssetAndReturnsSignedUploadUrl() {
+    void createsPendingAssetAndReturnsAuthenticatedUploadPath() {
         MemoryRepository memories = mock(MemoryRepository.class);
         MemoryAssetRepository assets = mock(MemoryAssetRepository.class);
         MediaStorage storage = mock(MediaStorage.class);
@@ -39,19 +40,18 @@ class MemoryServiceTest {
         when(memory.getCollectionId()).thenReturn(1L);
         when(memories.findByIdAndDeletedAtIsNull(42L)).thenReturn(Optional.of(memory));
         when(assets.save(any(MemoryAsset.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(storage.createUploadUrl(any(String.class))).thenReturn("https://media.example/upload");
 
         MemoryService service = new MemoryService(memories, assets, storage, collectionAccess, albums, 1_000_000L);
         UploadUrlResponse response = service.initiateUpload(1L, 42L, "holiday.jpg", "image/jpeg", 500L,
                 new RequestActor("owner@gugum.local", UserRole.OWNER));
 
         assertThat(response.assetId()).isNotBlank();
-        assertThat(response.uploadUrl()).isEqualTo("https://media.example/upload");
+        assertThat(response.uploadUrl()).isEqualTo("/api/collections/1/memories/42/assets/" + response.assetId() + "/upload");
         assertThat(response.method()).isEqualTo("PUT");
     }
 
     @Test
-    void schedulesPreviewGenerationAfterAValidatedUpload() {
+    void schedulesPreviewGenerationAfterAValidatedUpload() throws Exception {
         MemoryRepository memories = mock(MemoryRepository.class);
         MemoryAssetRepository assets = mock(MemoryAssetRepository.class);
         MediaStorage storage = mock(MediaStorage.class);
@@ -59,19 +59,119 @@ class MemoryServiceTest {
         AlbumService albums = mock(AlbumService.class);
         MediaPreviewService previews = mock(MediaPreviewService.class);
         Memory memory = mock(Memory.class);
-        MemoryAsset asset = new MemoryAsset(42L, "holiday.jpg", "image/jpeg", 500L);
+        MemoryAsset asset = new MemoryAsset(42L, "holiday.jpg", "image/jpeg", 3L);
+        String oldKey = asset.getObjectKey();
         when(memory.getCollectionId()).thenReturn(1L);
         when(memories.findByIdAndDeletedAtIsNull(42L)).thenReturn(Optional.of(memory));
-        when(assets.findByIdAndMemoryId(asset.getId(), 42L)).thenReturn(Optional.of(asset));
+        when(assets.lockByIdAndMemoryId(asset.getId(), 42L)).thenReturn(Optional.of(asset));
         when(assets.save(any(MemoryAsset.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(storage.stat(asset.getObjectKey())).thenReturn(new MediaStorage.StoredObject(500L, "image/jpeg"));
+        org.mockito.Mockito.doAnswer(invocation -> { ((java.io.InputStream) invocation.getArgument(1)).transferTo(java.io.OutputStream.nullOutputStream()); return null; })
+                .when(storage).put(any(), any(), eq(3L), eq("image/jpeg"));
 
         MemoryService service = new MemoryService(memories, assets, storage, collectionAccess, albums, previews,
                 1_000_000L, 60);
-        service.completeUpload(1L, 42L, asset.getId(), new RequestActor("owner@gugum.local", UserRole.OWNER));
+        service.upload(1L, 42L, asset.getId(), 3L, new ByteArrayInputStream(new byte[] {1, 2, 3}), new RequestActor("owner@gugum.local", UserRole.OWNER));
 
         assertThat(asset.getPreviewStatus()).isEqualTo(PreviewStatus.PENDING);
+        assertThat(asset.getObjectKey()).startsWith(oldKey + ".ready-");
         verify(previews).enqueue(asset.getId());
+    }
+
+    @Test
+    void rejectsMissingOrWrongLengthBeforeStorageAndRejectsRetries() throws Exception {
+        MemoryRepository memories = mock(MemoryRepository.class);
+        MemoryAssetRepository assets = mock(MemoryAssetRepository.class);
+        MediaStorage storage = mock(MediaStorage.class);
+        CollectionAccessService access = mock(CollectionAccessService.class);
+        Memory memory = mock(Memory.class);
+        MemoryAsset asset = new MemoryAsset(42L, "photo.jpg", "image/jpeg", 3L);
+        when(memory.getCollectionId()).thenReturn(1L);
+        when(memories.findByIdAndDeletedAtIsNull(42L)).thenReturn(Optional.of(memory));
+        when(assets.lockByIdAndMemoryId(asset.getId(), 42L)).thenReturn(Optional.of(asset));
+        MemoryService service = new MemoryService(memories, assets, storage, access, mock(AlbumService.class), 100L);
+        RequestActor actor = new RequestActor("owner@gugum.local", UserRole.OWNER);
+        for (long size : new long[] {-1, 2, 4}) {
+            assertThatThrownBy(() -> service.upload(1L, 42L, asset.getId(), size, new ByteArrayInputStream(new byte[0]), actor))
+                    .isInstanceOf(MemoryService.InvalidAssetStateException.class);
+        }
+        asset.markReady(3, "image/jpeg");
+        assertThatThrownBy(() -> service.upload(1L, 42L, asset.getId(), 3, new ByteArrayInputStream(new byte[3]), actor))
+                .isInstanceOf(MemoryService.InvalidAssetStateException.class);
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void rejectsTruncatedAndOverlongStreamsWithoutMarkingReady() throws Exception {
+        for (byte[] body : List.of(new byte[2], new byte[4])) {
+            MemoryRepository memories = mock(MemoryRepository.class);
+            MemoryAssetRepository assets = mock(MemoryAssetRepository.class);
+            MediaStorage storage = mock(MediaStorage.class);
+            Memory memory = mock(Memory.class);
+            MemoryAsset asset = new MemoryAsset(42L, "photo.jpg", "image/jpeg", 3L);
+            when(memory.getCollectionId()).thenReturn(1L);
+            when(memories.findByIdAndDeletedAtIsNull(42L)).thenReturn(Optional.of(memory));
+            when(assets.lockByIdAndMemoryId(asset.getId(), 42L)).thenReturn(Optional.of(asset));
+            org.mockito.Mockito.doAnswer(invocation -> { ((java.io.InputStream) invocation.getArgument(1)).transferTo(java.io.OutputStream.nullOutputStream()); return null; })
+                    .when(storage).put(any(), any(), eq(3L), eq("image/jpeg"));
+            MemoryService service = new MemoryService(memories, assets, storage, mock(CollectionAccessService.class), mock(AlbumService.class), 100L);
+            assertThatThrownBy(() -> service.upload(1L, 42L, asset.getId(), 3, new ByteArrayInputStream(body), new RequestActor("owner@gugum.local", UserRole.OWNER)))
+                    .isInstanceOf(MemoryService.InvalidAssetStateException.class);
+            assertThat(asset.getStatus()).isEqualTo(MemoryAssetStatus.PENDING_UPLOAD);
+            verify(storage).delete(any());
+        }
+    }
+
+    @Test
+    void legacyPendingDirectUploadCannotBeCompletedWithoutAuthenticatedStreaming() {
+        MemoryRepository memories = mock(MemoryRepository.class);
+        MemoryAssetRepository assets = mock(MemoryAssetRepository.class);
+        MediaStorage storage = mock(MediaStorage.class);
+        Memory memory = mock(Memory.class);
+        MemoryAsset asset = new MemoryAsset(42L, "photo.jpg", "image/jpeg", 3L);
+        when(memory.getCollectionId()).thenReturn(1L);
+        when(memories.findByIdAndDeletedAtIsNull(42L)).thenReturn(Optional.of(memory));
+        when(assets.findByIdAndMemoryId(asset.getId(), 42L)).thenReturn(Optional.of(asset));
+        MemoryService service = new MemoryService(memories, assets, storage, mock(CollectionAccessService.class), mock(AlbumService.class), 100L);
+        assertThatThrownBy(() -> service.completeUpload(1L, 42L, asset.getId(), new RequestActor("owner@gugum.local", UserRole.OWNER)))
+                .isInstanceOf(MemoryService.InvalidAssetStateException.class);
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void boundsConcurrentUploads() throws Exception {
+        MemoryRepository memories = mock(MemoryRepository.class);
+        MemoryAssetRepository assets = mock(MemoryAssetRepository.class);
+        MediaStorage storage = mock(MediaStorage.class);
+        Memory memory = mock(Memory.class);
+        when(memory.getCollectionId()).thenReturn(1L);
+        when(memories.findByIdAndDeletedAtIsNull(42L)).thenReturn(Optional.of(memory));
+        when(assets.lockByIdAndMemoryId(any(), eq(42L))).thenAnswer(call ->
+                Optional.of(new MemoryAsset(42L, "photo.jpg", "image/jpeg", 1L)));
+        var started = new java.util.concurrent.CountDownLatch(3);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(call -> {
+            started.countDown();
+            if (!release.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("test timed out");
+            ((java.io.InputStream) call.getArgument(1)).transferTo(java.io.OutputStream.nullOutputStream());
+            return null;
+        }).when(storage).put(any(), any(), eq(1L), eq("image/jpeg"));
+        MemoryService service = new MemoryService(memories, assets, storage, mock(CollectionAccessService.class), mock(AlbumService.class), 100L);
+        RequestActor actor = new RequestActor("owner@gugum.local", UserRole.OWNER);
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(3);
+        try {
+            var futures = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+            for (int i = 0; i < 3; i++) {
+                futures.add(executor.submit(() -> { service.upload(1L, 42L, "asset", 1, new ByteArrayInputStream(new byte[1]), actor); return null; }));
+            }
+            assertThat(started.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThatThrownBy(() -> service.upload(1L, 42L, "other", 1, new ByteArrayInputStream(new byte[1]), actor))
+                    .isInstanceOf(MemoryService.UploadCapacityException.class);
+            release.countDown();
+            for (var future : futures) future.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
     }
 
     @Test

@@ -24,6 +24,9 @@ public class CollectionAccessGrant {
     @Column(length = 320)
     private String userEmail;
 
+    @Column(length = 128)
+    private String userSubject;
+
     @Enumerated(EnumType.STRING)
     @Column(length = 20)
     private UserRole role;
@@ -45,9 +48,15 @@ public class CollectionAccessGrant {
         this.createdAt = Instant.now();
     }
 
+    public CollectionAccessGrant(Long collectionId, String userEmail, String userSubject, UserRole role, CollectionPermission permission) {
+        this(collectionId, userEmail, role, permission);
+        this.userSubject = userSubject;
+    }
+
     public Long getId() { return id; }
     public Long getCollectionId() { return collectionId; }
     public String getUserEmail() { return userEmail; }
+    public String getUserSubject() { return userSubject; }
     public UserRole getRole() { return role; }
     public CollectionPermission getPermission() { return permission; }
 }

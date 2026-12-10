@@ -10,9 +10,6 @@ param(
     [ValidateNotNullOrEmpty()]
     [string]$ReleaseManifest,
 
-    [ValidatePattern('^gugum\.[a-z0-9-]+\.ts\.net$')]
-    [string]$TailscaleFqdn,
-
     [string]$Kubeconfig = (Join-Path $env:USERPROFILE '.kube\home-platform.yaml'),
     [string]$Namespace = 'gugum',
     [string]$ReleaseName = 'gugum',
@@ -71,9 +68,6 @@ $helmArguments = @(
     '--values', (Join-Path $repositoryRoot 'platform-values.yaml')
 )
 if ($ValuesFile) { $helmArguments += @('--values', $ValuesFile) }
-if ($TailscaleFqdn) {
-    $helmArguments += @('--set', 'tailscaleIngress.enabled=true', '--set-string', "tailscaleIngress.fqdn=$TailscaleFqdn")
-}
 $helmArguments += @(
     '--set-string', "infrastructure.namespace=$Namespace",
     '--set-string', "components.backend.image.repository=$($manifest.components.backend.repository)",

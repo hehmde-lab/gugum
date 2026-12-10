@@ -121,6 +121,16 @@ public class MemoryController {
         return memoryService.completeUpload(collectionId, memoryId, assetId, RequestActor.from(authentication));
     }
 
+    @org.springframework.web.bind.annotation.PutMapping("/{memoryId}/assets/{assetId}/upload")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void upload(@PathVariable Long collectionId, @PathVariable Long memoryId,
+            @PathVariable String assetId, jakarta.servlet.http.HttpServletRequest request,
+            Authentication authentication) throws java.io.IOException {
+        long contentLength = request.getHeader("Transfer-Encoding") == null ? request.getContentLengthLong() : -1;
+        memoryService.upload(collectionId, memoryId, assetId, contentLength,
+                request.getInputStream(), RequestActor.from(authentication));
+    }
+
     @GetMapping("/{memoryId}/assets/{assetId}/download-url")
     public DownloadUrlResponse downloadUrl(@PathVariable Long collectionId, @PathVariable Long memoryId,
             @PathVariable String assetId, Authentication authentication) {

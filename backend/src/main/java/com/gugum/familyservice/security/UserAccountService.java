@@ -29,6 +29,26 @@ public class UserAccountService {
         return new CreatedMember(user, temporaryPassword);
     }
 
+    /** Create only a local reference; a collision is denied rather than linked by email. */
+    public synchronized AppUser platformPrincipal(String email, String subject) {
+        var existing = users.findByExternalSubject(subject);
+        if (existing.isPresent()) return existing.get();
+        String normalized = AppUserDetailsService.normalizeEmail(email);
+        if (users.findByEmailIgnoreCase(normalized).isPresent()) {
+            return users.findByExternalSubject(subject).filter(found -> subject.equals(found.getExternalSubject()))
+                    .orElseThrow(DuplicateEmailException::new);
+        }
+        AppUser user = new AppUser(normalized, "!", UserRole.MEMBER);
+        user.setExternalSubject(subject);
+        try {
+            return users.saveAndFlush(user);
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            // A different replica may have inserted the same subject. Never recover by email.
+            return users.findByExternalSubject(subject).filter(found -> subject.equals(found.getExternalSubject()))
+                    .orElseThrow(() -> ex);
+        }
+    }
+
     public java.util.List<AppUser> listUsers() {
         return users.findAllByOrderByEmailAsc();
     }

@@ -23,6 +23,9 @@ public class AppUser {
     @Column(nullable = false)
     private String passwordHash;
 
+    @Column(name = "external_subject", unique = true, length = 128)
+    private String externalSubject;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private UserRole role;
@@ -39,6 +42,8 @@ public class AppUser {
         this.role = role;
     }
 
+    public void setExternalSubject(String subject) { this.externalSubject = subject; }
+    public String getExternalSubject() { return externalSubject; }
     public Long getId() { return id; }
     public String getEmail() { return email; }
     public String getPasswordHash() { return passwordHash; }
