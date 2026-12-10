@@ -1,0 +1,10 @@
+apiVersion: v2
+name: gugum
+description: Gugum application and its home-platform provisioning resources
+type: application
+version: 0.1.2
+appVersion: "0.1.0"
+keywords:
+  - gugum
+  - family-memories
+  - home-platform

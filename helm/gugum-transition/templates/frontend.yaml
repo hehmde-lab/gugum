@@ -1,0 +1,88 @@
+{{- $frontend := .Values.application.frontend }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "gugum.frontendName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gugum.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+spec:
+  replicas: {{ $frontend.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "gugum.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: frontend
+  template:
+    metadata:
+      {{- with $frontend.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "gugum.labels" . | nindent 8 }}
+        app.kubernetes.io/component: frontend
+        {{- with $frontend.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: frontend
+          image: {{ if hasPrefix "sha256:" $frontend.image.tag }}{{ printf "%s@%s" $frontend.image.repository $frontend.image.tag | quote }}{{ else }}{{ printf "%s:%s" $frontend.image.repository $frontend.image.tag | quote }}{{ end }}
+          imagePullPolicy: {{ $frontend.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ $frontend.service.targetPort }}
+          readinessProbe:
+            httpGet:
+              path: {{ $frontend.readinessProbe.path }}
+              port: http
+            initialDelaySeconds: {{ $frontend.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ $frontend.readinessProbe.periodSeconds }}
+            failureThreshold: {{ $frontend.readinessProbe.failureThreshold }}
+          livenessProbe:
+            httpGet:
+              path: {{ $frontend.livenessProbe.path }}
+              port: http
+            initialDelaySeconds: {{ $frontend.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ $frontend.livenessProbe.periodSeconds }}
+            failureThreshold: {{ $frontend.livenessProbe.failureThreshold }}
+          resources:
+            {{- toYaml $frontend.resources | nindent 12 }}
+      {{- with $frontend.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $frontend.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $frontend.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "gugum.frontendName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gugum.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+spec:
+  type: {{ $frontend.service.type }}
+  selector:
+    app.kubernetes.io/name: {{ include "gugum.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: frontend
+  ports:
+    - name: http
+      protocol: TCP
+      port: {{ $frontend.service.port }}
+      targetPort: http

@@ -1,0 +1,16 @@
+# Exact verified release run-48463603973-1. Images were transferred to the Pi
+# by digest and must be retained in containerd while GHCR is private.
+application:
+  backend:
+    image:
+      repository: ghcr.io/hehmde-lab/gugum/backend
+      tag: sha256:63d82dcfe16cd54b8073296a85bfd10a83862280df17b6cec4c7f78c52178705
+      pullPolicy: IfNotPresent
+    platformContract:
+      siloAccessKeyKey: SILO_ACCESS_KEY
+      siloSecretKeyKey: SILO_SECRET_KEY
+  frontend:
+    image:
+      repository: ghcr.io/hehmde-lab/gugum/frontend
+      tag: sha256:888b7a7016695c10e5110041a16f2b06a338689fa76e3bc36db1e1051090be96
+      pullPolicy: IfNotPresent
