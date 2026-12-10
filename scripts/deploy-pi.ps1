@@ -2,7 +2,7 @@
 .SYNOPSIS
 Deploys a published Gugum image release to the Raspberry Pi K3s cluster.
 .EXAMPLE
-.\scripts\deploy-pi.ps1 -ReleaseManifest .\release.json -TailscaleFqdn gugum.example.ts.net
+.\scripts\deploy-pi.ps1 -ReleaseManifest .\release.json -ValuesFile .\platform-values-pi.yaml
 #>
 [CmdletBinding()]
 param(
@@ -10,7 +10,6 @@ param(
     [ValidateNotNullOrEmpty()]
     [string]$ReleaseManifest,
 
-    [Parameter(Mandatory = $true)]
     [ValidatePattern('^gugum\.[a-z0-9-]+\.ts\.net$')]
     [string]$TailscaleFqdn,
 
@@ -72,8 +71,8 @@ $helmArguments = @(
     '--values', (Join-Path $repositoryRoot 'platform-values.yaml')
 )
 if ($ValuesFile) { $helmArguments += @('--values', $ValuesFile) }
+if ($TailscaleFqdn) { $helmArguments += @('--set-string', "tailscaleIngress.fqdn=$TailscaleFqdn") }
 $helmArguments += @(
-    '--set-string', "tailscaleIngress.fqdn=$TailscaleFqdn",
     '--set-string', "infrastructure.namespace=$Namespace",
     '--set-string', "components.backend.image.repository=$($manifest.components.backend.repository)",
     '--set-string', "components.frontend.image.repository=$($manifest.components.frontend.repository)",

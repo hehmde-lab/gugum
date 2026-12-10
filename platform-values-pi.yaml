@@ -1,6 +1,34 @@
-# Non-secret registry references for private GHCR images on the Pi.
+# Non-secret values for the Pi's current local Traefik ingress and private GHCR images.
 imagePullSecrets:
   - name: ghcr-pull
 platform:
   imagePullSecrets:
     - name: ghcr-pull
+tailscaleIngress:
+  enabled: false
+configMaps:
+  gugum-platform-contract:
+    GUGUM_MEDIA_PUBLIC_ENDPOINT: http://hehmde-pi.local
+routes:
+  - enabled: true
+    namespace: gugum
+    path: /gugum
+    middlewareName: strip-gugum-prefix
+    serviceName: gugum-frontend
+    servicePort: 80
+    hosts:
+      - enabled: true
+        name: gugum-local
+        host: hehmde-pi.local
+        entrypoint: web
+  - enabled: true
+    namespace: platform
+    path: /media
+    middlewareName: strip-media-prefix
+    serviceName: silo
+    servicePort: 9000
+    hosts:
+      - enabled: true
+        name: gugum-media-local
+        host: hehmde-pi.local
+        entrypoint: web
