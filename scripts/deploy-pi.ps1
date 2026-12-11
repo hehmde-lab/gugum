@@ -14,7 +14,7 @@ param(
     [string]$Namespace = 'gugum',
     [string]$ReleaseName = 'gugum',
     [string]$ValuesFile,
-    [string]$PlatformChart = (Join-Path $PSScriptRoot '..\..\..\home-platform\helm\application')
+    [string]$PlatformChart = 'oci://ghcr.io/hehmde-lab/home-platform/charts/application'
 )
 
 Set-StrictMode -Version Latest
@@ -36,7 +36,7 @@ foreach ($command in 'helm', 'kubectl') {
 if (-not (Test-Path -LiteralPath $Kubeconfig -PathType Leaf)) {
     throw "Kubeconfig was not found: $Kubeconfig. Pass -Kubeconfig with the correct path."
 }
-if (-not (Test-Path -LiteralPath (Join-Path $PlatformChart 'Chart.yaml') -PathType Leaf)) {
+if ($PlatformChart -notlike 'oci://*' -and -not (Test-Path -LiteralPath (Join-Path $PlatformChart 'Chart.yaml') -PathType Leaf)) {
     throw "Shared application chart not found: $PlatformChart. Pass -PlatformChart with the correct path."
 }
 if (-not (Test-Path -LiteralPath $ReleaseManifest -PathType Leaf)) {
@@ -59,6 +59,20 @@ foreach ($component in 'backend', 'frontend') {
     }
 }
 
+$chartVersion = $null
+if ($PlatformChart -like 'oci://*') {
+    $chartMetadata = & helm show chart $PlatformChart
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Cannot access the application chart. Authenticate the local Helm client to GHCR and check package access.'
+    }
+    $versionLine = @($chartMetadata | Where-Object { $_ -match '^version:\s*' } | Select-Object -First 1)
+    if ($versionLine.Count -ne 1 -or $versionLine[0] -notmatch '^version:\s*["'']?(0\.[1-9][0-9]*\.[1-9][0-9]*)["'']?\s*$') {
+        throw 'Published application chart has an invalid workflow version.'
+    }
+    $chartVersion = $Matches[1]
+    Write-Host "Using application chart version $chartVersion."
+}
+
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 Write-Host "Deploying Gugum release $($manifest.release) from $($manifest.source.sha)..."
 $helmArguments = @(
@@ -67,6 +81,7 @@ $helmArguments = @(
     '--namespace', $Namespace, '--create-namespace',
     '--values', (Join-Path $repositoryRoot 'platform-values.yaml')
 )
+if ($chartVersion) { $helmArguments += @('--version', $chartVersion) }
 if ($ValuesFile) { $helmArguments += @('--values', $ValuesFile) }
 $helmArguments += @(
     '--set-string', "infrastructure.namespace=$Namespace",
