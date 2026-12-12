@@ -44,16 +44,11 @@ components:
     - configMapRef:
         name: gugum-platform-contract
     env:
-    - name: GUGUM_DIRECTORY_API_TOKEN
+    - name: GUGUM_BOOTSTRAP_OWNER_SUBJECT
       valueFrom:
-        secretKeyRef:
-          name: gugum-directory-secret
-          key: token
-    - name: GUGUM_DIRECTORY_CA_PEM
-      valueFrom:
-        secretKeyRef:
-          name: gugum-directory-secret
-          key: ca.crt
+        configMapKeyRef:
+          name: gugum-bootstrap-owner
+          key: subject
     - name: SPRING_PROFILES_ACTIVE
       value: k8s,platform
     - name: SPRING_DATASOURCE_USERNAME
@@ -118,7 +113,6 @@ configMaps:
     SPRING_DATASOURCE_URL: jdbc:mysql://mysql.platform.svc.cluster.local:3306/family_service?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
     SPRING_DATASOURCE_DRIVER_CLASS_NAME: com.mysql.cj.jdbc.Driver
     GUGUM_MEDIA_S3_ENDPOINT: http://silo.platform.svc.cluster.local:9000
-    GUGUM_DIRECTORY_API_URL: https://platform-authentik-directory.platform.svc.cluster.local
     # Replace these example domains with your operator-owned HTTPS names using an override.
     GUGUM_PUBLIC_ORIGIN: https://lab.example
     GUGUM_LOGOUT_URL: https://lab.example/outpost.goauthentik.io/sign_out

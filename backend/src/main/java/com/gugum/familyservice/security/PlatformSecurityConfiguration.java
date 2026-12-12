@@ -37,7 +37,11 @@ public class PlatformSecurityConfiguration {
     @Bean
     SecurityFilterChain platformSecurity(HttpSecurity http, UserAccountService users,
             @Value("${app.security.public-origin:}") String origin,
-            @Value("${app.security.logout-url:}") String logoutUrl) throws Exception {
+            @Value("${app.security.logout-url:}") String logoutUrl,
+            @Value("${app.security.bootstrap-owner-subject:}") String bootstrapOwner) throws Exception {
+        if (!bootstrapOwner.matches("[a-f0-9]{64}")) {
+            throw new IllegalStateException("Bootstrap owner subject must be a 64-character authentik UID");
+        }
         URI uri = URI.create(origin);
         if (!"https".equals(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null
                 || uri.getQuery() != null || uri.getFragment() != null || !uri.getPath().isEmpty()) {
@@ -57,14 +61,17 @@ public class PlatformSecurityConfiguration {
                 .authorizeHttpRequests(auth -> auth
                     .requestMatchers("/api/health", "/actuator/health/**").permitAll()
                     .anyRequest().authenticated())
-                .addFilterBefore(new PlatformIdentityFilter(users, origin), UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new PlatformIdentityFilter(users, origin, bootstrapOwner), UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
 
     static final class PlatformIdentityFilter extends OncePerRequestFilter {
         private final UserAccountService users;
         private final String origin;
-        PlatformIdentityFilter(UserAccountService users, String origin) { this.users = users; this.origin = origin; }
+        private final String bootstrapOwner;
+        PlatformIdentityFilter(UserAccountService users, String origin, String bootstrapOwner) {
+            this.users = users; this.origin = origin; this.bootstrapOwner = bootstrapOwner;
+        }
         @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
                 throws IOException, ServletException {
             if (!List.of("GET", "HEAD", "OPTIONS", "TRACE").contains(request.getMethod())
@@ -83,7 +90,7 @@ public class PlatformSecurityConfiguration {
                     try {
                         var user = users.platformPrincipal(emails.get(0), ids.get(0));
                         if (user.isEnabled()) {
-                            UserRole role = memberships.contains("gugum-admins") ? UserRole.OWNER : UserRole.MEMBER;
+                            UserRole role = (memberships.contains("gugum-admins") || ids.get(0).equals(bootstrapOwner)) ? UserRole.OWNER : UserRole.MEMBER;
                             AppUserPrincipal principal = new AppUserPrincipal(user, role);
                             SecurityContextHolder.getContext().setAuthentication(
                                     new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
