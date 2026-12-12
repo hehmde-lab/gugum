@@ -1,4 +1,6 @@
 nameOverride: gugum
+platformBootstrap:
+  enabled: true
 imagePullSecrets:
   - name: ghcr-pull
 platform:
@@ -47,8 +49,8 @@ components:
     - name: GUGUM_BOOTSTRAP_OWNER_SUBJECT
       valueFrom:
         configMapKeyRef:
-          name: gugum-bootstrap-owner
-          key: subject
+          name: platform-bootstrap
+          key: administratorSubject
     - name: SPRING_PROFILES_ACTIVE
       value: k8s,platform
     - name: SPRING_DATASOURCE_USERNAME
