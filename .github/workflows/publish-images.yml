@@ -1,0 +1,12 @@
+name: Publish Gugum images
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    uses: hehmde-lab/home-platform/.github/workflows/publish-application-images.yml@87461e914eed578eb0d37d9265d2e5ef3d882b92

@@ -67,7 +67,7 @@ Platform users and application groups are managed in authentik. The gateway auth
 
 Directory lookup requires `GUGUM_DIRECTORY_API_URL` (the HTTPS origin of the internal platform directory), `GUGUM_DIRECTORY_API_TOKEN` (a narrowly scoped read-only authentik service-account token) and, when using an internal CA, `GUGUM_DIRECTORY_CA_PEM` (the CA certificate). Supply token and CA through Kubernetes Secrets, not Helm values or Git. The directory uses hostname-verified TLS, does not follow redirects, and returns an unavailable response if lookup fails. The authentik token permissions, TLS, identity headers and cluster network isolation must be verified before use.
 
-Run the application image workflow manually in Home Platform and select `gugum`. After the build and scans succeed, download its `release-manifest` artifact and deploy the recorded image digests:
+Run the `Publish Gugum images` workflow manually in the Gugum repository on `main`. It calls the Home Platform reusable workflow pinned to a reviewed commit. After the build and scans succeed, download its `release-manifest` artifact and deploy the recorded image digests:
 
 ```powershell
 .\scripts\deploy-pi.ps1 -ReleaseManifest C:\path\to\release.json
