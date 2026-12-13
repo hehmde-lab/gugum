@@ -35,9 +35,9 @@ public interface MemoryAssetRepository extends JpaRepository<MemoryAsset, String
             @Param("processing") PreviewStatus processing);
 
     @Query(value = """
-            select ranked.id as id, ranked.memory_id as memoryId, ranked.preview_small_object_key as previewObjectKey,
-                   ranked.original_filename as filename, ranked.content_type as contentType,
-                   ranked.size_bytes as sizeBytes, ranked.preview_status as previewStatus
+            select ranked.id as id, ranked.memory_id as "memoryId", ranked.preview_small_object_key as "previewObjectKey",
+                   ranked.original_filename as filename, ranked.content_type as "contentType",
+                   ranked.size_bytes as "sizeBytes", ranked.preview_status as "previewStatus"
             from (
                 select asset.id, asset.memory_id, asset.preview_small_object_key, asset.preview_status, asset.original_filename, asset.content_type,
                        coalesce(asset.uploaded_size_bytes, asset.expected_size_bytes) as size_bytes,

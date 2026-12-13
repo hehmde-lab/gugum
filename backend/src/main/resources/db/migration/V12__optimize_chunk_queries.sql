@@ -3,7 +3,7 @@
 CREATE INDEX idx_memories_active_feed
     ON memories (collection_id, deleted_at, created_at DESC, id DESC);
 
-DROP INDEX idx_memories_collection_deleted_created ON memories;
+DROP INDEX idx_memories_collection_deleted_created;
 
 CREATE INDEX idx_memories_deleted_feed
     ON memories (collection_id, deleted_at DESC, id DESC);

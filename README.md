@@ -2,7 +2,7 @@
 
 Agent instructions and architecture are maintained in the shared [agent-team documentation](../agent-team/docs/gugum/instructions.md).
 
-Gugum is a self-hosted family-memory service. It stores memory metadata and access rules in MySQL, while photos and videos live as private Silo objects on local persistent storage.
+Gugum is a self-hosted family-memory service. It stores memory metadata and access rules in PostgreSQL, while photos and videos live as private Silo objects on local persistent storage.
 
 The current product supports local bearer-token login and platform-proxy identity, family and private collections, role- and user-based collection permissions, albums, direct signed media uploads/downloads, recoverable seven-day memory deletion, and a Ukrainian React UI.
 
@@ -17,7 +17,7 @@ The current product supports local bearer-token login and platform-proxy identit
 
 - Frontend: React 18, TypeScript, Vite
 - Backend: Java 21, Spring Boot 3.4, Spring Security
-- Database: MySQL with Flyway migrations; H2 is the default lightweight development database
+- Database: PostgreSQL with Flyway migrations; H2 is used for lightweight tests
 - Media: Silo S3-compatible object storage using server-issued signed URLs
 - Deployment: Docker Compose for a local stack, Kubernetes/Kind for the home-server path
 

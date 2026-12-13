@@ -1,1 +1,1 @@
-alter table memories modify column content varchar(4000) null;
+alter table memories alter column content drop not null;

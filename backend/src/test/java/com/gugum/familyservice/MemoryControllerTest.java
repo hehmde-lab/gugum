@@ -347,6 +347,10 @@ class MemoryControllerTest {
 
     @Test
     void chunkIndexesAreSelectedForRepresentativeQueries() {
+        // This assertion checks H2 plans; PostgreSQL plans depend on table statistics and data volume.
+        org.junit.jupiter.api.Assumptions.assumeTrue(Boolean.TRUE.equals(jdbcTemplate.execute(
+                (org.springframework.jdbc.core.ConnectionCallback<Boolean>) connection ->
+                        connection.getMetaData().getDatabaseProductName().equals("H2"))));
         assertUsesIndex("EXPLAIN SELECT id FROM memories WHERE collection_id = 1 AND deleted_at IS NULL "
                 + "ORDER BY created_at DESC, id DESC LIMIT 36", "IDX_MEMORIES_ACTIVE_FEED");
         assertUsesIndex("EXPLAIN SELECT id FROM memories WHERE collection_id = 1 AND deleted_at IS NOT NULL "

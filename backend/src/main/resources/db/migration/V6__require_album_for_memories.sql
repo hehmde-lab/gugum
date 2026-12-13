@@ -10,4 +10,4 @@ set album_id = (
 )
 where album_id is null;
 
-alter table memories modify column album_id bigint not null;
+alter table memories alter column album_id set not null;

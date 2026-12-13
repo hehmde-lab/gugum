@@ -13,10 +13,10 @@ public interface AlbumRepository extends JpaRepository<Album, Long> {
     Optional<Album> findFirstByCollectionIdAndNoAlbumTrueOrderByIdAsc(Long collectionId);
 
     @Query(value = """
-            select album.id as id, album.collection_id as collectionId, album.name as name,
-                   album.description as description, album.is_no_album as noAlbum,
-                   album.created_by_email as createdByEmail, album.created_at as createdAt,
-                   count(distinct memory.id) as activeMemoryCount
+            select album.id as id, album.collection_id as "collectionId", album.name as name,
+                   album.description as description, album.is_no_album as "noAlbum",
+                   album.created_by_email as "createdByEmail", album.created_at as "createdAt",
+                   count(distinct memory.id) as "activeMemoryCount"
             from albums album
             left join memory_albums membership on membership.album_id = album.id
             left join memories memory on memory.id = membership.memory_id and memory.deleted_at is null
@@ -29,8 +29,8 @@ public interface AlbumRepository extends JpaRepository<Album, Long> {
             Pageable pageable);
 
     @Query(value = """
-            select ranked.album_id as albumId, ranked.id as id, ranked.memory_id as memoryId,
-                   ranked.content_type as contentType, ranked.preview_small_object_key as previewObjectKey
+            select ranked.album_id as "albumId", ranked.id as id, ranked.memory_id as "memoryId",
+                   ranked.content_type as "contentType", ranked.preview_small_object_key as "previewObjectKey"
             from (
                 select membership.album_id, asset.id, asset.memory_id, asset.content_type, asset.preview_small_object_key,
                        row_number() over (

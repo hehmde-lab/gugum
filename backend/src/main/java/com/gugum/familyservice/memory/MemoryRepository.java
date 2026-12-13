@@ -15,11 +15,11 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
     List<Memory> findAllByPurgeAtLessThanEqualOrderByPurgeAtAsc(Instant purgeAt);
 
     @Query(value = """
-            select item.memory_id as memoryId, item.title as title, item.description as description,
-                   item.created_by_email as createdByEmail, item.created_at as createdAt,
-                   item.asset_id as assetId, item.filename as filename, item.content_type as contentType,
-                   item.size_bytes as sizeBytes, item.asset_created_at as assetCreatedAt, item.preview_object_key as previewObjectKey,
-                   item.preview_status as previewStatus
+            select item.memory_id as "memoryId", item.title as title, item.description as description,
+                   item.created_by_email as "createdByEmail", item.created_at as "createdAt",
+                   item.asset_id as "assetId", item.filename as filename, item.content_type as "contentType",
+                   item.size_bytes as "sizeBytes", item.asset_created_at as "assetCreatedAt", item.preview_object_key as "previewObjectKey",
+                   item.preview_status as "previewStatus"
             from (
                 select memory.id as memory_id, memory.title, memory.content as description,
                        memory.created_by_email, memory.created_at, asset.id as asset_id,
@@ -29,9 +29,9 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                 from memories memory
                 join memory_assets asset on asset.memory_id = memory.id and asset.status = 'READY'
                 where memory.collection_id = :collectionId and memory.deleted_at is null
-                  and (:albumId is null or exists (select 1 from memory_albums membership
+                  and (cast(:albumId as bigint) is null or exists (select 1 from memory_albums membership
                                                    where membership.memory_id = memory.id and membership.album_id = :albumId))
-                  and (:mediaPrefix is null or asset.content_type like concat(:mediaPrefix, '%'))
+                  and (cast(:mediaPrefix as varchar) is null or asset.content_type like concat(:mediaPrefix, '%'))
                   and (:hasCursor = false
                        or memory.created_at < :cursorCreatedAt
                        or (memory.created_at = :cursorCreatedAt and memory.id < :cursorMemoryId)
@@ -45,8 +45,8 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                        null as preview_object_key, null as preview_status
                 from memories memory
                 where memory.collection_id = :collectionId and memory.deleted_at is null
-                  and :mediaPrefix is null
-                  and (:albumId is null or exists (select 1 from memory_albums membership
+                  and cast(:mediaPrefix as varchar) is null
+                  and (cast(:albumId as bigint) is null or exists (select 1 from memory_albums membership
                                                    where membership.memory_id = memory.id and membership.album_id = :albumId))
                   and not exists (select 1 from memory_assets asset where asset.memory_id = memory.id)
                   and (:hasCursor = false
@@ -65,11 +65,11 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             @Param("cursorAssetId") String cursorAssetId, @Param("limit") int limit);
 
     @Query(value = """
-            select memory.id as memoryId, memory.title as title, memory.content as description,
-                   memory.created_by_email as createdByEmail, memory.created_at as createdAt
+            select memory.id as "memoryId", memory.title as title, memory.content as description,
+                   memory.created_by_email as "createdByEmail", memory.created_at as "createdAt"
             from memories memory
             where memory.collection_id = :collectionId and memory.deleted_at is null
-              and (:albumId is null or exists (select 1 from memory_albums membership
+              and (cast(:albumId as bigint) is null or exists (select 1 from memory_albums membership
                                                where membership.memory_id = memory.id and membership.album_id = :albumId))
             order by memory.created_at desc, memory.id desc
             limit 5
@@ -80,17 +80,17 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
     @Query(value = """
             select count(*) from memories memory join memory_assets asset on asset.memory_id = memory.id and asset.status = 'READY'
             where memory.collection_id = :collectionId and memory.deleted_at is null
-              and (:albumId is null or exists (select 1 from memory_albums membership
+              and (cast(:albumId as bigint) is null or exists (select 1 from memory_albums membership
                                                where membership.memory_id = memory.id and membership.album_id = :albumId))
-              and (:mediaPrefix is null or asset.content_type like concat(:mediaPrefix, '%'))
+              and (cast(:mediaPrefix as varchar) is null or asset.content_type like concat(:mediaPrefix, '%'))
             """, nativeQuery = true)
     long countReadyPreviewItems(@Param("collectionId") Long collectionId, @Param("albumId") Long albumId,
             @Param("mediaPrefix") String mediaPrefix);
 
     @Query(value = """
             select count(*) from memories memory
-            where memory.collection_id = :collectionId and memory.deleted_at is null and :mediaPrefix is null
-              and (:albumId is null or exists (select 1 from memory_albums membership
+            where memory.collection_id = :collectionId and memory.deleted_at is null and cast(:mediaPrefix as varchar) is null
+              and (cast(:albumId as bigint) is null or exists (select 1 from memory_albums membership
                                                where membership.memory_id = memory.id and membership.album_id = :albumId))
               and not exists (select 1 from memory_assets asset where asset.memory_id = memory.id)
             """, nativeQuery = true)
@@ -115,7 +115,7 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
     List<Long> findActiveIdsByCollection(@Param("collectionId") Long collectionId);
 
     @Query(value = """
-            select membership.memory_id as memoryId, membership.album_id as albumId, album.is_no_album as noAlbum
+            select membership.memory_id as "memoryId", membership.album_id as "albumId", album.is_no_album as "noAlbum"
             from memory_albums membership
             join albums album on album.id = membership.album_id
             where membership.memory_id in :memoryIds

@@ -1,22 +1,23 @@
 services:
-  mysql:
-    image: mysql:8.0
-    container_name: gugum-mysql
+  postgres:
+    image: postgres:16
+    container_name: gugum-postgres
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: family_service
-      MYSQL_USER: family
-      MYSQL_PASSWORD: family
+      POSTGRES_DB: family_service
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}
     ports:
-      - "3306:3306"
+      - "127.0.0.1:5432:5432"
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d family_service"]
       interval: 10s
       timeout: 5s
       retries: 10
     volumes:
-      - mysql_data:/var/lib/mysql
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres-init.sql:/docker-entrypoint-initdb.d/10-app.sql:ro
 
   backend:
     build:
@@ -24,17 +25,17 @@ services:
     container_name: gugum-backend
     restart: unless-stopped
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: k8s
       GUGUM_JWT_SECRET: ${GUGUM_JWT_SECRET:?Set GUGUM_JWT_SECRET to at least 32 characters}
       GUGUM_BOOTSTRAP_OWNER_EMAIL: ${GUGUM_BOOTSTRAP_OWNER_EMAIL:?Set the initial owner email}
       GUGUM_BOOTSTRAP_OWNER_PASSWORD: ${GUGUM_BOOTSTRAP_OWNER_PASSWORD:?Set an initial owner password of at least 12 characters}
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/family_service?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_DRIVER_CLASS_NAME: com.mysql.cj.jdbc.Driver
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/family_service
+      SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.postgresql.Driver
       SPRING_DATASOURCE_USERNAME: family
-      SPRING_DATASOURCE_PASSWORD: family
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}
       SERVER_PORT: 8080
       GUGUM_MEDIA_S3_ENDPOINT: http://silo:9000
       GUGUM_MEDIA_PUBLIC_ENDPOINTS: http://localhost:9000
@@ -60,4 +61,4 @@ services:
       - ./local-storage/silo:/data
 
 volumes:
-  mysql_data:
+  postgres_data:

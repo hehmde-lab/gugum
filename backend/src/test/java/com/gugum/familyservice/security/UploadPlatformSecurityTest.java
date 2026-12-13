@@ -9,7 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:platform_upload;DB_CLOSE_DELAY=-1;MODE=MySQL", "app.security.public-origin=https://lab.example.test", "app.security.logout-url=https://lab.example.test/logout", "app.security.bootstrap-owner-subject=9999999999999999999999999999999999999999999999999999999999999999"})
+@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:platform_upload;DB_CLOSE_DELAY=-1;MODE=PostgreSQL", "app.security.public-origin=https://lab.example.test", "app.security.logout-url=https://lab.example.test/logout", "app.security.bootstrap-owner-subject=9999999999999999999999999999999999999999999999999999999999999999"})
 @AutoConfigureMockMvc
 @ActiveProfiles({"test", "platform"})
 class UploadPlatformSecurityTest {

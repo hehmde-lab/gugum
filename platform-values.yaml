@@ -57,12 +57,12 @@ components:
       valueFrom:
         secretKeyRef:
           name: gugum-platform-secret
-          key: MYSQL_USERNAME
+          key: POSTGRES_USERNAME
     - name: SPRING_DATASOURCE_PASSWORD
       valueFrom:
         secretKeyRef:
           name: gugum-platform-secret
-          key: MYSQL_PASSWORD
+          key: POSTGRES_PASSWORD
     - name: SERVER_PORT
       value: '8080'
     - name: GUGUM_MEDIA_ACCESS_KEY
@@ -112,8 +112,8 @@ components:
         memory: 128Mi
 configMaps:
   gugum-platform-contract:
-    SPRING_DATASOURCE_URL: jdbc:mysql://mysql.platform.svc.cluster.local:3306/family_service?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-    SPRING_DATASOURCE_DRIVER_CLASS_NAME: com.mysql.cj.jdbc.Driver
+    SPRING_DATASOURCE_URL: jdbc:postgresql://postgres.platform.svc.cluster.local:5432/family_service
+    SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.postgresql.Driver
     GUGUM_MEDIA_S3_ENDPOINT: http://silo.platform.svc.cluster.local:9000
     # Replace these example domains with your operator-owned HTTPS names using an override.
     GUGUM_PUBLIC_ORIGIN: https://lab.example
@@ -138,7 +138,6 @@ infrastructure:
         app.kubernetes.io/component: backend
     name: family_service
     username: gugum_app
-    collation: utf8mb4_0900_ai_ci
   media:
     enabled: true
     clientPodSelectors:
