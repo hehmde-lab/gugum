@@ -118,6 +118,7 @@ infrastructure:
 
 gateway:
   # Application-owned registration and routes use the shared gateway.
+  automaticReconciliation: true
   originConfigKey: GUGUM_PUBLIC_ORIGIN
   registration: { enabled: true }
   routes:
