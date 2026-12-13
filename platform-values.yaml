@@ -6,21 +6,20 @@ imagePullSecrets:
 platform:
   imagePullSecrets:
     - name: ghcr-pull
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+  seccompProfile:
+    type: RuntimeDefault
+componentDefaults:
+  replicas: 1
+  image: { tag: latest }
+  service: { port: 80, targetPort: 8080 }
 components:
   backend:
-    securityContext:
-      allowPrivilegeEscalation: false
-      capabilities:
-        drop: [ALL]
-      seccompProfile:
-        type: RuntimeDefault
-    replicas: 1
     image:
       repository: ghcr.io/hehmde-lab/gugum/backend
-      tag: latest
-    service:
-      port: 80
-      targetPort: 8080
     readinessProbe:
       httpGet:
         path: /actuator/health/readiness
@@ -56,39 +55,24 @@ components:
     - name: SPRING_DATASOURCE_USERNAME
       valueFrom:
         secretKeyRef:
-          name: gugum-platform-secret
           key: POSTGRES_USERNAME
     - name: SPRING_DATASOURCE_PASSWORD
       valueFrom:
         secretKeyRef:
-          name: gugum-platform-secret
           key: POSTGRES_PASSWORD
     - name: SERVER_PORT
       value: '8080'
     - name: GUGUM_MEDIA_ACCESS_KEY
       valueFrom:
         secretKeyRef:
-          name: gugum-platform-secret
           key: SILO_ACCESS_KEY
     - name: GUGUM_MEDIA_SECRET_KEY
       valueFrom:
         secretKeyRef:
-          name: gugum-platform-secret
           key: SILO_SECRET_KEY
   frontend:
-    securityContext:
-      allowPrivilegeEscalation: false
-      capabilities:
-        drop: [ALL]
-      seccompProfile:
-        type: RuntimeDefault
-    replicas: 1
     image:
       repository: ghcr.io/hehmde-lab/gugum/frontend
-      tag: latest
-    service:
-      port: 80
-      targetPort: 8080
     readinessProbe:
       httpGet:
         path: /
@@ -127,26 +111,15 @@ tailscaleIngress:
   enabled: false
 
 infrastructure:
-  name: gugum
-  namespace: gugum
-  credentialsSecretName: gugum-platform-secret
-  provisionerServiceAccountName: gugum-provisioner
+  useNameConventions: true
   database:
     enabled: true
-    clientPodSelectors:
-      - app.kubernetes.io/name: gugum
-        app.kubernetes.io/component: backend
+    clientComponents: [backend]
     name: family_service
     username: gugum_app
   media:
     enabled: true
-    clientPodSelectors:
-      - app.kubernetes.io/name: gugum
-        app.kubernetes.io/component: backend
-      - app.kubernetes.io/name: gugum
-        app.kubernetes.io/component: frontend
-    bucket: gugum-media
-    policyName: gugum-media
+    clientComponents: [backend, frontend]
     quota: 1500GB
 
 gateway:

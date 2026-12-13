@@ -10,8 +10,9 @@ $gatewayOrigin = 'https://platform-gateway.<tailnet>.ts.net'
 python C:/prog/home-platform/scripts/application-gateway-values.py platform-values.yaml --release gugum --origin $gatewayOrigin | helm template home-platform C:/prog/home-platform/helm/home-platform -n platform -f -
 ```
 
-Use the actual application Helm release name, the exact reviewed HTTPS Authentik
-application origin, and `--platform-namespace` when different from `platform`.
+Use the actual application Helm release name, the exact reviewed HTTPS application
+origin, and `--platform-namespace` when different from `platform`. When the application
+release namespace differs from its release name, also pass `--namespace <namespace>`.
 If Authentik uses a separate hostname, supply its HTTPS origin with `--auth-origin`;
 otherwise it defaults to the application origin. The chart checks the generated
 provider origin against `authorization.domain` and the Authentik base URL against
