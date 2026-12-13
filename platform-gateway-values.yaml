@@ -1,0 +1,76 @@
+# Gugum-specific values for the Home Platform chart. Supply the actual gateway
+# origin separately; for Authelia, replace every example domain below as well.
+identity:
+  authentik:
+    applicationBlueprintConfigMap: gugum-authentik-blueprint
+authorization:
+  applicationNamespace: gugum
+  frontendService: gugum-frontend
+  frontendPort: 80
+  backendService: gugum-backend
+  backendPort: 80
+  protectedPrefix: /gugum
+  apiPrefix: /gugum/api
+  workloadPodSelector:
+    app.kubernetes.io/name: gugum
+  workloadPort: 8080
+  applicationCredentialsSecret: gugum-platform-secret
+  credentialProvisionerUsers:
+    - system:serviceaccount:platform:gugum-provisioner
+  defaultRedirectPath: /gugum
+  signedMedia:
+    enabled: true
+    path: /media
+    serviceName: silo
+    servicePort: 9000
+  # Used only with Authelia. Replace the example domain in every rule with
+  # authorization.domain; absent or unmatched methods and paths remain denied.
+  autheliaRules:
+    - domain: gateway.example.invalid
+      subject: group:gugum-users
+      resources:
+        - '^/gugum/api/(auth/(mode|me|csrf)|health|users|collections)([?].*)?$'
+        - '^/gugum/api/collections/[0-9]+([?].*)?$'
+        - '^/gugum/api/collections/[0-9]+/albums(/summaries)?([?].*)?$'
+        - '^/gugum/api/collections/[0-9]+/memories(/(latest|previews|selection|deleted|[0-9]+))?([?].*)?$'
+        - '^/gugum/api/collections/[0-9]+/memories/[0-9]+/assets/[a-f0-9-]{36}/download-url([?].*)?$'
+      methods: [GET, HEAD]
+      policy: two_factor
+    - domain: gateway.example.invalid
+      subject: group:gugum-users
+      resources:
+        - '^/gugum/api/(users|collections)([?].*)?$'
+        - '^/gugum/api/collections/[0-9]+/(access/(users|roles)|albums|memories)([?].*)?$'
+        - '^/gugum/api/collections/[0-9]+/memories/deleted/[0-9]+/restore([?].*)?$'
+        - '^/gugum/api/collections/[0-9]+/memories/[0-9]+/(album-memberships|assets)([?].*)?$'
+        - '^/gugum/api/collections/[0-9]+/memories/[0-9]+/assets/[a-f0-9-]{36}/complete([?].*)?$'
+        - '^/gugum/api/collections/[0-9]+/memories/download-archive([?].*)?$'
+      methods: [POST]
+      policy: two_factor
+    - domain: gateway.example.invalid
+      subject: group:gugum-users
+      resources:
+        - '^/gugum/api/collections/[0-9]+/memories/[0-9]+/assets/[a-f0-9-]{36}/upload([?].*)?$'
+      methods: [PUT]
+      policy: two_factor
+    - domain: gateway.example.invalid
+      subject: group:gugum-users
+      resources:
+        - '^/gugum/api/collections/[0-9]+/memories/[0-9]+([?].*)?$'
+      methods: [PATCH]
+      policy: two_factor
+    - domain: gateway.example.invalid
+      subject: group:gugum-users
+      resources:
+        - '^/gugum/api/collections/[0-9]+/access/[0-9]+([?].*)?$'
+        - '^/gugum/api/collections/[0-9]+/memories/(deleted/)?[0-9]+([?].*)?$'
+      methods: [DELETE]
+      policy: two_factor
+    - domain: gateway.example.invalid
+      resources: ['^/gugum/api(/|[?]|$)']
+      policy: deny
+    - domain: gateway.example.invalid
+      subject: group:gugum-users
+      resources: ['^/gugum(/.*|[?].*)?$']
+      methods: [GET, HEAD]
+      policy: two_factor
