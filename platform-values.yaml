@@ -117,8 +117,11 @@ infrastructure:
     quota: 1500GB
 
 gateway:
-  # Component references and paths are input to the platform gateway transformer.
+  # Application-owned registration and routes use the shared gateway.
+  originConfigKey: GUGUM_PUBLIC_ORIGIN
+  registration: { enabled: true }
   routes:
+    enabled: false
     ui: { component: frontend }
     api: { component: backend }
   media:

@@ -1,51 +1,69 @@
 # Gugum gateway configuration
 
-`platform-values.yaml` contains application settings and gateway route references.
-Generate a narrowly scoped platform values file using the Home Platform transformer;
-it reads the application components and runtime media contract without passing unrelated
-application values to the platform chart. Route paths default to `/<app>` and
-`/<app>/api`; explicit route paths override these defaults. Python and PyYAML are required:
+`platform-values.yaml` is consumed by the shared application chart. It declares
+Gugum's component routes and registration; no separate gateway values file or
+gateway transformation is needed. The platform chart continues to own the shared
+Tailscale gateway, Authentik service, cluster-wide routing guard and registration-slot
+guard. A trusted platform administrator must install both releases.
 
-```powershell
-$gatewayOrigin = 'https://platform-gateway.<tailnet>.ts.net'
-python C:/prog/home-platform/scripts/application-gateway-values.py platform-values.yaml --release gugum --origin $gatewayOrigin | helm template home-platform C:/prog/home-platform/helm/home-platform -n platform -f -
-```
+The current shared gateway supports one application registration slot. A second
+release cannot adopt the occupied slot. The registration ConfigMap is created in the
+platform namespace and only platform administrators may create, update or delete it.
+The application chart creates a generated, fixed-schema Authentik blueprint, not an
+arbitrary blueprint supplied by an application workload.
 
-Use the actual application Helm release name, the exact reviewed HTTPS application
-origin, and `--platform-namespace` when different from `platform`. When the application
-release namespace differs from its release name, also pass `--namespace <namespace>`.
-If Authentik uses a separate hostname, supply its HTTPS origin with `--auth-origin`;
-otherwise it defaults to the application origin. The chart checks the generated
-provider origin against `authorization.domain` and the Authentik base URL against
-`authorization.authHost` when authorization is enabled.
-Do not override the generated blueprint or its origin independently. Supply the
-operator's reviewed domain, Tailscale/TLS values, enablement and policy acknowledgment
-separately. This example only renders; it does not enable or apply the gateway.
+## Staged setup
 
-The transformer generates an application-owned blueprint using the application name,
-groups, forward-auth provider and group binding. It does not create credentials.
-Verify its import and ensure only authorized users belong to the application group.
-The shared platform currently accepts one application declaration at a time.
+1. Inspect the existing protected application workloads and routes. Switching the
+   platform to `authorization.applicationOwnedGateway=true` removes the legacy
+   platform-owned application route and guard resources. For the current Pi, verify
+   Gugum still has no application workloads. Other installations need a separately
+   designed transition that preserves their guards. Set
+   `authorization.applicationOwnedGatewayMigrationAcknowledged=true` only after this
+   review. Enable `identity.authentik.applicationRegistrationGuardEnabled=true` and
+   upgrade the platform. Confirm its `platform-protect-application-registration`
+   ValidatingAdmissionPolicy and Deny binding are installed and restrict slot writes
+   to platform administrators.
+2. Confirm `platform-application-registration` does not already exist in the
+   `platform` namespace; a preexisting slot is rejected on first mount. Enable
+   `identity.authentik.applicationRegistrationSlotEnabled=true` and upgrade the platform
+   again. The chart checks the installed guard before projecting the optional slot into
+   the Authentik worker. Wait for the worker rollout. Existing inline or external
+   application-blueprint values cannot be combined with the slot and must be cleared.
+3. Install the application chart with `gateway.registration.enabled=true` and
+   `gateway.routes.enabled=false`. Supply the actual HTTPS gateway origin as
+   `applicationConfig.data.GUGUM_PUBLIC_ORIGIN` and matching logout/media origins,
+   together with the reviewed image digests and required Secrets. The app release creates
+   its platform-namespace registration ConfigMap and app-namespace guards; no public
+   application routes are enabled yet. Helm lookup checks require an authenticated
+   cluster connection; `helm template` alone cannot validate this stage.
+4. As Authentik administrator, verify the blueprint imported, verify group bindings,
+   add `gugum-forward-auth` to the shared embedded outpost **without removing other
+   providers**, and check group membership and MFA. The chart does not reconcile the
+   outpost. Optional ConfigMap projection and Authentik discovery are asynchronous;
+   confirm actual import rather than assuming a timing bound.
+5. Bind the explicit operator acknowledgment to the verified blueprint and then enable
+   routes. For example, in PowerShell:
 
-The blueprint intentionally does not manage the embedded outpost. A platform
-administrator must add `gugum-forward-auth` to the outpost's providers while
-preserving every existing provider. Multiple application blueprints must never
-replace the shared provider list independently. Verify blueprint import, the
-outpost assignment, group membership, MFA, allowed and denied sign-ins, and
-forged identity headers before routing users to the application.
+   ```powershell
+   $k = Join-Path $env:USERPROFILE '.kube/home-platform.yaml'
+   $registration = kubectl --kubeconfig $k -n platform get configmap platform-application-registration -o json | ConvertFrom-Json
+   if ($LASTEXITCODE -ne 0) { throw 'Cannot read registration' }
+   $bytes = [Text.Encoding]::UTF8.GetBytes($registration.data.'application.yaml')
+   $sha = [Security.Cryptography.SHA256]::Create()
+   try { $ack = ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+   ```
 
-For an existing installation, back up Authentik and its recovery material,
-record the existing provider and outpost assignments, and rehearse the entire
-change in an isolated environment. Removing a platform-managed blueprint or
-changing its ownership may affect existing Authentik objects; Helm rendering
-alone does not establish whether those objects survive or whether the imported
-application blueprint reconciles successfully. Do not upgrade the live release
-until the object lifecycle, route and policy transition, rollback, and recovery
-have been tested. Check the complete installed NetworkPolicy set and actual CNI
-enforcement; policy manifests alone do not prove isolation.
+   Upgrade the application release with its existing values preserved and explicit
+   `--set gateway.routes.enabled=true --set gateway.policyConfigured=true
+   --set-string gateway.acknowledgedBlueprintSha256=$ack`. The chart refuses activation
+   if the live or desired blueprint differs from that acknowledgment, the worker is not
+   fully updated, or required admission and Tailscale isolation guards are missing or
+   altered. The supported app-owned route mode currently requires the shared Tailscale
+   HTTPS gateway and its standard kube-system Traefik labels.
 
-When switching from the external blueprint ConfigMap to the generated inline blueprint,
-explicitly clear `identity.authentik.applicationBlueprintConfigMap` in the
-platform release, including when using `--reuse-values`. The chart rejects both
-options together. Retain the old ConfigMap and a tested rollback path until the
-new import and application access have been verified.
+Test allowed and denied sign-ins, forged identity headers, network enforcement, and
+real signed-media traffic after activation. NetworkPolicies are additive, and manifests
+alone do not prove CNI enforcement. RBAC must reserve cluster admission-policy changes,
+platform workloads and privileged identities to platform administrators. Manual
+acknowledgment is not a live verification of Authentik's outpost or policy state.
