@@ -12,6 +12,40 @@ platform namespace and only platform administrators may create, update or delete
 The application chart creates a generated, fixed-schema Authentik blueprint, not an
 arbitrary blueprint supplied by an application workload.
 
+## Operator entry point
+
+With Python 3.12 or newer, PyYAML, Git, Helm and kubectl installed, the shared platform
+provides a resumable interactive command. First create the `gugum` namespace and its
+`ghcr-pull` Secret, and independently prepare any required platform-namespace pull
+Secret and administrator identity. Review a published image manifest and set its
+digests, the actual origin, and the full Git commit of the reviewed Home Platform
+charts in the variables below. The values file remains the sole application
+infrastructure file; these command-line overrides are non-secret deployment inputs.
+
+```powershell
+$platform = 'C:\prog\home-platform'
+$k = Join-Path $env:USERPROFILE '.kube/home-platform.yaml'
+$chartCommit = '<full-reviewed-home-platform-commit>'
+$origin = 'https://<actual-tailnet-host>.ts.net'
+$backendDigest = 'sha256:<reviewed-backend-digest>'
+$frontendDigest = 'sha256:<reviewed-frontend-digest>'
+python "$platform/scripts/application-gateway-deploy.py" `
+  --chart-repo $platform --chart-commit $chartCommit --kubeconfig $k --context default `
+  --release gugum --namespace gugum --values .\platform-values.yaml --origin $origin `
+  --image-digest "backend=$backendDigest" --image-digest "frontend=$frontendDigest" `
+  --config "GUGUM_LOGOUT_URL=$origin/outpost.goauthentik.io/sign_out" `
+  --config "GUGUM_MEDIA_PUBLIC_ENDPOINTS=$origin"
+```
+
+The command prepares the guard and slot in separate Helm operations when needed,
+installs with routes disabled, and pauses for the Authentik administrator checks
+below. Type `VERIFIED` only after completing them. For an already active release,
+it preserves the existing acknowledgment; a blueprint change fails until the
+operator performs a deliberate verified transition. The tool requires an already
+bootstrapped shared platform and fails on old platform-owned application resources
+instead of migrating them automatically. See the shared authorization guide for the
+explicit gateway-enable and platform-chart-version options and failure limits.
+
 ## Staged setup
 
 1. Inspect the existing protected application workloads and routes. Switching the
