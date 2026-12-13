@@ -1,11 +1,8 @@
 nameOverride: gugum
 platformBootstrap:
   enabled: true
-imagePullSecrets:
-  - name: ghcr-pull
-platform:
-  imagePullSecrets:
-    - name: ghcr-pull
+registryPullSecret:
+  enabled: true
 containerSecurityContext:
   allowPrivilegeEscalation: false
   capabilities:
