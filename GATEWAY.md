@@ -15,7 +15,7 @@ arbitrary blueprint supplied by an application workload.
 ## Operator entry point
 
 With Python 3.12 or newer, PyYAML, Git, Helm and kubectl installed, the shared platform
-provides a resumable interactive command. First create the `gugum` namespace and its
+provides a resumable command. First create the `gugum` namespace and its
 `ghcr-pull` Secret, and independently prepare any required platform-namespace pull
 Secret and administrator identity. Review a published image manifest and set its
 digests, the actual origin, and the full Git commit of the reviewed Home Platform
@@ -29,17 +29,23 @@ $chartCommit = '<full-reviewed-home-platform-commit>'
 $origin = 'https://<actual-tailnet-host>.ts.net'
 $backendDigest = 'sha256:<reviewed-backend-digest>'
 $frontendDigest = 'sha256:<reviewed-frontend-digest>'
+$authentikTokenFile = '<path-to-private-scoped-api-token-file>'
 python "$platform/scripts/application-gateway-deploy.py" `
   --chart-repo $platform --chart-commit $chartCommit --kubeconfig $k --context default `
   --release gugum --namespace gugum --values .\platform-values.yaml --origin $origin `
   --image-digest "backend=$backendDigest" --image-digest "frontend=$frontendDigest" `
+  --authentik-token-file $authentikTokenFile --acknowledge-exclusive-writer `
+  --confirm-complete-policy-visibility `
   --config "GUGUM_LOGOUT_URL=$origin/outpost.goauthentik.io/sign_out" `
   --config "GUGUM_MEDIA_PUBLIC_ENDPOINTS=$origin"
 ```
 
 The command prepares the guard and slot in separate Helm operations when needed,
-installs with routes disabled, and pauses for the Authentik administrator checks
-below. Type `VERIFIED` only after completing them. For an already active release,
+installs with routes disabled, waits for the exact Authentik blueprint and policy,
+and adds the provider to the shared outpost while holding its writer lock. The
+token permissions and exclusive-writer rule must be established first; see the
+shared authorization guide. An administrator must still configure and verify user
+membership, MFA and recovery, and test allowed and denied access. For an already active release,
 it preserves the existing acknowledgment; a blueprint change fails until the
 operator performs a deliberate verified transition. The tool requires an already
 bootstrapped shared platform and fails on old platform-owned application resources
