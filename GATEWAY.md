@@ -12,8 +12,7 @@ python -c "import sys,yaml; yaml.safe_dump(yaml.safe_load(open('platform-values.
 For an upgrade, use the same extracted mapping with the operator's reviewed
 platform values and explicit release settings. This example only renders and
 does not enable the gateway or apply anything.
-Set the exact HTTPS origin in the embedded Authentik blueprint and replace the
-example domains in the Authelia rules when using Authelia. The shared platform
+Set the exact HTTPS origin in the embedded Authentik blueprint. The shared platform
 currently accepts one application declaration at a time. The embedded blueprint
 contains no credentials; verify import and ensure only authorized users belong
 to the application group before enabling routes.
