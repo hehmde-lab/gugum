@@ -12,14 +12,13 @@ containerSecurityContext:
     drop: [ALL]
   seccompProfile:
     type: RuntimeDefault
+imageRepositoryRoot: ghcr.io/hehmde-lab
 componentDefaults:
   replicas: 1
   image: { tag: latest }
   service: { port: 80, targetPort: 8080 }
 components:
   backend:
-    image:
-      repository: ghcr.io/hehmde-lab/gugum/backend
     readinessProbe:
       httpGet:
         path: /actuator/health/readiness
@@ -42,8 +41,7 @@ components:
         cpu: '2'
         memory: 1Gi
     envFrom:
-    - configMapRef:
-        name: gugum-platform-contract
+    - configMapRef: {}
     env:
     - name: GUGUM_BOOTSTRAP_OWNER_SUBJECT
       valueFrom:
@@ -71,8 +69,6 @@ components:
         secretKeyRef:
           key: SILO_SECRET_KEY
   frontend:
-    image:
-      repository: ghcr.io/hehmde-lab/gugum/frontend
     readinessProbe:
       httpGet:
         path: /
@@ -94,8 +90,10 @@ components:
       limits:
         cpu: 100m
         memory: 128Mi
-configMaps:
-  gugum-platform-contract:
+applicationConfig:
+  enabled: true
+  mediaBucketKey: GUGUM_MEDIA_BUCKET
+  data:
     SPRING_DATASOURCE_URL: jdbc:postgresql://postgres.platform.svc.cluster.local:5432/family_service
     SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.postgresql.Driver
     GUGUM_MEDIA_S3_ENDPOINT: http://silo.platform.svc.cluster.local:9000
@@ -104,7 +102,6 @@ configMaps:
     GUGUM_LOGOUT_URL: https://lab.example/outpost.goauthentik.io/sign_out
     GUGUM_MEDIA_PUBLIC_ENDPOINTS: https://lab.example
     GUGUM_MEDIA_PUBLIC_PATH_PREFIX: /media
-    GUGUM_MEDIA_BUCKET: gugum-media
 # The platform authorization release owns all HTTP routes and the Tailscale gateway.
 routes: []
 tailscaleIngress:
@@ -125,9 +122,8 @@ infrastructure:
 gateway:
   # Component references and paths are input to the platform gateway transformer.
   routes:
-    ui: { component: frontend, path: /gugum }
-    api: { component: backend, path: /gugum/api }
+    ui: { component: frontend }
+    api: { component: backend }
   media:
-    configMap: gugum-platform-contract
     prefixKey: GUGUM_MEDIA_PUBLIC_PATH_PREFIX
     endpointKey: GUGUM_MEDIA_S3_ENDPOINT

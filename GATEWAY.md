@@ -3,7 +3,8 @@
 `platform-values.yaml` contains application settings and gateway route references.
 Generate a narrowly scoped platform values file using the Home Platform transformer;
 it reads the application components and runtime media contract without passing unrelated
-application values to the platform chart. Python and PyYAML are required:
+application values to the platform chart. Route paths default to `/<app>` and
+`/<app>/api`; explicit route paths override these defaults. Python and PyYAML are required:
 
 ```powershell
 $gatewayOrigin = 'https://platform-gateway.<tailnet>.ts.net'
