@@ -1,0 +1,5 @@
+# Local signed reads bypass the platform gateway and go directly to Silo.
+services:
+  backend:
+    environment:
+      GUGUM_MEDIA_PUBLIC_PATH_PREFIX: ""

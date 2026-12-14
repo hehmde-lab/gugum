@@ -17,5 +17,5 @@ Follow the [shared team instructions](https://github.com/hehmde-lab/agent-team/b
 - Use new Flyway migrations for schema changes. Keep object keys, metadata, status and audit data in PostgreSQL. Keep bytes in private Silo storage.
 - Generate keys server-side, authorize uploads through the backend and issue short-lived signed reads only after checking access. Never modify Silo files directly or disclose permanent credentials.
 - Keep workloads, provisioning and gateway settings together in `platform-values.yaml`. Pass non-secret environment inputs separately. Use the restricted `gugum-platform-secret` for the platform backend. Keep secrets outside Git and Helm values.
-- Update the README and applicable stories, backlog or release instructions with changes. Update shared documentation only for changes to the common design or contract.
+- Update existing instructions only when a change makes them inaccurate. Update shared documentation only for changes to the common design or contract.
 - Follow team verification and delivery instructions for completed features. Preserve unrelated work.

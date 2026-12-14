@@ -1,0 +1,265 @@
+import { useCallback, useState } from 'react';
+import { Memory, Session } from '../../api';
+import { SavedNavigation } from '../../shared/navigation';
+import { useSelection } from './feed/useSelection';
+import { MemoryFeed } from './feed/MemoryFeed';
+import { CollectionActions, CollectionLayout } from './CollectionLayout';
+import { useCollectionNavigation } from './useCollectionNavigation';
+import { FocusedMemory } from './viewer/FocusedMemory';
+
+import { AlbumBrowser } from './albums/AlbumBrowser';
+import { MembershipDialogs } from './albums/MembershipDialogs';
+import { DeleteDialogs } from './DeleteDialogs';
+import { TrashDialogs } from './trash/TrashDialogs';
+import { UploadDialog } from './UploadDialog';
+import { CreateDialogs } from './CreateDialogs';
+import { AccessDialogs } from './AccessDialogs';
+import { ActiveDialog } from './dialogs';
+import { useAlbums } from './albums/useAlbums';
+import { useMemoryFeed } from './feed/useMemoryFeed';
+import { useBrowseCache } from './useBrowseCache';
+import { useFocusedMemory } from './viewer/useFocusedMemory';
+export function Workspace({
+  session,
+  platform,
+  initialNavigation,
+  onLogout,
+  onUnauthorized,
+  onBackToHub,
+  onNavigationChange,
+}: {
+  session: Session;
+  platform: boolean;
+  initialNavigation?: SavedNavigation;
+  onLogout: () => void;
+  onUnauthorized: () => void;
+  onBackToHub: () => void;
+  onNavigationChange: (navigation: SavedNavigation) => void;
+}) {
+  const [activeDialog, setActiveDialog] = useState<ActiveDialog>();
+  const [memoryToDelete, setMemoryToDelete] = useState<Memory>();
+  const [memoryAlbumChoice, setMemoryAlbumChoice] = useState<number | 'NEW'>(0);
+  const [saving, setSaving] = useState(false);
+  const cache = useBrowseCache(onUnauthorized);
+
+  const navigation = useCollectionNavigation(session, initialNavigation, onNavigationChange, cache);
+  const {
+    selected,
+    selectedCollectionId,
+    selectedAlbumId,
+    albumPage,
+    mediaTypeFilter,
+    users,
+    loadCollections,
+    setSelectedCollectionId,
+    setSelectedAlbumId,
+  } = navigation;
+  const { error, setError, handleRequestError, clearCaches, previewItems, albumSummaryPage } =
+    cache;
+  const feed = useMemoryFeed(
+    cache,
+    session,
+    selectedCollectionId,
+    selectedAlbumId,
+    mediaTypeFilter,
+  );
+  const { loadMemories, removeMemoryFromFeeds } = feed;
+
+  const albumData = useAlbums(cache, session, selectedCollectionId, albumPage);
+  const { albums, loadAlbums, loadAlbumSummaries, adjustAlbumCounts } = albumData;
+  const viewer = useFocusedMemory(
+    session,
+    selected,
+    selectedAlbumId,
+    mediaTypeFilter,
+    onUnauthorized,
+    setError,
+  );
+  function replaceMemoryInFeeds(updated: Memory) {
+    feed.replaceMemoryInFeeds(updated);
+    viewer.updateViewedMemory(updated);
+  }
+  const closeDialog = () => {
+    setActiveDialog(undefined);
+    setMemoryToDelete(undefined);
+    setError(undefined);
+  };
+  const dialogProps = {
+    activeDialog,
+    setActiveDialog,
+    closeDialog,
+    saving,
+    setSaving,
+    error,
+    setError,
+    handleRequestError,
+    selected,
+    session,
+  };
+
+  const selection = useSelection(navigation, cache, albumData, dialogProps);
+  const {
+    selectedMemoryIds,
+    setSelectedMemoryIds,
+    bulkAlbumTargetId,
+    setBulkAlbumTargetId,
+    bulkAlbumOperation,
+    setBulkAlbumOperation,
+  } = selection;
+
+  const allMemories = Array.from(
+    new Map(previewItems.map((item) => [item.memory.id, item.memory])).values(),
+  );
+  const revalidateVisibleData = useCallback(
+    (collectionId: number) => {
+      void Promise.all([
+        loadMemories(collectionId, true),
+        loadAlbumSummaries(collectionId, albumPage, true),
+      ]);
+    },
+    [albumPage, loadAlbumSummaries, loadMemories],
+  );
+
+  function requestMemoryDeletion(memory: Memory) {
+    setMemoryToDelete(memory);
+    setActiveDialog(
+      selectedAlbumId !== undefined &&
+        selectedAlbumId !== 0 &&
+        memory.albumIds.filter((albumId) => albumId !== 0).length > 1
+        ? 'DELETE_MEMORY_FROM_ALBUM'
+        : 'DELETE_MEMORY',
+    );
+  }
+
+  async function openUpload() {
+    if (!selected) return;
+    try {
+      await loadAlbums(selected.id);
+      setMemoryAlbumChoice(selectedAlbumId ?? 0);
+      setActiveDialog('MEMORY');
+    } catch (reason) {
+      handleRequestError(reason, 'Не вдалося завантажити альбоми.');
+    }
+  }
+  const albumChanges = {
+    selectedMemoryIds,
+    allMemories,
+    adjustAlbumCounts,
+    loadAlbumSummaries,
+    albumPage,
+    loadMemories,
+    replaceMemoryInFeeds,
+  };
+
+  return (
+    <>
+      <CollectionLayout
+        session={session}
+        onBackToHub={onBackToHub}
+        onLogout={onLogout}
+        navigation={navigation}
+        setActiveDialog={setActiveDialog}
+        error={error}
+      >
+        {selected && (
+          <>
+            <CollectionActions
+              selected={selected}
+              setActiveDialog={setActiveDialog}
+              onUpload={openUpload}
+            />
+            <AlbumBrowser
+              selected={selected}
+              albumData={albumData}
+              mobileAlbumItems={cache.mobileAlbumItems}
+              albumSummaryPage={albumSummaryPage}
+              selectedAlbumId={selectedAlbumId}
+              albumPage={albumPage}
+              setAlbumPage={navigation.setAlbumPage}
+              showAllMemories={navigation.showAllMemories}
+              selectAlbum={navigation.selectAlbum}
+              setActiveDialog={setActiveDialog}
+            />
+            <MemoryFeed
+              selected={selected}
+              navigation={navigation}
+              cache={cache}
+              feed={feed}
+              albumData={albumData}
+              selection={selection}
+              revalidateVisibleData={revalidateVisibleData}
+              openMemoryViewer={viewer.openMemoryViewer}
+              requestMemoryDeletion={requestMemoryDeletion}
+            />
+          </>
+        )}
+      </CollectionLayout>
+      <MembershipDialogs
+        {...dialogProps}
+        {...albumChanges}
+        albums={albums}
+        albumSummaryPage={albumSummaryPage}
+        bulkAlbumTargetId={bulkAlbumTargetId}
+        setBulkAlbumTargetId={setBulkAlbumTargetId}
+        bulkAlbumOperation={bulkAlbumOperation}
+        setBulkAlbumOperation={setBulkAlbumOperation}
+      />
+      <TrashDialogs
+        {...dialogProps}
+        adjustAlbumCounts={adjustAlbumCounts}
+        revalidateVisibleData={revalidateVisibleData}
+        loadAlbumSummaries={loadAlbumSummaries}
+        albumPage={albumPage}
+      />
+      <FocusedMemory
+        viewer={viewer}
+        albums={albums}
+        memoryView={navigation.memoryView}
+        allMemories={allMemories}
+        cache={cache}
+        feed={feed}
+        selection={selection}
+        dialogProps={dialogProps}
+        revalidateVisibleData={revalidateVisibleData}
+        replaceMemoryInFeeds={replaceMemoryInFeeds}
+        requestMemoryDeletion={requestMemoryDeletion}
+      />
+      <CreateDialogs
+        {...dialogProps}
+        loadCollections={loadCollections}
+        setSelectedCollectionId={setSelectedCollectionId}
+        clearAlbumCache={() => cache.desktopAlbumSummaryCache.current.clear()}
+        loadAlbums={loadAlbums}
+        loadAlbumSummaries={loadAlbumSummaries}
+        albumPage={albumPage}
+      />
+      <UploadDialog
+        {...dialogProps}
+        albums={albums}
+        loadAlbums={loadAlbums}
+        revalidateVisibleData={revalidateVisibleData}
+        loadMemories={loadMemories}
+        setSelectedAlbumId={setSelectedAlbumId}
+        memoryAlbumChoice={memoryAlbumChoice}
+        setMemoryAlbumChoice={setMemoryAlbumChoice}
+      />
+      <AccessDialogs
+        {...dialogProps}
+        users={users}
+        platform={platform}
+        loadCollections={loadCollections}
+        clearCaches={clearCaches}
+      />
+      <DeleteDialogs
+        {...dialogProps}
+        {...albumChanges}
+        setSelectedMemoryIds={setSelectedMemoryIds}
+        memoryToDelete={memoryToDelete}
+        setMemoryToDelete={setMemoryToDelete}
+        closeViewer={viewer.closeViewer}
+        selectedAlbumId={selectedAlbumId}
+        removeMemoryFromFeeds={removeMemoryFromFeeds}
+      />
+    </>
+  );
+}

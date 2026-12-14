@@ -41,3 +41,7 @@ local-storage/
 
 # Frontend caches
 .vite/
+
+# Local checks
+__pycache__/
+.ruff_cache/

@@ -6,20 +6,13 @@ Gugum is a private family photo and video archive with a Ukrainian interface. Fa
 
 ## Run locally
 
-Use Docker Compose v2, Node.js 22 and npm. Start in the repository root. This development stack uses local passwords and gives the backend Silo administrator credentials. Keep it on a trusted development machine with disposable data. Compose publishes ports 8080, 9000 and 9001 on host interfaces.
+Use Docker Compose v2, Node.js 22.13 or later in the 22.x series and npm. Start in the repository root. This development stack uses local passwords and gives the backend Silo administrator credentials. Keep it on a trusted development machine with disposable data. Compose publishes ports 8080, 9000 and 9001 on host interfaces.
 
 ### 1. Configure the services
 
 Copy [.env.example](.env.example) to an ignored `.env`. Replace every placeholder. Choose a random `GUGUM_JWT_SECRET` of at least 32 characters, an owner email and a password of at least 12 characters. Use separate passwords for the PostgreSQL administrator, application role and Silo.
 
-In the repository root, create `compose.local.yaml` for local use only. Leave it uncommitted. The Compose backend uses the `k8s` profile, which defaults to a gateway prefix. Local signed reads go directly to Silo, so they need an empty prefix.
-
-```yaml
-services:
-  backend:
-    environment:
-      GUGUM_MEDIA_PUBLIC_PATH_PREFIX: ""
-```
+Use the checked-in [local override](compose.local.yaml) for development. It clears the gateway prefix so signed reads go directly to Silo. Keep credentials in the ignored `.env`.
 
 On Unix, ensure the container's PostgreSQL user can read [postgres-init.sql](postgres-init.sql). The script contains no credentials. On restrictive checkouts run `chmod 644 postgres-init.sql` before the first startup.
 
@@ -130,25 +123,14 @@ See [base settings](backend/src/main/resources/application.properties), [Kuberne
 
 ## Tests
 
-Run these from the repository root with JDK 21, Gradle 8.10.1, Node 22 and npm.
+Install the [shared verification runner and clients](https://github.com/hehmde-lab/agent-team/blob/main/docs/engineering/verification.md). Use JDK 21, Node 22.13+ and npm. Keep a reviewed Home Platform checkout alongside this repository or set `LAB_PLATFORM_ROOT` to its root. Run from the Gugum root.
 
 ```sh
-gradle -p backend test
 npm --prefix frontend ci
-npm --prefix frontend run build
+lab verify
 ```
 
-The backend tests use H2. Exercise migrations against PostgreSQL and complete the local media check before changing persistence or storage behavior.
-
-For an offline check against a reviewed Home Platform checkout, set `PLATFORM_CHART` to its `helm/application` directory. Disable live lookups only for this render.
-
-```sh
-helm template gugum "${PLATFORM_CHART:?select the application chart}" --namespace gugum \
-  -f platform-values.yaml --set gateway.registration.enabled=false \
-  --set gateway.automaticReconciliation=false --set platformBootstrap.enabled=false
-```
-
-Check the two Deployments, provisioning Jobs and Secret references. This render does not validate identity, gateway activation or live access. The legacy [deployment tests](tests/test_deploy_chart.py) depend on a removed PowerShell wrapper.
+The Gradle wrapper runs the backend tests with H2. Exercise migrations against PostgreSQL and complete the local media check before changing persistence or storage behavior. The [offline chart tests](tests/test_deploy_chart.py) check digest pins, credential references and provisioning. Verify identity, gateway activation and live access separately.
 
 ## Deploy to Home Platform
 

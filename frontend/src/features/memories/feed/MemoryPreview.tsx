@@ -1,0 +1,216 @@
+import { useEffect, useRef, useState } from 'react';
+import { Asset, Memory } from '../../../api';
+import { MemoryTouchDrag } from '../albums/useAlbumDrop';
+import { MediaTypeIndicator, VideoPlayOverlay } from '../MediaLabels';
+import { DownloadIcon, DeleteIcon } from '../icons';
+import { previewAsset, browseUrl, previewPlaceholder } from '../previews';
+import { formatDate } from '../../../shared/format';
+
+export function MemoryPreview({
+  memory,
+  asset,
+  onOpen,
+  onDownload,
+  onDelete,
+  selected,
+  onToggleSelection,
+  draggable,
+  onDragStart,
+}: {
+  memory: Memory;
+  asset?: Asset;
+  onOpen: () => void;
+  onDownload: (memory: Memory, asset: Asset) => void;
+  onDelete?: () => void;
+  selected?: boolean;
+  onToggleSelection?: () => void;
+  draggable?: boolean;
+  onDragStart?: () => void;
+}) {
+  const displayedAsset = asset ?? previewAsset(memory);
+  const readyForPreview = displayedAsset?.status === 'READY' && browseUrl(displayedAsset);
+  const readyToDownload = displayedAsset?.status === 'READY';
+  const useNativeDrag = draggable && !window.matchMedia('(hover: none), (pointer: coarse)').matches;
+  const cardRef = useRef<HTMLElement>(null);
+  const touchDrag = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    timer?: number;
+    active: boolean;
+  }>();
+  const [isSending, setIsSending] = useState(false);
+  const clearTouchDrag = () => {
+    if (touchDrag.current?.timer) window.clearTimeout(touchDrag.current.timer);
+    touchDrag.current = undefined;
+    setIsSending(false);
+  };
+  useEffect(() => {
+    const card = cardRef.current;
+    const blockNativeScrollDuringDrag = (event: TouchEvent) => {
+      if (touchDrag.current?.active) event.preventDefault();
+    };
+    card?.addEventListener('touchmove', blockNativeScrollDuringDrag, { passive: false });
+    return () => card?.removeEventListener('touchmove', blockNativeScrollDuringDrag);
+  }, []);
+  const beginTouchDrag = (event: React.PointerEvent<HTMLElement>) => {
+    if (
+      !draggable ||
+      event.pointerType !== 'touch' ||
+      (event.target as Element).closest('.memory-selection-toggle, .memory-preview-actions')
+    )
+      return;
+    const card = event.currentTarget;
+    const drag: NonNullable<typeof touchDrag.current> = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      active: false,
+    };
+    drag.timer = window.setTimeout(() => {
+      drag.active = true;
+      drag.timer = undefined;
+      setIsSending(true);
+      if (!card.hasPointerCapture(event.pointerId)) card.setPointerCapture(event.pointerId);
+      const detail: MemoryTouchDrag = { memory, x: drag.x, y: drag.y };
+      window.dispatchEvent(new CustomEvent<Memory>('gugum-memory-drag', { detail: memory }));
+      window.dispatchEvent(
+        new CustomEvent<MemoryTouchDrag>('gugum-memory-touch-drag-start', { detail }),
+      );
+    }, 380);
+    touchDrag.current = drag;
+  };
+  const moveTouchDrag = (event: React.PointerEvent<HTMLElement>) => {
+    const drag = touchDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.active) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 10) clearTouchDrag();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    window.dispatchEvent(
+      new CustomEvent<MemoryTouchDrag>('gugum-memory-touch-drag-move', {
+        detail: { memory, x: event.clientX, y: event.clientY },
+      }),
+    );
+  };
+  const endTouchDrag = (event: React.PointerEvent<HTMLElement>, cancelled = false) => {
+    const drag = touchDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.active) {
+      event.preventDefault();
+      event.stopPropagation();
+      window.dispatchEvent(
+        new CustomEvent<MemoryTouchDrag>('gugum-memory-touch-drag-end', {
+          detail: { memory, x: event.clientX, y: event.clientY },
+        }),
+      );
+    }
+    clearTouchDrag();
+    if (event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    if (cancelled) window.dispatchEvent(new Event('gugum-memory-drag-end'));
+  };
+  return (
+    <article
+      ref={cardRef}
+      className={`${draggable ? 'memory-preview-card draggable-memory' : 'memory-preview-card'}${isSending ? ' memory-is-sending' : ''}`}
+      data-memory-created-at={memory.createdAt}
+      draggable={useNativeDrag}
+      onContextMenu={(event) => {
+        if (draggable) event.preventDefault();
+      }}
+      onPointerDown={beginTouchDrag}
+      onPointerMove={moveTouchDrag}
+      onPointerUp={endTouchDrag}
+      onPointerCancel={(event) => endTouchDrag(event, true)}
+      onDragStart={(event) => {
+        setIsSending(true);
+        const dragImage = document.createElement('canvas');
+        dragImage.width = 1;
+        dragImage.height = 1;
+        event.dataTransfer.setDragImage(dragImage, 0, 0);
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', String(memory.id));
+        window.dispatchEvent(new CustomEvent<Memory>('gugum-memory-drag', { detail: memory }));
+        window.dispatchEvent(
+          new CustomEvent<MemoryTouchDrag>('gugum-memory-drag-preview', {
+            detail: { memory, x: event.clientX, y: event.clientY },
+          }),
+        );
+        onDragStart?.();
+      }}
+      onDragEnd={() => {
+        setIsSending(false);
+        window.dispatchEvent(new Event('gugum-memory-drag-end'));
+      }}
+    >
+      {onToggleSelection && (
+        <button
+          type="button"
+          className={selected ? 'memory-selection-toggle selected' : 'memory-selection-toggle'}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleSelection();
+          }}
+          aria-label={
+            selected
+              ? `Прибрати спогад ${memory.title} з вибраних`
+              : `Додати спогад ${memory.title} до вибраних`
+          }
+          aria-pressed={selected}
+          title={selected ? 'Прибрати з вибраних' : 'Вибрати спогад'}
+        >
+          <span aria-hidden="true">✓</span>
+        </button>
+      )}
+      <button
+        type="button"
+        className="memory-preview-open"
+        onClick={onOpen}
+        aria-label={`Відкрити спогад ${memory.title}`}
+      >
+        <span className="memory-preview-image">
+          {readyForPreview && displayedAsset ? (
+            <img src={browseUrl(displayedAsset)} alt="" loading="lazy" decoding="async" />
+          ) : (
+            <span>{previewPlaceholder(displayedAsset)}</span>
+          )}
+          <MediaTypeIndicator asset={displayedAsset} />
+          <VideoPlayOverlay asset={displayedAsset} />
+        </span>
+        <span className="memory-preview-body">
+          <span className="memory-preview-title">{memory.title}</span>
+          <span className="memory-preview-date">{formatDate(memory.createdAt)}</span>
+        </span>
+      </button>
+      {(readyToDownload || onDelete) && (
+        <div className="memory-preview-actions">
+          {readyToDownload && displayedAsset && (
+            <button
+              type="button"
+              className="memory-preview-action"
+              onClick={() => onDownload(memory, displayedAsset)}
+              aria-label={`Завантажити ${displayedAsset.filename}`}
+              title="Завантажити"
+            >
+              <DownloadIcon />
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              className="memory-preview-action delete"
+              onClick={onDelete}
+              aria-label={`Видалити спогад ${memory.title}`}
+              title="Видалити"
+            >
+              <DeleteIcon />
+            </button>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}

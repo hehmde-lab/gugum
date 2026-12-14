@@ -1,0 +1,5 @@
+**/*.generated.*
+**/*.d.ts
+**/generated/
+dist/
+vite.config.js

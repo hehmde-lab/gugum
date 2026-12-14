@@ -1,0 +1,110 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { api, Collection, Session, User } from '../../api';
+import { MemoryView, MediaTypeFilter, SavedNavigation } from '../../shared/navigation';
+import { BrowseCache, desktopAlbumsPerPage } from './useBrowseCache';
+export function useCollectionNavigation(
+  session: Session,
+  initialNavigation: SavedNavigation | undefined,
+  onNavigationChange: (next: SavedNavigation) => void,
+  cache: BrowseCache,
+) {
+  const { albumSummaryPage, handleRequestError } = cache;
+  const [loadingCollections, setLoading] = useState(true);
+
+  const [collections, setCollections] = useState<Collection[]>([]);
+  const [selectedCollectionId, setSelectedCollectionId] = useState<number | undefined>(
+    initialNavigation?.collectionId,
+  );
+  const [selectedAlbumId, setSelectedAlbumId] = useState<number | undefined>(
+    initialNavigation?.albumId,
+  );
+  const [albumPage, setAlbumPage] = useState(initialNavigation?.albumPage ?? 0);
+  const [memoryView, setMemoryView] = useState<MemoryView>(
+    initialNavigation?.memoryView ?? 'LATEST',
+  );
+  const [mediaTypeFilter, setMediaTypeFilter] = useState<MediaTypeFilter>(
+    initialNavigation?.mediaTypeFilter ?? 'ALL',
+  );
+  const [users, setUsers] = useState<User[]>([]);
+  const preserveRestoredNavigation = useRef(Boolean(initialNavigation?.collectionId));
+  const selected = collections.find((collection) => collection.id === selectedCollectionId);
+  const albumPageCount = Math.max(1, Math.ceil(albumSummaryPage.totalItems / desktopAlbumsPerPage));
+  const selectAlbum = (albumId: number) => {
+    setSelectedAlbumId(albumId);
+    setMemoryView('ALL');
+  };
+  const showAllMemories = () => {
+    setSelectedAlbumId(undefined);
+    setMemoryView('ALL');
+  };
+  const loadCollections = useCallback(async () => {
+    const next = await api.listCollections(session.accessToken);
+    setCollections(next);
+    setSelectedCollectionId((current) =>
+      next.some((collection) => collection.id === current) ? current : next[0]?.id,
+    );
+  }, [session.accessToken]);
+  useEffect(() => {
+    void (async () => {
+      try {
+        await Promise.all([loadCollections(), api.listUsers(session.accessToken).then(setUsers)]);
+      } catch (reason) {
+        handleRequestError(reason, 'Не вдалося завантажити колекції.');
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [handleRequestError, loadCollections, session.accessToken, setLoading]);
+
+  useEffect(() => {
+    const preserveNavigation = preserveRestoredNavigation.current;
+    preserveRestoredNavigation.current = false;
+    if (!preserveNavigation) {
+      setSelectedAlbumId(undefined);
+      setAlbumPage(0);
+      setMemoryView('LATEST');
+    }
+  }, [selectedCollectionId]);
+  useEffect(() => {
+    onNavigationChange({
+      email: session.email,
+      area: 'MEMORIES',
+      collectionId: selectedCollectionId,
+      albumId: selectedAlbumId,
+      memoryView,
+      mediaTypeFilter,
+      albumPage,
+    });
+  }, [
+    albumPage,
+    mediaTypeFilter,
+    memoryView,
+    onNavigationChange,
+    selectedAlbumId,
+    selectedCollectionId,
+    session.email,
+  ]);
+  useEffect(() => {
+    setAlbumPage((current) => Math.min(current, albumPageCount - 1));
+  }, [albumPageCount]);
+  return {
+    collections,
+    selected,
+    loadCollections,
+    users,
+    loadingCollections,
+    selectedCollectionId,
+    setSelectedCollectionId,
+    selectedAlbumId,
+    setSelectedAlbumId,
+    selectAlbum,
+    showAllMemories,
+    albumPage,
+    setAlbumPage,
+    memoryView,
+    setMemoryView,
+    mediaTypeFilter,
+    setMediaTypeFilter,
+  };
+}
+export type Navigation = ReturnType<typeof useCollectionNavigation>;

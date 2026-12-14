@@ -1,61 +1,80 @@
-import json
+"""Verify the application-owned configuration against a local provider chart."""
+
 import os
 from pathlib import Path
 import subprocess
-import tempfile
 import unittest
 
-SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'deploy-pi.ps1'
+import yaml
 
-class DeployChartTest(unittest.TestCase):
-    def run_deploy(self, local=False, unavailable=False):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / 'kube').write_text('config')
-            (root / 'chart').mkdir()
-            (root / 'chart' / 'Chart.yaml').write_text('name: application')
-            manifest = {'schemaVersion': 1, 'source': {'repository': 'hehmde-lab/gugum', 'sha': 'a'*40}, 'release': 'run-1-1', 'components': {name: {'repository': 'ghcr.io/hehmde-lab/gugum/' + name, 'digest': 'sha256:' + 'b'*64} for name in ('backend', 'frontend')}}
-            (root / 'release.json').write_text(json.dumps(manifest))
-            wrapper = root / 'run.ps1'
-            wrapper.write_text(r'''
-param($Script, $Root, $Local, $Unavailable)
-function global:helm {
-  Add-Content -LiteralPath "$Root/helm.log" -Value ($args -join '|')
-  if ($args[0] -eq 'show') {
-    if ($Unavailable -eq 'yes') { $global:LASTEXITCODE = 1; return }
-    $global:LASTEXITCODE = 0
-    'version: 0.1.1'
-    return
-  }
-  $global:LASTEXITCODE = 0
-}
-function global:kubectl { $global:LASTEXITCODE = 0 }
-$parameters = @{ ReleaseManifest = "$Root/release.json"; Kubeconfig = "$Root/kube" }
-if ($Local -eq 'yes') { $parameters.PlatformChart = "$Root/chart" }
-& $Script @parameters
-''')
-            result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-File', str(wrapper), str(SCRIPT), str(root), 'yes' if local else 'no', 'yes' if unavailable else 'no'], capture_output=True, text=True)
-            log = (root / 'helm.log').read_text() if (root / 'helm.log').exists() else ''
-            return result, log
+ROOT = Path(__file__).resolve().parents[1]
+PROVIDER = Path(os.environ.get("LAB_PLATFORM_ROOT", ROOT.parent / "home-platform"))
 
-    def test_oci_version_and_image_digests(self):
-        result, log = self.run_deploy()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('show|chart|oci://ghcr.io/hehmde-lab/home-platform/charts/application', log)
-        self.assertIn('--version|0.1.1', log)
-        self.assertIn('components.backend.image.digest=sha256:' + 'b'*64, log)
-        self.assertIn('platform-values.yaml', log)
 
-    def test_registry_failure_does_not_upgrade(self):
-        result, log = self.run_deploy(unavailable=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertNotIn('upgrade', log)
+class ApplicationChartTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.digests = {
+            "backend": "sha256:" + "a" * 64,
+            "frontend": "sha256:" + "b" * 64,
+        }
+        cmd = [
+            "helm",
+            "template",
+            "gugum",
+            str(PROVIDER / "helm/application"),
+            "--namespace",
+            "gugum",
+            "-f",
+            str(ROOT / "platform-values.yaml"),
+            "--set",
+            "gateway.registration.enabled=false,gateway.automaticReconciliation=false,platformBootstrap.enabled=false",
+        ]
+        for component, digest in cls.digests.items():
+            cmd.extend(
+                ["--set-string", f"components.{component}.image.digest={digest}"]
+            )
+        raw = subprocess.run(cmd, capture_output=True, check=True, text=True).stdout
+        cls.resources = [resource for resource in yaml.safe_load_all(raw) if resource]
+        cls.containers = {
+            obj["metadata"]["name"]: obj["spec"]["template"]["spec"]["containers"][0]
+            for obj in cls.resources
+            if obj["kind"] == "Deployment"
+        }
 
-    def test_local_chart_override(self):
-        result, log = self.run_deploy(local=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn('show|chart', log)
-        self.assertNotIn('--version', log)
+    def test_pinned_release_images(self):
+        self.assertEqual(set(self.containers), {"gugum-backend", "gugum-frontend"})
+        for component, digest in self.digests.items():
+            self.assertEqual(
+                self.containers["gugum-" + component]["image"],
+                f"ghcr.io/hehmde-lab/gugum/{component}@{digest}",
+            )
 
-if __name__ == '__main__':
-    unittest.main()
+    def test_restricted_credentials_only_in_backend(self):
+        backend = self.containers["gugum-backend"]
+        secrets = {
+            entry["name"]: entry["valueFrom"]["secretKeyRef"]["name"]
+            for entry in backend["env"]
+            if "secretKeyRef" in entry.get("valueFrom", {})
+        }
+        self.assertEqual(
+            secrets,
+            {
+                key: "gugum-platform-secret"
+                for key in (
+                    "SPRING_DATASOURCE_USERNAME",
+                    "SPRING_DATASOURCE_PASSWORD",
+                    "GUGUM_MEDIA_ACCESS_KEY",
+                    "GUGUM_MEDIA_SECRET_KEY",
+                )
+            },
+        )
+        self.assertNotIn("secretRef", str(backend.get("envFrom", [])))
+        self.assertNotIn("secret", str(self.containers["gugum-frontend"]).lower())
+
+    def test_provisioning_without_public_routes(self):
+        jobs = {r["metadata"]["name"] for r in self.resources if r["kind"] == "Job"}
+        self.assertTrue(
+            {"gugum-credentials-1", "gugum-postgres-1", "gugum-silo-1"} <= jobs
+        )
+        self.assertFalse({"HTTPRoute", "Ingress"} & {r["kind"] for r in self.resources})
