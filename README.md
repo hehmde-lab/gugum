@@ -71,7 +71,6 @@ flowchart LR
 | [Backend](backend/) | Java 21, Spring Boot 3.4 and Spring Security. The [runtime image](backend/Dockerfile) includes FFmpeg for previews. Port 8080 serves the API and health probes. |
 | [Migrations](backend/src/main/resources/db/migration/) | Flyway manages `family_service`. Hibernate validates the schema. Compose uses PostgreSQL 16. The platform supplies its shared PostgreSQL server. |
 | [Deployment values](platform-values.yaml) | Component images, resources, probes, runtime configuration, storage requests and gateway registration. |
-| [Deployment script](scripts/deploy-pi.ps1) | Reads published release digests and runs Helm. See the [gateway procedure](GATEWAY.md) before using it. |
 
 ### Accounts and collection access
 
@@ -131,29 +130,37 @@ See [base settings](backend/src/main/resources/application.properties), [Kuberne
 
 ## Tests
 
-Run these from the repository root with JDK 21, Gradle 8.10.1, Node 22 and npm. The last command needs Python 3 and PowerShell 7. It uses stand-ins for Helm and kubectl.
+Run these from the repository root with JDK 21, Gradle 8.10.1, Node 22 and npm.
 
 ```sh
 gradle -p backend test
 npm --prefix frontend ci
 npm --prefix frontend run build
-python3 -m unittest discover -s tests
 ```
 
 The backend tests use H2. Exercise migrations against PostgreSQL and complete the local media check before changing persistence or storage behavior.
 
+For an offline check against a reviewed Home Platform checkout, set `PLATFORM_CHART` to its `helm/application` directory. Disable live lookups only for this render.
+
+```sh
+helm template gugum "${PLATFORM_CHART:?select the application chart}" --namespace gugum \
+  -f platform-values.yaml --set gateway.registration.enabled=false \
+  --set gateway.automaticReconciliation=false --set platformBootstrap.enabled=false
+```
+
+Check the two Deployments, provisioning Jobs and Secret references. This render does not validate identity, gateway activation or live access. The legacy [deployment tests](tests/test_deploy_chart.py) depend on a removed PowerShell wrapper.
+
 ## Deploy to Home Platform
 
-The [application chart](https://github.com/hehmde-lab/agent-team/blob/main/docs/home-platform/application-chart.md) consumes the single `platform-values.yaml`. Use the `gugum` release and namespace. The chart derives `gugum-platform-contract` and `gugum-platform-secret`. Only the backend receives the restricted credentials.
+Use the [organization contract](https://github.com/hehmde-lab/agent-team/blob/main/docs/organization/platform-contract.md) and [shared onboarding and upgrade procedure](https://github.com/hehmde-lab/agent-team/blob/main/docs/organization/application-onboarding.md) with [platform-values.yaml](platform-values.yaml). The release and namespace are both `gugum`. Only a trusted operator should deploy. Keep the platform profile inaccessible through direct Ingress, Service and Pod access, including while routes are closed.
 
-| Dependency | Declaration |
-| --- | --- |
-| PostgreSQL | `family_service` database, `gugum_app` role. `POSTGRES_USERNAME` and `POSTGRES_PASSWORD` feed Spring. |
-| Silo | `gugum-media` bucket and policy, 1500 GB requested quota. `SILO_ACCESS_KEY` and `SILO_SECRET_KEY` feed the media adapter. |
-| Network | The backend is the PostgreSQL client. Both components are listed as Silo clients, although the static frontend no longer proxies media. |
-| Identity | `platform-bootstrap.administratorSubject` supplies the owner UID. Registration is enabled, routes start disabled. |
+### Gugum release inputs
 
-Run [Publish Gugum images](.github/workflows/publish-images.yml) on `main` in [GitHub Actions](https://github.com/hehmde-lab/gugum/actions). Review the ARM64 images, source SHA and scan reports, then download `release-manifest`. Follow [register, deploy and activate Gugum](GATEWAY.md) with the resulting `release.json`. The checked-in example origin must be replaced. Do not expose the platform profile through a direct Ingress.
+- Run [Publish Gugum images](.github/workflows/publish-images.yml) on `main`. Check the repository, release ID, source SHA, ARM64 images and scan reports. Supply `components.backend.image.digest` and `components.frontend.image.digest` from the same verified `release.json` in the `release-manifest` artifact.
+- Supply the real HTTPS origin without a path, port or trailing slash for both `applicationConfig.data.GUGUM_PUBLIC_ORIGIN` and `applicationConfig.data.GUGUM_MEDIA_PUBLIC_ENDPOINTS`. Set `applicationConfig.data.GUGUM_LOGOUT_URL` to that origin plus `/outpost.goauthentik.io/sign_out`. Override the example host at deployment time.
+- Check the protected owner UID, `gugum-admins` and `gugum-users`. The declaration requests automatic reconciliation. For a fresh gateway with no platform reconciler, override `gateway.automaticReconciliation=false` during the initial closed registration. Follow the [gateway controls](https://github.com/hehmde-lab/home-platform/blob/main/helm/home-platform/AUTHORIZATION.md) before enabling automatic verification. Activate only after a successful closed automatic revision and operator approval. For an unchanged live registration use [routine updates](https://github.com/hehmde-lab/agent-team/blob/main/docs/organization/application-onboarding.md#routine-updates).
+
+Check member and nonmember behavior on `/gugum` and `/gugum/api/auth/me`, logout, spoofed identity rejection and denial of direct access. Test an upload with CSRF protection and a known length. Check buffering, body limits and idle timeouts for large uploads. The backend's 30-minute elapsed-time check cannot interrupt a stalled read. Verify signed `/media` reads, rejection of unsigned and expired links, previews, ZIP streaming and trash recovery.
 
 ## Troubleshooting
 
@@ -165,6 +172,6 @@ Run [Publish Gugum images](.github/workflows/publish-images.yml) on `main` in [G
 | Signed reads fail | Check the Host header, empty local media prefix, private bucket and clock. Direct local API callers requesting signed links need `Host: localhost:9000`. |
 | Platform user cannot share or see a collection | Check group membership, first login and subject-based grants. Map legacy email ownership deliberately before switching identity modes. |
 
-For a [restore drill](https://github.com/hehmde-lab/agent-team/blob/main/docs/home-platform/runbooks/backup-restore.md), pause API writes and background jobs. Restore the matching database, bucket and identity state in isolation. Check Flyway history, Ukrainian text, subject ownership, grants, asset and preview counts, signed reads and deleted-memory deadlines before resuming service.
+For a [restore drill](https://github.com/hehmde-lab/home-platform/blob/main/docs/runbooks/backup-restore.md), pause API writes and background jobs. Restore the matching database, bucket and identity state in isolation. Check Flyway history, Ukrainian text, subject ownership, grants, asset and preview counts, signed reads and deleted-memory deadlines before resuming service.
 
-[Agent instructions](AGENTS.md) · [System design](https://github.com/hehmde-lab/agent-team/blob/main/docs/architecture.md) · [Build and release](https://github.com/hehmde-lab/agent-team/blob/main/docs/ci-cd.md)
+[Agent instructions](AGENTS.md) · [System design](https://github.com/hehmde-lab/agent-team/blob/main/docs/organization/architecture.md) · [Build and release](https://github.com/hehmde-lab/agent-team/blob/main/docs/organization/ci-cd.md)
