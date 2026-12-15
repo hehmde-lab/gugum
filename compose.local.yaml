@@ -2,4 +2,4 @@
 services:
   backend:
     environment:
-      GUGUM_MEDIA_PUBLIC_PATH_PREFIX: ""
+      MEDIA_PUBLIC_PATH_PREFIX: ""

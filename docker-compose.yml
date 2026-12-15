@@ -29,19 +29,18 @@ services:
         condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: k8s
-      GUGUM_JWT_SECRET: ${GUGUM_JWT_SECRET:?Set GUGUM_JWT_SECRET to at least 32 characters}
-      GUGUM_BOOTSTRAP_OWNER_EMAIL: ${GUGUM_BOOTSTRAP_OWNER_EMAIL:?Set the initial owner email}
-      GUGUM_BOOTSTRAP_OWNER_PASSWORD: ${GUGUM_BOOTSTRAP_OWNER_PASSWORD:?Set an initial owner password of at least 12 characters}
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/family_service
-      SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.postgresql.Driver
-      SPRING_DATASOURCE_USERNAME: family
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET to at least 32 characters}
+      BOOTSTRAP_OWNER_EMAIL: ${BOOTSTRAP_OWNER_EMAIL:?Set the initial owner email}
+      BOOTSTRAP_OWNER_PASSWORD: ${BOOTSTRAP_OWNER_PASSWORD:?Set an initial owner password of at least 12 characters}
+      POSTGRES_URL: postgresql://postgres:5432/family_service
+      POSTGRES_USERNAME: family
+      POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}
       SERVER_PORT: 8080
-      GUGUM_MEDIA_S3_ENDPOINT: http://silo:9000
-      GUGUM_MEDIA_PUBLIC_ENDPOINTS: http://localhost:9000
-      GUGUM_MEDIA_ACCESS_KEY: ${SILO_ROOT_USER:?Set SILO_ROOT_USER}
-      GUGUM_MEDIA_SECRET_KEY: ${SILO_ROOT_PASSWORD:?Set SILO_ROOT_PASSWORD}
-      GUGUM_MEDIA_BUCKET: gugum-media
+      SILO_ENDPOINT: http://silo:9000
+      MEDIA_PUBLIC_ENDPOINTS: http://localhost:9000
+      SILO_ACCESS_KEY: ${SILO_ROOT_USER:?Set SILO_ROOT_USER}
+      SILO_SECRET_KEY: ${SILO_ROOT_PASSWORD:?Set SILO_ROOT_PASSWORD}
+      SILO_BUCKET: gugum-media
     ports:
       - "8080:8080"
 

@@ -28,38 +28,52 @@ public class JwtTokenService {
     private final long ttlSeconds;
     private final Clock clock = Clock.systemUTC();
 
-    public JwtTokenService(ObjectMapper objectMapper,
-                           @Value("${app.security.jwt-secret:}") String configuredSecret,
-                           @Value("${app.security.jwt-ttl-seconds:3600}") long ttlSeconds,
-                           Environment environment) {
+    public JwtTokenService(
+            ObjectMapper objectMapper,
+            @Value("${app.security.jwt-secret:}") String configuredSecret,
+            @Value("${app.security.jwt-ttl-seconds:3600}") long ttlSeconds,
+            Environment environment) {
         this.objectMapper = objectMapper;
         if (environment.matchesProfiles("k8s") && configuredSecret.isBlank()) {
-            throw new IllegalStateException("GUGUM_JWT_SECRET must be set for Kubernetes deployments");
+            throw new IllegalStateException("JWT_SECRET must be set for Kubernetes deployments");
         }
         if (!configuredSecret.isBlank() && configuredSecret.length() < 32) {
-            throw new IllegalStateException("GUGUM_JWT_SECRET must contain at least 32 characters");
+            throw new IllegalStateException("JWT_SECRET must contain at least 32 characters");
         }
-        this.secret = configuredSecret.isBlank() ? randomSecret() : configuredSecret.getBytes(StandardCharsets.UTF_8);
+        this.secret =
+                configuredSecret.isBlank()
+                        ? randomSecret()
+                        : configuredSecret.getBytes(StandardCharsets.UTF_8);
         this.ttlSeconds = ttlSeconds;
     }
 
     public String createToken(AppUserPrincipal principal) {
         Instant now = clock.instant();
-        String payload = encodeJson(Map.of("sub", principal.getUsername(), "iat", now.getEpochSecond(),
-                "exp", now.plusSeconds(ttlSeconds).getEpochSecond()));
+        String payload =
+                encodeJson(
+                        Map.of(
+                                "sub",
+                                principal.getUsername(),
+                                "iat",
+                                now.getEpochSecond(),
+                                "exp",
+                                now.plusSeconds(ttlSeconds).getEpochSecond()));
         String unsigned = HEADER + "." + payload;
         return unsigned + "." + sign(unsigned);
     }
 
     public String getSubject(String token) {
         String[] parts = token.split("\\.");
-        if (parts.length != 3 || !MessageDigest.isEqual(sign(parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII),
-                parts[2].getBytes(StandardCharsets.US_ASCII))) {
+        if (parts.length != 3
+                || !MessageDigest.isEqual(
+                        sign(parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII),
+                        parts[2].getBytes(StandardCharsets.US_ASCII))) {
             throw new InvalidTokenException();
         }
         try {
             JsonNode payload = objectMapper.readTree(URL_DECODER.decode(parts[1]));
-            if (!payload.hasNonNull("sub") || !payload.hasNonNull("exp")
+            if (!payload.hasNonNull("sub")
+                    || !payload.hasNonNull("exp")
                     || payload.get("exp").asLong() <= clock.instant().getEpochSecond()) {
                 throw new InvalidTokenException();
             }
@@ -81,7 +95,8 @@ public class JwtTokenService {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(secret, "HmacSHA256"));
-            return URL_ENCODER.encodeToString(mac.doFinal(value.getBytes(StandardCharsets.US_ASCII)));
+            return URL_ENCODER.encodeToString(
+                    mac.doFinal(value.getBytes(StandardCharsets.US_ASCII)));
         } catch (Exception exception) {
             throw new IllegalStateException("Unable to sign access token", exception);
         }
@@ -93,6 +108,5 @@ public class JwtTokenService {
         return bytes;
     }
 
-    public static class InvalidTokenException extends RuntimeException {
-    }
+    public static class InvalidTokenException extends RuntimeException {}
 }

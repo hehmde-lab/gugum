@@ -10,7 +10,7 @@ Use Docker Compose v2, Node.js 22.13 or later in the 22.x series and npm. Start 
 
 ### 1. Configure the services
 
-Copy [.env.example](.env.example) to an ignored `.env`. Replace every placeholder. Choose a random `GUGUM_JWT_SECRET` of at least 32 characters, an owner email and a password of at least 12 characters. Use separate passwords for the PostgreSQL administrator, application role and Silo.
+Copy [.env.example](.env.example) to an ignored `.env`. Replace every placeholder. In an existing file, remove the `GUGUM_` prefix from the JWT secret and both owner variables. Choose a random `JWT_SECRET` of at least 32 characters, an owner email and a password of at least 12 characters. Use separate passwords for the PostgreSQL administrator, application role and Silo.
 
 Use the checked-in [local override](compose.local.yaml) for development. It clears the gateway prefix so signed reads go directly to Silo. Keep credentials in the ignored `.env`.
 
@@ -61,8 +61,8 @@ flowchart LR
 | Component | Responsibility |
 | --- | --- |
 | [Frontend](frontend/) | React 18, TypeScript and Vite. [Nginx](frontend/nginx.conf) serves the production bundle on port 8080 as UID 101. The shared gateway handles API and media traffic. |
-| [Backend](backend/) | Java 21, Spring Boot 3.4 and Spring Security. The [runtime image](backend/Dockerfile) includes FFmpeg for previews. Port 8080 serves the API and health probes. |
-| [Migrations](backend/src/main/resources/db/migration/) | Flyway manages `family_service`. Hibernate validates the schema. Compose uses PostgreSQL 16. The platform supplies its shared PostgreSQL server. |
+| [Backend](backend/) | Java 21, Spring Boot 3.4 and Spring Security. The [runtime image](backend/Dockerfile) runs as UID and GID 10001. FFmpeg writes previews under `/tmp`. Port 8080 serves the API and health probes. |
+| [Migrations](backend/src/main/resources/db/migration/) | Flyway manages the schema and Hibernate validates it. Compose uses `family_service` on PostgreSQL 16. The platform chart derives the database name `gugum` from the app name. |
 | [Deployment values](platform-values.yaml) | Component images, resources, probes, runtime configuration, storage requests and gateway registration. |
 
 ### Accounts and collection access
@@ -83,7 +83,7 @@ A collection contains albums and memories. Each new memory needs an album ID. Th
 1. The browser creates a memory and requests an asset with filename, MIME type and byte count. The backend accepts images and videos up to 5 GiB by default and records `PENDING_UPLOAD`.
 2. The browser sends an authenticated `PUT` to the API upload path with exactly that `Content-Length`. Chunked transfer encoding is rejected. The backend streams to a new server-generated key and marks the asset `READY`. Three uploads can run per backend instance. Completion checks the resulting state.
 3. After commit, FFmpeg workers generate private 480 px and 1280 px WebP previews or video posters. Browsing uses small previews. Opening a memory requests an original. Missing previews do not prevent access to originals.
-4. After checking access, the backend signs reads for the matching configured host. Links last 15 minutes by default. The gateway removes only `/media` before Silo validates the signature. ZIP downloads stream through the backend.
+4. After checking access, the backend signs reads for the matching configured host. Links last 15 minutes by default. The gateway removes only `/signed-media/gugum` before Silo validates the signature. ZIP downloads stream through the backend.
 5. Deleting a memory hides it for seven days and retains its memberships. Contributors can restore it before expiry or permanently remove it. Hourly cleanup purges expired memories. Permanent deletion removes known objects before their metadata.
 
 Hourly cleanup also removes managed pending records older than 24 hours. Legacy pending records are preserved. Reliable orphan-object reconciliation, retry and cancellation are [planned](docs/backlog.md).
@@ -108,18 +108,19 @@ Paths below are relative to `/api` locally or `/gugum/api` through the gateway. 
 
 ## Configuration
 
-See [base settings](backend/src/main/resources/application.properties), [Kubernetes settings](backend/src/main/resources/application-k8s.properties) and [platform settings](backend/src/main/resources/application-platform.properties). Compose selects `k8s`. The application chart selects `k8s,platform`.
+See [base settings](backend/src/main/resources/application.properties), [Kubernetes settings](backend/src/main/resources/application-k8s.properties) and [platform settings](backend/src/main/resources/application-platform.properties). Compose selects `k8s`. The backend selects `k8s,platform` in [its config block](platform-values.yaml). The chart supplies the [standard environment variables](https://github.com/hehmde-lab/agent-team/blob/main/docs/organization/platform-contract.md#runtime-interface) only to the backend. The frontend needs none.
 
 | Input | Effect |
 | --- | --- |
-| `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | PostgreSQL connection for Flyway and the API |
-| `GUGUM_JWT_TTL_SECONDS` | Local token lifetime, default 3600 |
-| `GUGUM_MEDIA_S3_ENDPOINT`, `GUGUM_MEDIA_BUCKET` | Internal S3 endpoint and private bucket |
-| `GUGUM_MEDIA_PUBLIC_ENDPOINTS`, `GUGUM_MEDIA_PUBLIC_PATH_PREFIX` | Allowed browser origins and path added after signing |
-| `GUGUM_MEDIA_MAX_UPLOAD_BYTES`, `GUGUM_MEDIA_URL_EXPIRY_SECONDS` | Maximum upload bytes and signed read lifetime, default 5368709120 and 900 |
-| `GUGUM_MEDIA_PREVIEW_WORKER_COUNT`, `GUGUM_MEDIA_PREVIEW_MAX_SOURCE_BYTES` | Two workers by default, range 1–4. Originals above 1 GiB skip preview processing by default. |
-| `GUGUM_PUBLIC_ORIGIN`, `GUGUM_LOGOUT_URL` | Exact platform HTTPS origin without a trailing slash and the Authentik sign-out URL |
-| `GUGUM_BOOTSTRAP_OWNER_SUBJECT` | Protected platform administrator UID, 64 lowercase hexadecimal characters |
+| `POSTGRES_URL`, `POSTGRES_USERNAME`, `POSTGRES_PASSWORD` | PostgreSQL URI without the JDBC prefix and restricted credentials for Flyway and the API |
+| `JWT_TTL_SECONDS` | Local token lifetime, default 3600 |
+| `SILO_ENDPOINT`, `SILO_BUCKET` | Internal S3 endpoint and private bucket |
+| `SILO_ACCESS_KEY`, `SILO_SECRET_KEY` | Silo credentials for that bucket |
+| `MEDIA_PUBLIC_ENDPOINTS`, `MEDIA_PUBLIC_PATH_PREFIX` | Allowed browser origins and path added after signing |
+| `MEDIA_MAX_UPLOAD_BYTES`, `MEDIA_URL_EXPIRY_SECONDS` | Maximum upload bytes and signed read lifetime, default 5368709120 and 900 |
+| `MEDIA_PREVIEW_WORKER_COUNT`, `MEDIA_PREVIEW_MAX_SOURCE_BYTES` | Two workers by default, range 1–4. Originals above 1 GiB skip preview processing by default. |
+| `PUBLIC_ORIGIN`, `LOGOUT_URL` | Exact platform HTTPS origin without a trailing slash and the Authentik sign-out URL |
+| `BOOTSTRAP_OWNER_SUBJECT` | Protected platform administrator UID, 64 lowercase hexadecimal characters |
 
 ## Tests
 
@@ -138,11 +139,16 @@ Use the [organization contract](https://github.com/hehmde-lab/agent-team/blob/ma
 
 ### Gugum release inputs
 
-- Run [Publish Gugum images](.github/workflows/publish-images.yml) on `main`. Check the repository, release ID, source SHA, ARM64 images and scan reports. Supply `components.backend.image.digest` and `components.frontend.image.digest` from the same verified `release.json` in the `release-manifest` artifact.
-- Supply the real HTTPS origin without a path, port or trailing slash for both `applicationConfig.data.GUGUM_PUBLIC_ORIGIN` and `applicationConfig.data.GUGUM_MEDIA_PUBLIC_ENDPOINTS`. Set `applicationConfig.data.GUGUM_LOGOUT_URL` to that origin plus `/outpost.goauthentik.io/sign_out`. Override the example host at deployment time.
-- Check the protected owner UID, `gugum-admins` and `gugum-users`. The declaration requests automatic reconciliation. For a fresh gateway with no platform reconciler, override `gateway.automaticReconciliation=false` during the initial closed registration. Follow the [gateway controls](https://github.com/hehmde-lab/home-platform/blob/main/helm/home-platform/AUTHORIZATION.md) before enabling automatic verification. Activate only after a successful closed automatic revision and operator approval. For an unchanged live registration use [routine updates](https://github.com/hehmde-lab/agent-team/blob/main/docs/organization/application-onboarding.md#routine-updates).
+Use an application chart that supports `gateway.routes.paths`. The `/` route serves the frontend at `/gugum`. The more specific `/api` route forwards `/gugum/api/…` to the backend as `/api/…`. Both require `gugum-users` membership. Signed media goes directly to Silo through the separate `/signed-media/gugum` route.
 
-Check member and nonmember behavior on `/gugum` and `/gugum/api/auth/me`, logout, spoofed identity rejection and denial of direct access. Test an upload with CSRF protection and a known length. Check buffering, body limits and idle timeouts for large uploads. The backend's 30-minute elapsed-time check cannot interrupt a stalled read. Verify signed `/media` reads, rejection of unsigned and expired links, previews, ZIP streaming and trash recovery.
+Use a backend image built with `USER 10001:10001` before enabling the chart's non-root default. The frontend already declares UID 101. Keep each image's UID when deploying or rolling back.
+
+- Run [Publish Gugum images](.github/workflows/publish-images.yml) on `main`. Check the repository, release ID, source SHA, ARM64 images and scan reports. Supply `components.backend.image.digest` and `components.frontend.image.digest` from the same verified `release.json` in the `release-manifest` artifact.
+- For a first install, review the latest successful publication and scans before running `scripts/setup-application.sh register --app gugum --latest-release hehmde-lab/gugum` from the Home Platform checkout. Confirm the selected release matches the reviewed one. Follow the [platform setup guide](https://github.com/hehmde-lab/home-platform/blob/main/docs/application-chart.md#deploy-a-protected-application) for prerequisites and access verification.
+- The setup script discovers the shared HTTPS portal origin. The chart derives the public origin, logout URL and signed media path from the gateway and release name. Use a chart and backend image that both support `config.uses`.
+- Check the protected owner UID, `gugum-admins` and `gugum-users`. The setup script requires a ready platform reconciler. Follow the [gateway controls](https://github.com/hehmde-lab/home-platform/blob/main/helm/home-platform/AUTHORIZATION.md) and run `scripts/setup-application.sh activate --app gugum` only after a successful closed automatic revision and operator approval. For an unchanged live registration use [routine updates](https://github.com/hehmde-lab/agent-team/blob/main/docs/organization/application-onboarding.md#routine-updates).
+
+Check member and nonmember behavior on `/gugum` and `/gugum/api/auth/me`, logout, spoofed identity rejection and denial of direct access. Test an upload with CSRF protection and a known length. Check buffering, body limits and idle timeouts for large uploads. The backend's 30-minute elapsed-time check cannot interrupt a stalled read. Verify signed `/signed-media/gugum` reads, rejection of unsigned and expired links, previews, ZIP streaming and trash recovery.
 
 ## Troubleshooting
 

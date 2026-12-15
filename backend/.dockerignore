@@ -2,3 +2,10 @@
 build/
 src/test/
 *.log
+.env
+.env.*
+.git/
+.idea/
+.vscode/
+*.pem
+*.key

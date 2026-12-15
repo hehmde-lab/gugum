@@ -1,19 +1,19 @@
 package com.gugum.familyservice.media;
 
-import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.GetObjectArgs;
+import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.MinioClient;
-import io.minio.StatObjectArgs;
-import io.minio.RemoveObjectArgs;
 import io.minio.PutObjectArgs;
+import io.minio.RemoveObjectArgs;
+import io.minio.StatObjectArgs;
 import io.minio.http.Method;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.InputStream;
 import java.net.URI;
-import java.util.concurrent.TimeUnit;
-import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.Locale;
-import java.io.InputStream;
-import jakarta.servlet.http.HttpServletRequest;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -28,7 +28,8 @@ public class S3MediaStorage implements MediaStorage {
     private final int urlExpirySeconds;
     private final String publicPathPrefix;
 
-    public S3MediaStorage(@Value("${app.media.s3.endpoint}") String endpoint,
+    public S3MediaStorage(
+            @Value("${app.media.s3.endpoint}") String endpoint,
             @Value("${app.media.s3.public-endpoints}") String publicEndpoints,
             @Value("${app.media.s3.public-path-prefix:}") String publicPathPrefix,
             @Value("${app.media.s3.access-key}") String accessKey,
@@ -36,7 +37,8 @@ public class S3MediaStorage implements MediaStorage {
             @Value("${app.media.s3.bucket}") String bucket,
             @Value("${app.media.url-expiry-seconds:900}") int urlExpirySeconds) {
         if (accessKey.isBlank() || secretKey.isBlank()) {
-            throw new IllegalStateException("GUGUM_MEDIA_ACCESS_KEY and GUGUM_MEDIA_SECRET_KEY must be configured");
+            throw new IllegalStateException(
+                    "SILO_ACCESS_KEY and SILO_SECRET_KEY must be configured");
         }
         this.internalClient = client(endpoint, accessKey, secretKey);
         this.originClients = configuredOrigins(publicEndpoints, accessKey, secretKey);
@@ -54,8 +56,12 @@ public class S3MediaStorage implements MediaStorage {
     @Override
     public String createDownloadUrl(String objectKey, String filename) {
         String safeFilename = filename.replaceAll("[\\r\\n\\\"]", "_");
-        return presigned(Method.GET, objectKey,
-                Map.of("response-content-disposition", "attachment; filename=\"" + safeFilename + "\""));
+        return presigned(
+                Method.GET,
+                objectKey,
+                Map.of(
+                        "response-content-disposition",
+                        "attachment; filename=\"" + safeFilename + "\""));
     }
 
     @Override
@@ -66,7 +72,8 @@ public class S3MediaStorage implements MediaStorage {
     @Override
     public InputStream open(String objectKey) {
         try {
-            return internalClient.getObject(GetObjectArgs.builder().bucket(bucket).object(objectKey).build());
+            return internalClient.getObject(
+                    GetObjectArgs.builder().bucket(bucket).object(objectKey).build());
         } catch (Exception exception) {
             throw new MediaStorageException("Unable to read media", exception);
         }
@@ -75,8 +82,11 @@ public class S3MediaStorage implements MediaStorage {
     @Override
     public void put(String objectKey, InputStream content, long sizeBytes, String contentType) {
         try {
-            internalClient.putObject(PutObjectArgs.builder().bucket(bucket).object(objectKey)
-                    .stream(content, sizeBytes, -1).contentType(contentType).build());
+            internalClient.putObject(
+                    PutObjectArgs.builder().bucket(bucket).object(objectKey).stream(
+                                    content, sizeBytes, -1)
+                            .contentType(contentType)
+                            .build());
         } catch (Exception exception) {
             throw new MediaStorageException("Unable to store generated media preview", exception);
         }
@@ -85,7 +95,9 @@ public class S3MediaStorage implements MediaStorage {
     @Override
     public StoredObject stat(String objectKey) {
         try {
-            var object = internalClient.statObject(StatObjectArgs.builder().bucket(bucket).object(objectKey).build());
+            var object =
+                    internalClient.statObject(
+                            StatObjectArgs.builder().bucket(bucket).object(objectKey).build());
             return new StoredObject(object.size(), object.contentType());
         } catch (Exception exception) {
             throw new MediaStorageException("Unable to read uploaded media", exception);
@@ -95,7 +107,8 @@ public class S3MediaStorage implements MediaStorage {
     @Override
     public void delete(String objectKey) {
         try {
-            internalClient.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(objectKey).build());
+            internalClient.removeObject(
+                    RemoveObjectArgs.builder().bucket(bucket).object(objectKey).build());
         } catch (Exception exception) {
             throw new MediaStorageException("Unable to delete media", exception);
         }
@@ -105,15 +118,19 @@ public class S3MediaStorage implements MediaStorage {
         return presigned(method, objectKey, Map.of());
     }
 
-    private String presigned(Method method, String objectKey, Map<String, String> extraQueryParams) {
+    private String presigned(
+            Method method, String objectKey, Map<String, String> extraQueryParams) {
         try {
-            String signedUrl = publicClientForRequest().getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
-                    .method(method)
-                    .bucket(bucket)
-                    .object(objectKey)
-                    .extraQueryParams(extraQueryParams)
-                    .expiry(urlExpirySeconds, TimeUnit.SECONDS)
-                    .build());
+            String signedUrl =
+                    publicClientForRequest()
+                            .getPresignedObjectUrl(
+                                    GetPresignedObjectUrlArgs.builder()
+                                            .method(method)
+                                            .bucket(bucket)
+                                            .object(objectKey)
+                                            .extraQueryParams(extraQueryParams)
+                                            .expiry(urlExpirySeconds, TimeUnit.SECONDS)
+                                            .build());
             return publishUnderPrefix(signedUrl, publicPathPrefix);
         } catch (Exception exception) {
             throw new MediaStorageException("Unable to create media access URL", exception);
@@ -121,31 +138,38 @@ public class S3MediaStorage implements MediaStorage {
     }
 
     private MinioClient publicClientForRequest() {
-        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) {
+        if (!(RequestContextHolder.getRequestAttributes()
+                instanceof ServletRequestAttributes attributes)) {
             return publicUrlClient;
         }
         HttpServletRequest request = attributes.getRequest();
         String host = request.getHeader("Host");
-        MinioClient selected = host == null ? null : originClients.get(host.toLowerCase(Locale.ROOT));
+        MinioClient selected =
+                host == null ? null : originClients.get(host.toLowerCase(Locale.ROOT));
         if (selected == null) {
             throw new IllegalArgumentException("Request host is not an allowed media origin");
         }
         return selected;
     }
 
-    private static Map<String, MinioClient> configuredOrigins(String configured, String accessKey, String secretKey) {
+    private static Map<String, MinioClient> configuredOrigins(
+            String configured, String accessKey, String secretKey) {
         if (configured == null || configured.isBlank()) {
-            throw new IllegalArgumentException("At least one media public endpoint must be configured");
+            throw new IllegalArgumentException(
+                    "At least one media public endpoint must be configured");
         }
         Map<String, MinioClient> origins = new LinkedHashMap<>();
         for (String item : configured.split(",", -1)) {
             String endpoint = item.trim();
             URI uri = URI.create(endpoint);
             if (!("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))
-                    || uri.getHost() == null || uri.getRawUserInfo() != null
-                    || uri.getRawQuery() != null || uri.getRawFragment() != null
+                    || uri.getHost() == null
+                    || uri.getRawUserInfo() != null
+                    || uri.getRawQuery() != null
+                    || uri.getRawFragment() != null
                     || (uri.getRawPath() != null && !uri.getRawPath().isEmpty())) {
-                throw new IllegalArgumentException("Media public endpoints must be absolute HTTP(S) origins without paths");
+                throw new IllegalArgumentException(
+                        "Media public endpoints must be absolute HTTP(S) origins without paths");
             }
             String authority = uri.getRawAuthority().toLowerCase(Locale.ROOT);
             if (origins.putIfAbsent(authority, client(endpoint, accessKey, secretKey)) != null) {
@@ -164,9 +188,9 @@ public class S3MediaStorage implements MediaStorage {
     }
 
     /**
-     * Signs the path Silo receives, then exposes it beneath the shared site's media route.
-     * The ingress must remove this prefix and preserve the original Host header before forwarding
-     * the request to Silo; otherwise the S3 signature will not validate.
+     * Signs the path Silo receives, then exposes it beneath the shared site's media route. The
+     * ingress must remove this prefix and preserve the original Host header before forwarding the
+     * request to Silo; otherwise the S3 signature will not validate.
      */
     static String publishUnderPrefix(String signedUrl, String publicPathPrefix) {
         if (publicPathPrefix.isEmpty()) {
@@ -177,7 +201,11 @@ public class S3MediaStorage implements MediaStorage {
         if (uri.getScheme() == null || uri.getRawAuthority() == null || uri.getRawPath() == null) {
             throw new IllegalArgumentException("Signed media URL must be an absolute URL");
         }
-        return uri.getScheme() + "://" + uri.getRawAuthority() + publicPathPrefix + uri.getRawPath()
+        return uri.getScheme()
+                + "://"
+                + uri.getRawAuthority()
+                + publicPathPrefix
+                + uri.getRawPath()
                 + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery());
     }
 
