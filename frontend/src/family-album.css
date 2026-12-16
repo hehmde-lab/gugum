@@ -521,7 +521,7 @@
   }
 }
 .memory-list {
-  max-width: 620px;
+  max-width: clamp(620px, 50cqw, 720px);
   margin-inline: auto;
 }
 .memory-update {

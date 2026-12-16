@@ -1,20 +1,20 @@
 body:has(.workspace) {
-  background: #ede2d2;
+  background:
+    radial-gradient(circle at 8% 4rem, #dfe5fdcc, transparent 28rem),
+    radial-gradient(circle at 94% 13rem, #ffdfbdad, transparent 28rem), var(--paper);
 }
 
 .workspace {
   --line: color-mix(in srgb, var(--ink) 24%, transparent);
   container: gu / inline-size;
-  width: min(100%, 1120px);
+  width: min(100%, 96rem);
   min-height: 100vh;
   margin-inline: auto;
   color: var(--ink);
-  background: var(--paper);
-  box-shadow: 0 0 24px #4b2e2012;
   font: 14px/1.4 var(--sans);
 }
 .family-shell {
-  --section-inset: 1.8cqw;
+  --section-inset: min(1.8cqw, 20px);
   padding: 0 2cqw 28px;
 }
 .albums-section,
@@ -28,14 +28,14 @@ body:has(.workspace) {
   --hot: #5c4294;
   --wash: #daddee;
   color: #36315f;
-  background: #edeef8;
+  background: linear-gradient(150deg, #e6e9fa, #f5f3fc);
   border-color: #d6d9ef;
 }
 .memory-feed {
   --soft: #714937;
   color: #492d29;
   margin-top: 16px;
-  background: #fceddc;
+  background: linear-gradient(155deg, #fff5e8, #fae5ce);
   border-color: #edd6bf;
 }
 .family-mast,
@@ -50,7 +50,14 @@ body:has(.workspace) {
   position: relative;
   z-index: 6;
   min-height: 78px;
-  margin-inline: var(--section-inset);
+  padding-inline: var(--section-inset);
+}
+@container gu (min-width: 851px) {
+  .family-mast,
+  .albums-section {
+    max-width: min(90%, 67.5rem);
+    margin-inline: auto;
+  }
 }
 :is(.family-mast, .feed-tabs, .selection-tools) button {
   display: inline-flex;
