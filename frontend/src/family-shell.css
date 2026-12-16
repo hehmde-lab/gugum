@@ -1,9 +1,14 @@
+body:has(.workspace) {
+  background:
+    radial-gradient(ellipse 80% 38rem at top left, #f8dece, transparent),
+    linear-gradient(to bottom right, #fff0d5, var(--paper) 48%, #f9e4ca);
+}
+
 .workspace {
   container: gu / inline-size;
   width: min(100%, 1120px);
   margin-inline: auto;
   color: var(--ink);
-  background: var(--paper);
   font: 14px/1.4 var(--sans);
 }
 .family-shell {
