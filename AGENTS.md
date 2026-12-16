@@ -3,6 +3,7 @@
 Follow the [shared team instructions](https://github.com/hehmde-lab/agent-team/blob/main/AGENTS.md) and applicable skills. Read the relevant sections for the task.
 
 - Product behavior and UI → the affected [user story](docs/user-stories.md) and implementation.
+- UI design, implementation and review → [Gugum design brief](docs/ui-design.md).
 - API, authorization and data → [architecture](README.md#architecture), [API](README.md#api-overview) and relevant tests.
 - Planning or a reported issue → the corresponding [backlog item](docs/backlog.md).
 - Shared services, provisioning, identity, networking or release → [platform contract](https://github.com/hehmde-lab/agent-team/blob/main/docs/organization/platform-contract.md), [deployment values](platform-values.yaml) and [release inputs](README.md#deploy-to-home-platform).
