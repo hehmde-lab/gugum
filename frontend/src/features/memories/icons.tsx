@@ -35,8 +35,9 @@ export function EraserIcon() {
 export function DeletedMemoriesIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M5 6l1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13" />
-      <path d="M12 16.7c-1-.8-3.5-2.6-3.5-4.3a1.9 1.9 0 0 1 3.5-1.1 1.9 1.9 0 0 1 3.5 1.1c0 1.7-2.5 3.5-3.5 4.3Z" />
+      <path d="M7 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5" />
+      <circle cx="7.5" cy="10" r="1.3" />
+      <path d="m3 18 5-4 4 3 4-4 5 5M22 11a6 6 0 0 0-6-6h-5m4-4-4 4 4 4" />
     </svg>
   );
 }
