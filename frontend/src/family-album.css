@@ -52,10 +52,21 @@
 }
 .album-page-controls {
   color: var(--soft);
-  font-size: 12px;
+  font-size: 13px;
+  gap: 8px;
 }
 .album-page-controls button {
-  font: 24px var(--ser);
+  font: 600 24px/1 var(--sans);
+  border-radius: 50%;
+}
+.album-page-controls button:enabled {
+  color: var(--hot);
+  background: var(--print);
+  border: 1px solid var(--line);
+}
+.album-page-controls button:enabled:hover {
+  border-color: currentColor;
+  background: var(--wash);
 }
 .album-page-controls button:disabled {
   cursor: default;
@@ -508,7 +519,7 @@
   }
 }
 .memory-list {
-  max-width: 520px;
+  max-width: 620px;
   margin-inline: auto;
 }
 .memory-update {
