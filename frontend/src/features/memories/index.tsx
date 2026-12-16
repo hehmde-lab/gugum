@@ -3,7 +3,7 @@ import { Memory, Session } from '../../api';
 import { SavedNavigation } from '../../shared/navigation';
 import { useSelection } from './feed/useSelection';
 import { MemoryFeed } from './feed/MemoryFeed';
-import { CollectionActions, CollectionLayout } from './CollectionLayout';
+import { CollectionLayout } from './CollectionLayout';
 import { useCollectionNavigation } from './useCollectionNavigation';
 import { FocusedMemory } from './viewer/FocusedMemory';
 
@@ -154,17 +154,13 @@ export function Workspace({
       <CollectionLayout
         session={session}
         onLogout={onLogout}
+        onRefresh={() => selected && revalidateVisibleData(selected.id)}
         navigation={navigation}
         setActiveDialog={setActiveDialog}
         error={error}
       >
         {selected && (
           <>
-            <CollectionActions
-              selected={selected}
-              setActiveDialog={setActiveDialog}
-              onUpload={openUpload}
-            />
             <AlbumBrowser
               selected={selected}
               albumData={albumData}
@@ -179,6 +175,8 @@ export function Workspace({
             />
             <MemoryFeed
               selected={selected}
+              onUpload={openUpload}
+              onOpenTrash={() => setActiveDialog('DELETED_MEMORIES')}
               navigation={navigation}
               cache={cache}
               feed={feed}
@@ -195,7 +193,7 @@ export function Workspace({
         {...dialogProps}
         {...albumChanges}
         albums={albums}
-        albumSummaryPage={albumSummaryPage}
+        dropAlbums={albumData.isMobile ? cache.mobileAlbumItems : albumSummaryPage.items}
         bulkAlbumTargetId={bulkAlbumTargetId}
         setBulkAlbumTargetId={setBulkAlbumTargetId}
         bulkAlbumOperation={bulkAlbumOperation}
@@ -210,6 +208,7 @@ export function Workspace({
       />
       <FocusedMemory
         viewer={viewer}
+        selectedAlbumId={selectedAlbumId}
         albums={albums}
         memoryView={navigation.memoryView}
         allMemories={allMemories}

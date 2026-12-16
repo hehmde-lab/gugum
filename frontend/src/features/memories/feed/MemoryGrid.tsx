@@ -24,7 +24,7 @@ export function MemoryGrid({
   canDelete: boolean;
   onDelete: (memory: Memory) => void;
   selectedMemoryIds: Set<number>;
-  onToggleSelection: (memoryId: number) => void;
+  onToggleSelection: (memoryId: number, asset?: Asset) => void;
   onDragMemory?: (memory: Memory) => void;
   hasMore?: boolean;
   loadingMore?: boolean;
@@ -78,6 +78,9 @@ export function MemoryGrid({
     if (!grid) return;
 
     const handleWheelEvent = (event: WheelEvent) => {
+      if (event.ctrlKey || !event.deltaY) return;
+      const atEnd = grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 1;
+      if (event.deltaY > 0 ? atEnd : grid.scrollTop <= 0) return;
       event.preventDefault();
       const direction = event.deltaY > 0 ? 1 : -1;
       scrollByPage(direction, 'auto');
@@ -184,7 +187,7 @@ export function MemoryGrid({
             onDownload={onDownload}
             onDelete={canDelete ? () => onDelete(memory) : undefined}
             selected={selectedMemoryIds.has(memory.id)}
-            onToggleSelection={() => onToggleSelection(memory.id)}
+            onToggleSelection={() => onToggleSelection(memory.id, asset)}
             draggable={canDelete}
             onDragStart={() => onDragMemory?.(memory)}
           />

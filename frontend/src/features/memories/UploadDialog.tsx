@@ -46,7 +46,7 @@ export function UploadDialog({
   setMemoryAlbumChoice,
 }: DialogProps & {
   albums: Album[];
-  loadAlbums: (collectionId: number) => Promise<void>;
+  loadAlbums: (collectionId: number) => Promise<Album[]>;
   revalidateVisibleData: (collectionId: number) => void;
   loadMemories: (collectionId: number, preserveError?: boolean) => Promise<void>;
   setSelectedAlbumId: (id: number) => void;

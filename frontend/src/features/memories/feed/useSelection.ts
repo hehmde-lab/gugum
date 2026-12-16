@@ -1,21 +1,32 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { api, Memory, Asset } from '../../../api';
 import { Navigation } from '../useCollectionNavigation';
 import { BrowseCache } from '../useBrowseCache';
 import { useAlbums } from '../albums/useAlbums';
 import { DialogProps } from '../dialogs';
 export function useSelection(
-  { selected, selectedAlbumId, selectedCollectionId }: Navigation,
-  { previewItems }: BrowseCache,
-  { albums, loadAlbums }: ReturnType<typeof useAlbums>,
+  { selected, selectedAlbumId, selectedCollectionId, memoryView, mediaTypeFilter }: Navigation,
+  { previewItems, error }: BrowseCache,
+  { loadAlbums }: ReturnType<typeof useAlbums>,
   { session, setError, setActiveDialog, handleRequestError }: DialogProps,
 ) {
   const [bulkAlbumTargetId, setBulkAlbumTargetId] = useState(0);
   const [bulkAlbumOperation, setBulkAlbumOperation] = useState<'ADD' | 'MOVE'>('ADD');
   const [selectedMemoryIds, setSelectedMemoryIds] = useState<Set<number>>(new Set());
-  useEffect(() => {
+  const pending = useRef<AbortController>();
+  const selectedAssets = useRef(new Map<number, string>());
+  const clearSelection = useCallback(() => {
+    pending.current?.abort();
+    selectedAssets.current.clear();
     setSelectedMemoryIds(new Set());
-  }, [selectedCollectionId]);
+  }, []);
+  useEffect(() => {
+    clearSelection();
+    return () => pending.current?.abort();
+  }, [clearSelection, selectedCollectionId, selectedAlbumId, mediaTypeFilter, memoryView]);
+  useEffect(() => {
+    if (error && !previewItems.length) clearSelection();
+  }, [clearSelection, error, previewItems.length]);
   const selectedDownloadCount = new Set(
     previewItems
       .filter(
@@ -25,7 +36,10 @@ export function useSelection(
       )
       .map((item) => item.memory.id),
   ).size;
-  function toggleMemorySelection(memoryId: number) {
+  function toggleMemorySelection(memoryId: number, asset?: Asset) {
+    pending.current?.abort();
+    if (asset && !selectedMemoryIds.has(memoryId)) selectedAssets.current.set(memoryId, asset.id);
+    else selectedAssets.current.delete(memoryId);
     setSelectedMemoryIds((current) => {
       const next = new Set(current);
       if (next.has(memoryId)) next.delete(memoryId);
@@ -35,27 +49,43 @@ export function useSelection(
   }
   async function selectCurrentAlbumMemories() {
     if (!selected || selectedAlbumId === undefined) return;
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
     try {
-      setSelectedMemoryIds(
-        new Set(
-          await api.listAlbumMemorySelection(session.accessToken, selected.id, selectedAlbumId),
-        ),
+      const ids = await api.listAlbumMemorySelection(
+        session.accessToken,
+        selected.id,
+        selectedAlbumId,
+        request.signal,
       );
+      if (!request.signal.aborted) setSelectedMemoryIds(new Set(ids));
     } catch (reason) {
-      handleRequestError(reason, 'Не вдалося вибрати спогади з цього альбому.');
+      if (!request.signal.aborted)
+        handleRequestError(reason, 'Не вдалося вибрати спогади з цього альбому.');
     }
   }
   function requestSelectedMemoriesDeletion() {
-    if (selectedMemoryIds.size > 0) setActiveDialog('DELETE_MEMORIES');
+    if (!selected?.canContribute || !selectedMemoryIds.size) return;
+    pending.current?.abort();
+    setActiveDialog('DELETE_MEMORIES');
   }
   async function requestBulkAlbumMembership() {
-    if (selectedMemoryIds.size === 0) return;
-    if (selected) await loadAlbums(selected.id);
-    const firstNamedAlbum = albums.find((album) => !album.noAlbum);
-    setBulkAlbumTargetId(firstNamedAlbum?.id ?? 0);
-    setBulkAlbumOperation(firstNamedAlbum ? 'ADD' : 'MOVE');
-    setError(undefined);
-    setActiveDialog('BULK_ALBUM_MEMBERSHIP');
+    if (!selected?.canContribute || selectedMemoryIds.size === 0) return;
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
+    try {
+      const fresh = await loadAlbums(selected.id, request.signal);
+      if (request.signal.aborted) return;
+      const firstNamedAlbum = fresh.find((album) => !album.noAlbum);
+      setBulkAlbumTargetId(firstNamedAlbum?.id ?? 0);
+      setBulkAlbumOperation(firstNamedAlbum ? 'ADD' : 'MOVE');
+      setError(undefined);
+      setActiveDialog('BULK_ALBUM_MEMBERSHIP');
+    } catch (reason) {
+      if (!request.signal.aborted) handleRequestError(reason, 'Не вдалося завантажити альбоми.');
+    }
   }
   function downloadSelectedMemories() {
     if (!selected || selectedDownloadCount === 0) return;
@@ -85,6 +115,8 @@ export function useSelection(
     bulkAlbumOperation,
     setBulkAlbumOperation,
     selectedMemoryIds,
+    clearSelection,
+    getSelectedAssetId: (id: number) => selectedAssets.current.get(id),
     setSelectedMemoryIds,
     selectedDownloadCount,
     toggleMemorySelection,

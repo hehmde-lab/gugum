@@ -6,7 +6,8 @@ import { previewAsset, browseUrl } from '../previews';
 import type { ViewerProps } from './MemoryViewer';
 export function ViewerMedia({
   memory,
-  memories,
+  previousMemory,
+  nextMemory,
   activeAsset,
   selectedAssetId,
   onSelectMemory,
@@ -14,7 +15,12 @@ export function ViewerMedia({
   onOriginalLoaded,
   onRefreshAsset,
   immersiveView,
-}: ViewerProps & { activeAsset?: Asset; immersiveView: boolean }) {
+}: ViewerProps & {
+  activeAsset?: Asset;
+  immersiveView: boolean;
+  previousMemory?: ViewerProps['memory'];
+  nextMemory?: ViewerProps['memory'];
+}) {
   const {
     imageZoom,
     imagePan,
@@ -33,12 +39,6 @@ export function ViewerMedia({
     originalImageLoadNotified.current = false;
     setOriginalImageLoaded(false);
   }, [memory.id, selectedAssetId, activeAsset?.viewUrl]);
-  const selectedMemoryIndex = memories.findIndex((candidate) => candidate.id === memory.id);
-  const previousMemory = selectedMemoryIndex > 0 ? memories[selectedMemoryIndex - 1] : undefined;
-  const nextMemory =
-    selectedMemoryIndex >= 0 && selectedMemoryIndex < memories.length - 1
-      ? memories[selectedMemoryIndex + 1]
-      : undefined;
   const { activeMediaClassName, activeMediaStyle, swipeHandlers } = useMemorySwipe(
     touchPoints,
     imageZoom,
@@ -131,26 +131,6 @@ export function ViewerMedia({
             <span />
           )}
         </div>
-      )}
-      {previousMemory && (
-        <button
-          type="button"
-          className="memory-viewer-nav previous"
-          onClick={() => onSelectMemory(previousMemory, previewAsset(previousMemory))}
-          aria-label="Попередній спогад"
-        >
-          ‹
-        </button>
-      )}
-      {nextMemory && (
-        <button
-          type="button"
-          className="memory-viewer-nav next"
-          onClick={() => onSelectMemory(nextMemory, previewAsset(nextMemory))}
-          aria-label="Наступний спогад"
-        >
-          ›
-        </button>
       )}
     </div>
   );

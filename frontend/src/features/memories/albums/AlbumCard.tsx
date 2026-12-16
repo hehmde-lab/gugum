@@ -14,13 +14,15 @@ export function AlbumCard({
 }) {
   const [receivingDrop, setReceivingDrop] = useState(false);
   const isNoAlbum = album.noAlbum;
-  const previews = album.previews;
+  const previews = album.previews.filter((asset) => asset.viewUrl);
   const primary = previews.find((asset) => asset.contentType.startsWith('image/')) ?? previews[0];
+  const inside = previews.filter((asset) => asset !== primary).slice(0, 2);
   return (
     <button
       type="button"
       data-album-id={album.id}
-      className={`${selected || allSelected ? 'album-card selected-album' : 'album-card'}${isNoAlbum ? ' no-album-card' : ''} drop-target${receivingDrop ? ' receiving-drop' : ''}`}
+      className={`album-card${selected ? ' selected-album' : ''}${isNoAlbum ? ' no-album-card' : ''}${receivingDrop ? ' receiving-drop' : ''}`}
+      title={album.name}
       onClick={onOpen}
       aria-pressed={selected || allSelected}
       onDragEnter={(event) => {
@@ -42,26 +44,30 @@ export function AlbumCard({
         window.dispatchEvent(new CustomEvent<Album>('gugum-album-drop', { detail: album }));
       }}
     >
-      <div className="album-cover">
-        <span className="album-folder-tab" aria-hidden="true">
-          {isNoAlbum ? 'БЕЗ АЛЬБОМУ' : 'АЛЬБОМ'}
-        </span>
-        <div className="album-primary">
-          {primary?.viewUrl ? (
-            <img src={primary.viewUrl} alt="" loading="lazy" decoding="async" />
-          ) : (
-            <span>Без медіа</span>
-          )}
-        </div>
-        <div className="album-strip">
-          {previews.slice(1, 5).map((asset) => (
-            <span key={asset.assetId}>
-              {asset.viewUrl && <img src={asset.viewUrl} alt="" loading="lazy" decoding="async" />}
-            </span>
+      <span className="album-cover" aria-hidden="true">
+        <span className="album-pages">
+          {inside.map((asset) => (
+            <img
+              key={asset.assetId}
+              src={asset.viewUrl ?? undefined}
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
           ))}
-        </div>
-        <span className="album-memory-count">{album.activeMemoryCount}</span>
-        {isNoAlbum && <span className="no-album-badge">Вільні спогади</span>}
+        </span>
+        <span className="album-lid">
+          {primary?.viewUrl ? (
+            <span className="album-print">
+              <img src={primary.viewUrl} alt="" loading="lazy" decoding="async" />
+            </span>
+          ) : (
+            <svg viewBox="0 0 48 40" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path d="M5 4h38v24l-8 8H5zM35 36v-8h8M5 28l11-12 10 10 6-6 8 8" />
+              <circle cx="28" cy="12" r="3" />
+            </svg>
+          )}
+        </span>
         <span className="album-letter-slot" aria-hidden="true">
           <svg viewBox="0 0 24 24">
             <path d="M4 7.5h16v10H4z" />
@@ -70,12 +76,16 @@ export function AlbumCard({
           </svg>
           <span>Відпустіть листа тут</span>
         </span>
-      </div>
-      <div className="album-text">
+      </span>
+      <span className="album-text">
+        {(selected || allSelected) && (
+          <svg aria-hidden="true" viewBox="0 0 16 16">
+            <path d="m2 8 4 4 8-9" />
+          </svg>
+        )}
         <strong>{album.name}</strong>
-        <small>Добірка спогадів</small>
-        {selected && <span className="selected-album-label">Переглядаєте цей альбом</span>}
-      </div>
+        <small>{album.activeMemoryCount}</small>
+      </span>
     </button>
   );
 }

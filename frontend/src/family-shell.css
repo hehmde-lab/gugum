@@ -1,0 +1,426 @@
+.workspace {
+  container: gu / inline-size;
+  width: min(100%, 1120px);
+  margin-inline: auto;
+  color: var(--ink);
+  background: var(--paper);
+  font: 14px/1.4 var(--sans);
+}
+.family-shell {
+  padding: 0 3.8cqw 28px;
+}
+.family-mast,
+.feed-tabs,
+.selection-tools,
+.selection-files {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.family-mast,
+.feed-tabs {
+  position: relative;
+  border-bottom: 1px solid var(--line);
+}
+.family-mast {
+  z-index: 6;
+  min-height: 78px;
+  margin-bottom: 16px;
+}
+:is(.family-mast, .feed-tabs, .selection-tools) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font: inherit;
+  line-height: 1.25;
+  text-align: left;
+  color: inherit;
+}
+:is(.family-mast, .feed-tabs, .selection-tools) button:hover:enabled {
+  color: var(--hot);
+  box-shadow: none;
+  transform: none;
+}
+:is(.family-mast, .feed-tabs, .selection-tools) button:focus-visible {
+  outline: 2px solid var(--hot);
+  outline-offset: 1px;
+}
+:is(.family-mast, .feed-tabs, .selection-tools) svg {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.shell-menu {
+  position: relative;
+}
+.account-menu {
+  flex: none;
+}
+.account-menu .menu-trigger {
+  display: flex;
+  min-height: 44px;
+}
+.account-menu img {
+  width: 39px;
+  height: 39px;
+}
+.collection-menu {
+  min-width: 0;
+}
+.collection-menu h1 {
+  margin: 0;
+  font: 500 clamp(22px, 3.4cqw, 34px) / 1.12 var(--ser);
+  color: inherit;
+  letter-spacing: -0.8px;
+}
+.collection-menu .menu-trigger {
+  display: flex;
+  max-width: 100%;
+  min-height: 44px;
+  gap: 8px;
+  line-height: inherit;
+  letter-spacing: inherit;
+}
+.collection-menu .menu-trigger span,
+.feed-tabs [role='tab'] span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.collection-menu .menu-trigger svg {
+  width: 16px;
+  height: 16px;
+  color: var(--soft);
+}
+.family-mast .family-access {
+  flex: none;
+  min-height: 42px;
+  margin-left: auto;
+  color: var(--hot);
+  font-weight: 600;
+}
+.family-access svg {
+  width: 20px;
+  height: 20px;
+}
+.family-access:hover span {
+  text-decoration: underline;
+}
+
+.menu-panel {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 6px);
+  width: min(300px, 100cqw - 2rem);
+  max-height: min(65dvh, 30rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 6px;
+  background: var(--print);
+  box-shadow: 0 5px 24px #21110d25;
+}
+.menu-panel button,
+.account-summary {
+  width: 100%;
+  padding: 12px 10px;
+  justify-content: flex-start;
+  gap: 10px;
+  border-radius: 8px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.menu-panel button span {
+  min-width: 0;
+}
+.menu-panel button:is(:hover, [aria-checked='true']) {
+  background: var(--wash);
+  color: var(--hot);
+}
+.menu-panel small {
+  display: block;
+  color: var(--soft);
+  margin-top: 3px;
+}
+.menu-panel [aria-checked='true'] svg:last-child {
+  margin-left: auto;
+}
+.menu-panel [role='menuitemradio'] + [role='menuitem'] {
+  border-top: 1px solid var(--line);
+  color: var(--hot);
+}
+
+.feed-tabs {
+  z-index: 5;
+  height: 58px;
+  margin: 16px 0 0;
+}
+.feed-tabs [role='tablist'] {
+  display: flex;
+  height: 100%;
+  gap: inherit;
+  min-width: 0;
+  margin-right: auto;
+}
+.feed-tabs [role='tab'] {
+  height: 100%;
+  position: relative;
+  font-size: 15px;
+  font-weight: 550;
+  color: var(--soft);
+}
+.feed-tabs [role='tab']:first-child {
+  flex: none;
+}
+.feed-tabs [aria-selected='true'] {
+  color: var(--hot);
+}
+.feed-tabs [aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  border-bottom: 2.5px solid currentColor;
+}
+.feed-tabs small {
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.feed-tabs .filter-menu {
+  flex: none;
+}
+.filter-menu .menu-trigger {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 0 11px;
+  gap: 8px;
+  min-height: 35px;
+  background: var(--print);
+  font-size: 13px;
+  font-weight: 500;
+}
+.filter-menu .menu-trigger[aria-expanded='true'] {
+  border-color: var(--hot);
+  color: var(--hot);
+}
+.filter-menu .menu-trigger svg:first-child {
+  width: 16px;
+  height: 16px;
+}
+.filter-menu .menu-trigger svg:last-child {
+  width: 14px;
+  height: 14px;
+}
+.filter-menu .menu-panel {
+  right: 0;
+  width: 210px;
+}
+.feed-tabs > button {
+  flex: none;
+  width: 34px;
+  height: 38px;
+  border-radius: 10px;
+  color: var(--soft);
+}
+.feed-tabs > button:hover:enabled {
+  background: var(--wash);
+}
+.feed-tabs > .feed-add {
+  background: var(--solid);
+  color: var(--on);
+  width: 40px;
+  border-radius: 11px;
+}
+.feed-tabs .feed-add:hover:enabled {
+  color: var(--on);
+  background: color-mix(in srgb, var(--solid) 80%, black);
+}
+.feed-add svg {
+  width: 21px;
+  height: 21px;
+}
+.feed-tabs + #memory-results {
+  margin-top: 20px;
+}
+.feed-stale {
+  color: var(--soft);
+}
+
+.selection-tools,
+.selection-files {
+  gap: 9px;
+}
+.selection-tools {
+  flex-wrap: wrap;
+  margin: 11px 0 17px;
+  padding: 5px 11px;
+  min-height: 52px;
+  background: var(--wash);
+  border-radius: 10px;
+}
+.selection-tools > span {
+  color: var(--hot);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.selection-tools button {
+  min-height: 38px;
+  padding: 0 7px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.selection-tools button:enabled:hover {
+  background: var(--paper);
+}
+.selection-files {
+  margin-left: auto;
+}
+.selection-tools .selection-delete {
+  color: var(--red);
+}
+@container gu (max-width: 960px) {
+  .selection-tools,
+  .selection-files {
+    gap: 6px;
+  }
+  .selection-tools button {
+    width: 39px;
+    padding: 0;
+  }
+  .selection-tools button span {
+    display: none;
+  }
+}
+@container gu (max-width: 680px) {
+  .family-shell {
+    padding: 0 14px 18px;
+  }
+  .family-mast {
+    min-height: 64px;
+    margin-bottom: 9px;
+    gap: 10px;
+  }
+  .account-menu img {
+    width: 35px;
+    height: 35px;
+  }
+  .collection-menu .menu-panel {
+    left: -45px;
+  }
+  .family-mast .family-access {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .collection-menu .menu-trigger {
+    font-size: clamp(19px, 5.6cqw, 25px);
+    gap: 4px;
+  }
+  .feed-tabs {
+    height: 52px;
+    gap: 9px;
+    margin-top: 10px;
+  }
+  .feed-tabs .feed-add {
+    width: 36px;
+    height: 35px;
+    border-radius: 10px;
+  }
+  .feed-add svg {
+    width: 19px;
+  }
+  .feed-tabs .feed-refresh,
+  .filter-menu .menu-trigger svg:first-child {
+    display: none;
+  }
+  .feed-tabs .feed-trash {
+    width: 31px;
+    height: 40px;
+  }
+  .feed-tabs [role='tab'] {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .filter-menu .menu-trigger {
+    font-size: 12px;
+    padding: 0 7px;
+    gap: 3px;
+    border-radius: 8px;
+  }
+  .feed-tabs:has(.feed-trash) .menu-panel {
+    right: -40px;
+  }
+  .feed-tabs + #memory-results {
+    margin-top: 13px;
+  }
+  .selection-tools,
+  .selection-files {
+    gap: 1px;
+  }
+  .selection-tools {
+    padding: 0 6px;
+    min-height: 45px;
+    margin: 10px 0 13px;
+  }
+  .selection-tools button {
+    width: clamp(36px, 10.8cqw, 44px);
+    height: 44px;
+  }
+  .selection-tools > span {
+    font-size: 13px;
+  }
+}
+@container gu (max-width: 373px) {
+  .family-shell {
+    padding-inline: 10px;
+  }
+  .family-mast .family-access span {
+    display: none;
+  }
+  .family-mast .family-access {
+    width: 36px;
+  }
+  .collection-menu .menu-trigger {
+    font-size: 20px;
+  }
+  .feed-tabs {
+    gap: 6px;
+  }
+  .feed-tabs [role='tab'] {
+    font-size: 12px;
+  }
+  .feed-tabs small {
+    font-size: 10px;
+  }
+  .filter-menu .menu-trigger {
+    font-size: 11px;
+    gap: 1px;
+    padding: 0 4px;
+  }
+  .feed-tabs .feed-trash {
+    width: 27px;
+  }
+  .feed-tabs .feed-add {
+    width: 33px;
+    height: 33px;
+  }
+  .selection-tools > span {
+    font-size: 12px;
+  }
+  .selection-tools button {
+    width: clamp(32px, 10.4cqw, 38px);
+  }
+}

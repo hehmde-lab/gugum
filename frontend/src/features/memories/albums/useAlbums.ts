@@ -55,8 +55,10 @@ export function useAlbums(
     [desktopAlbumSummaryCache, setAlbumSummaryPage, setMobileAlbumItems],
   );
   const loadAlbums = useCallback(
-    async (collectionId: number) => {
-      setAlbums(await api.listAlbums(session.accessToken, collectionId));
+    async (collectionId: number, signal?: AbortSignal) => {
+      const next = await api.listAlbums(session.accessToken, collectionId, signal);
+      if (!signal?.aborted) setAlbums(next);
+      return next;
     },
     [session.accessToken],
   );

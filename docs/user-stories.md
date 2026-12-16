@@ -42,9 +42,9 @@ As a family member, I can open a focused dialog to add a memory, create a collec
 
 ### Acceptance criteria
 
-- The collection sidebar contains a compact **New collection** action. Its form opens in a floating dialog and the newly created collection becomes selected after success.
+- The collection name opens a menu for switching collections or creating a new one. The creation form opens in a floating dialog and the newly created collection becomes selected after success.
 - A contributor opens the **Add memory** dialog from the selected collection. The dialog clearly states the target collection and contains an existing/new album choice, title, optional description, and media-picker fields.
-- A collection manager opens the compact **Manage access** action positioned beside the collection-overview count. It opens a dialog to grant a user or role `VIEW`/`CONTRIBUTE` access.
+- A collection manager uses one **Access** action at the top right to review existing access and grant a user or role `VIEW` or `CONTRIBUTE` access.
 - Dialogs visually separate an action from the browse view with a dimmed background, have a visible close control, close with `Escape` or a click outside, and use explicit cancel/complete actions.
 - Forms and their validation errors remain inside the relevant dialog. The collection page does not contain permanently expanded create or access forms, and the overview header does not repeat the active “Latest”/“All memories” tab label.
 
@@ -70,7 +70,7 @@ Every collection includes the system album **Спогади без альбом�
 - A user with `CONTRIBUTE` access must select an existing album or create a new album while adding a memory, including a text-only memory or a package of multiple media files.
 - Each media file in the package becomes its own memory in the selected or newly created album. Each individual memory uses the entered memory title. Its original filename appears only in the focused viewer beside the download action.
 - The collection view shows an album grid before the memory views. Desktop displays four albums per page with previous/next controls. On mobile, the two-column album grid shows four albums at a time and exposes its compact drag slider only when additional album pages are available. Albums are ordered from the largest number of memories to the smallest. The separate **All albums** action returns to the unfiltered collection view. It is active by default and visibly marks every displayed album as selected.
-- An album cover uses the first available image as one large primary preview. A compact strip of the next available media previews appears below it. Videos use a video preview and an album without media uses a neutral placeholder.
+- The cover uses the first available image or a video preview. An album without media uses a neutral placeholder. The cover opens slightly on hover or keyboard focus. A selected album stays open at 45 degrees, revealing up to two more previews inside.
 - No individual album is selected when a collection opens: the active **All albums** action visibly selects every displayed album. Opening an album switches to its filtered **All memories** grid, changes the **All memories** tab label to the album name, and clearly marks the selected album. The **Latest** update list follows that current album selection and returns to every album when **All albums** is active. In **All memories**, every media file is rendered as an individual grid item, including files that belong to an album. Users can return to the unfiltered collection view. Album names are shown in the focused memory viewer only, not on individual memory previews.
 
 ## US-07 — View a memory in focus
@@ -81,8 +81,8 @@ As a family member, I can open a memory in a focused viewer, so I can enjoy its 
 
 - The **Latest** tab shows up to five recent memories as a vertical update list with media preview, title, creation date, creator, and a short description when provided.
 - The compact count in the memories header reflects the active tab: the displayed Latest entries or the current filtered All memories result, rather than the collection-wide total.
-- The **All memories** tab has a memory-preview grid limited to four preview rows (up to twelve items) on mobile, with media preview, title, and creation date. While the grid is moving, a thin translucent edge slider appears and its compact date label travels with the thumb to show the current visible block. Both disappear when movement ends and reserve no grid space. A horizontal finger swipe or mouse drag anywhere in the grid changes the page.
-- Selecting a preview opens a large viewer that stays within the viewport, with a blurred version of the selected media behind it.
+- The **All memories** tab shows three memories per row on phones, with up to four rows visible. Each card shows a media preview, title and creation date. A thin edge slider and date label appear during scrolling and disappear when movement ends. A horizontal finger swipe or mouse drag anywhere in the grid changes the page.
+- Opening a preview shows a photocard with the description on a yellow note. The full-display control hides the details to fill the viewport with the media. The reader can return to the same card.
 - The viewer shows the memory description when provided, creator, attached media, and relevant download and deletion actions.
 - A contributor can update the memory name and optional description directly in the viewer. Changes save when a field loses focus, and a view-only user cannot edit them.
 - The viewer uses left/right navigation controls for neighbouring memories on desktop and a seamless horizontal finger swipe on mobile. Mobile does not show navigation arrows. Blurred previews of neighbouring memories appear beside the current media while swiping.
@@ -97,7 +97,7 @@ As a contributor, I can choose several moments in the **All memories** grid and 
 ### Acceptance criteria
 
 - Each memory preview has a small selection circle in its upper-right corner. Any viewer can use it to download selected ready files. Only contributors can delete selected memories.
-- A compact action panel above the memory grid shows the number of selected memories and lets the user clear the selection or download it. Contributors can also choose an album and add the selected memories to it or move them there, as well as delete them.
+- The action panel appears above the grid only when at least one memory is selected. It shows the count and lets the user clear the selection or download it. With one memory selected the user can also open it in the viewer. Contributors can add the selected memories to another album, move them there or delete them.
 - When viewing a specific album, the action panel also lets the user select every active memory in that album, including ones not yet loaded into the grid. It is not shown for the unfiltered All memories view.
 - Bulk album changes follow the drag-and-drop membership rules for every selected memory: adding places it in the selected album, while moving leaves it only in that album.
 - Bulk deletion requires one explicit confirmation, clearly explaining that every selected memory will move to **Видалені спогади**, can be restored for seven days, and will then be permanently removed with its attached media.

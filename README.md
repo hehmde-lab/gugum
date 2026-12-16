@@ -49,15 +49,15 @@ Stop Vite and Compose with Ctrl+C. Use `docker compose -f docker-compose.yml -f 
 
 Gugum should feel like opening a family album together. Make it warm, personal and easy to use across generations. A family member should recognize a moment, see where it belongs and know who can see it.
 
-Apply the [shared UI standards](https://github.com/hehmde-lab/agent-team/blob/main/docs/organization/ui-design.md). The [user stories](docs/user-stories.md) define behavior. The visual treatments below are starting points for design work, open to refinement in the local preview.
+Apply the [shared UI standards](https://github.com/hehmde-lab/agent-team/blob/main/docs/organization/ui-design.md). The [user stories](docs/user-stories.md) define behavior.
 
 ### Let the family supply the character
 
-- **Memories first.** Give photos, videos and the family's own words the most space. Keep natural colors and faces clear. Use the album's cover and smaller preview strip to suggest turning through a few prints. Give a text-only memory the care of a handwritten note through spacing and typography.
-- **Warmth around the edges.** Try warm ivory surfaces, dark plum text and a restrained terracotta accent for the main action. Keep the viewer dark and quiet. Give destructive actions a separate color and explicit wording. Check controls against both bright and dark photos.
-- **Type that feels personal.** Try a soft serif for album names alongside a simple, readable sans serif for dates, controls and longer text. Check Ukrainian letters such as Ґ, Є, І and Ї and long names at phone size.
-- **A small family resemblance.** Try a custom album icon with a folded photo corner. Repeat that detail on an empty album cover. Keep familiar symbols for close, download and navigation. Avoid decorating every item with hearts, stickers or shadows.
-- **Quiet movement.** Let a swipe show how the next memory relates to the current one. Keep transitions brief and provide a reduced-motion alternative.
+- **Memories first.** Frame each memory as a print. Preserve natural colors and keep faces clear. Give the family's words room on a yellow paper note in the viewer. Let the reader hide the frame and details for a full-display view.
+- **Warmth around the edges.** Use ivory paper, dark plum text and terracotta accents. Keep the background behind the viewer dark and quiet. Give destructive actions a separate color and explicit wording. Check controls against both bright and dark photos.
+- **Type that feels personal.** Pair serif album names and captions with readable sans serif dates and controls. Check Ukrainian letters such as Ґ, Є, І and Ї and long names at phone size.
+- **Family details.** Keep the warm Gugum mark, stitched album covers and paper airplane for moving memories. Mark the deleted memories collection with a heart on the bin. Keep familiar symbols for close, download and navigation.
+- **Quiet movement.** Hinge album covers at the spine and keep the caption still. Let a swipe show how the next memory relates to the current one. Keep transitions brief and provide a reduced-motion alternative.
 
 ### Speak naturally in Ukrainian
 

@@ -1,132 +1,106 @@
-import { Collection } from '../../../api';
+import { ReactNode } from 'react';
+import { Selection } from './useSelection';
 import {
-  DownloadIcon,
-  DeleteIcon,
-  ClearSelectionIcon,
-  SelectAllIcon,
   AlbumMembershipIcon,
+  ClearSelectionIcon,
+  DeleteIcon,
+  DownloadIcon,
+  ExpandIcon,
+  SelectAllIcon,
 } from '../icons';
-import { MemoryView } from '../../../shared/navigation';
 
-export function FeedActions({
-  memoryView,
-  selectedMemoryIds,
-  selectedAlbumId,
-  selectCurrentAlbumMemories,
-  selectedAlbumName,
-  setSelectedMemoryIds,
-  downloadSelectedMemories,
-  selectedDownloadCount,
-  selected,
-  requestBulkAlbumMembership,
-  requestSelectedMemoriesDeletion,
-  feedStale,
-  albumSummariesStale,
-  revalidateVisibleData,
-  loadingPreview,
-  loading,
-  currentMemoryViewCount,
+function Action({
+  label,
+  title = label,
+  onClick,
+  children,
+  disabled,
+  className,
 }: {
-  memoryView: MemoryView;
-  selectedMemoryIds: Set<number>;
-  selectedAlbumId?: number;
-  selectCurrentAlbumMemories: () => void;
-  selectedAlbumName?: string;
-  setSelectedMemoryIds: (ids: Set<number>) => void;
-  downloadSelectedMemories: () => void;
-  selectedDownloadCount: number;
-  selected: Collection;
-  requestBulkAlbumMembership: () => void;
-  requestSelectedMemoriesDeletion: () => void;
-  feedStale: boolean;
-  albumSummariesStale: boolean;
-  revalidateVisibleData: (id: number) => void;
-  loadingPreview: boolean;
-  loading: boolean;
-  currentMemoryViewCount: number;
+  label: string;
+  title?: string;
+  onClick: () => void;
+  children: ReactNode;
+  disabled?: boolean;
+  className?: string;
 }) {
   return (
-    <div className="collection-overview-actions">
-      {memoryView === 'ALL' && (
-        <div className="bulk-action-controls" aria-label="Дії з вибраними спогадами">
-          <span className="bulk-selection-count" aria-live="polite">
-            {selectedMemoryIds.size}
-          </span>
-          {selectedAlbumId !== undefined && (
-            <button
-              type="button"
-              className="bulk-icon-action select-all"
-              onClick={() => void selectCurrentAlbumMemories()}
-              aria-label={`Вибрати всі спогади в альбомі ${selectedAlbumName ?? ''}`}
-              title="Вибрати всі спогади в альбомі"
-            >
-              <SelectAllIcon />
-            </button>
-          )}
-          <button
-            type="button"
-            className="bulk-icon-action"
-            onClick={() => setSelectedMemoryIds(new Set())}
-            disabled={selectedMemoryIds.size === 0}
-            aria-label="Очистити вибір"
-            title="Очистити вибір"
-          >
-            <ClearSelectionIcon />
-          </button>
-          <button
-            type="button"
-            className="bulk-icon-action download"
-            onClick={downloadSelectedMemories}
-            disabled={selectedDownloadCount === 0}
-            aria-label={`Завантажити файли з вибраних спогадів: ${selectedDownloadCount}`}
-            title="Завантажити вибрані"
-          >
-            <DownloadIcon />
-          </button>
-          {selected.canContribute && (
-            <button
-              type="button"
-              className="bulk-icon-action album"
-              onClick={() => void requestBulkAlbumMembership()}
-              disabled={selectedMemoryIds.size === 0}
-              aria-label={`Додати або перемістити вибрані спогади до альбому: ${selectedMemoryIds.size}`}
-              title="Додати або перемістити до альбому"
+    <button
+      type="button"
+      className={className}
+      disabled={disabled}
+      onClick={onClick}
+      aria-label={title}
+      title={title}
+    >
+      {children}
+      <span>{label}</span>
+    </button>
+  );
+}
+
+export function FeedActions({
+  selection,
+  album,
+  canContribute,
+  onOpen,
+}: {
+  selection: Selection;
+  album?: string;
+  canContribute: boolean;
+  onOpen?: () => void;
+}) {
+  const count = selection.selectedMemoryIds.size;
+  if (!count) return null;
+  return (
+    <div className="selection-tools" role="group" aria-label="Дії з вибраними спогадами">
+      <span aria-live="polite">Вибрано {count}</span>
+      {album !== undefined && (
+        <Action
+          label="Вибрати всі"
+          title={`Вибрати всі спогади в альбомі ${album}`.trim()}
+          onClick={selection.selectCurrentAlbumMemories}
+        >
+          <SelectAllIcon />
+        </Action>
+      )}
+      <Action label="Скасувати" title="Очистити вибір" onClick={selection.clearSelection}>
+        <ClearSelectionIcon />
+      </Action>
+      <div className="selection-files">
+        {onOpen && (
+          <Action label="Відкрити" title="Відкрити вибраний спогад" onClick={onOpen}>
+            <ExpandIcon expanded={false} />
+          </Action>
+        )}
+        <Action
+          label="Завантажити"
+          title="Завантажити файли з вибраних спогадів"
+          onClick={selection.downloadSelectedMemories}
+          disabled={!selection.selectedDownloadCount}
+        >
+          <DownloadIcon />
+        </Action>
+        {canContribute && (
+          <>
+            <Action
+              label="До альбому"
+              title="Додати або перемістити вибрані спогади до альбому"
+              onClick={selection.requestBulkAlbumMembership}
             >
               <AlbumMembershipIcon />
-            </button>
-          )}
-          {selected.canContribute && (
-            <button
-              type="button"
-              className="bulk-icon-action danger"
-              onClick={requestSelectedMemoriesDeletion}
-              disabled={selectedMemoryIds.size === 0}
-              aria-label="Видалити вибрані"
+            </Action>
+            <Action
+              className="selection-delete"
+              label="Видалити"
               title="Видалити вибрані"
+              onClick={selection.requestSelectedMemoriesDeletion}
             >
               <DeleteIcon />
-            </button>
-          )}
-        </div>
-      )}
-      {(feedStale || albumSummariesStale) && (
-        <span className="cache-stale-notice" role="status">
-          Дані не вдалося оновити
-        </span>
-      )}
-      <button
-        type="button"
-        className="secondary collection-refresh-button overview-refresh-button"
-        onClick={() => revalidateVisibleData(selected.id)}
-        disabled={loadingPreview}
-        aria-label="Оновити видимі дані"
-        title="Оновити видимі дані"
-      >
-        <span className="collection-refresh-icon" aria-hidden="true">
-          ↻
-        </span>
-      </button>
-      {!loading && <span className="memory-count">{currentMemoryViewCount}</span>}
+            </Action>
+          </>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,14 +1,17 @@
 import { ReactNode } from 'react';
-import { Session, Collection } from '../../api';
+import { Session } from '../../api';
 import { Navigation } from './useCollectionNavigation';
 import { ActiveDialog } from './dialogs';
-import { DeletedMemoriesIcon, LogoutIcon, AccessIcon, AddMemoryIcon } from './icons';
-import { CollectionSlider } from './CollectionSlider';
+import { LogoutIcon, AccessIcon } from './icons';
+import { ShellIcon, ShellMenu } from './ShellMenu';
+import { CollectionSwitch } from './CollectionSwitch';
+
 export function CollectionLayout({
   session,
   onLogout,
   navigation,
   setActiveDialog,
+  onRefresh,
   error,
   children,
 }: {
@@ -16,136 +19,67 @@ export function CollectionLayout({
   onLogout: () => void;
   navigation: Navigation;
   setActiveDialog: (dialog: ActiveDialog) => void;
+  onRefresh: () => void;
   error?: string;
   children: ReactNode;
 }) {
-  const {
-    collections,
-    selected,
-    selectedCollectionId,
-    setSelectedCollectionId,
-    loadingCollections: loading,
-  } = navigation;
+  const { collections, selected, setSelectedCollectionId, loadingCollections } = navigation;
   return (
     <main className="workspace">
-      <header className="app-header">
-        <div className="app-brand">
-          <img
-            className="app-logo"
-            src={`${import.meta.env.BASE_URL}favicon.svg`}
-            alt="Логотип Gugum"
-          />
-          <h1>Сімейні спогади</h1>
-        </div>
-        <div className="account">
-          <span>
-            {session.email} · {session.role === 'OWNER' ? 'власник' : 'учасник'}
-          </span>
-          <button
-            type="button"
-            className="workspace-icon-action logout-action"
-            onClick={onLogout}
-            aria-label="Вийти"
-            title="Вийти"
+      <div className="family-shell">
+        <header className="family-mast">
+          <ShellMenu
+            className="account-menu"
+            label="Обліковий запис"
+            trigger={<img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="Gugum" />}
           >
-            <LogoutIcon />
-          </button>
-        </div>
-      </header>
-      <section className="collection-layout">
-        <aside className="collection-sidebar">
-          <div className="section-heading">
-            <h2>Колекції</h2>
+            <div className="account-summary">
+              {session.email}
+              <small>{session.role === 'OWNER' ? 'Власник' : 'Учасник'}</small>
+            </div>
+            {selected && (
+              <button type="button" role="menuitem" tabIndex={-1} onClick={onRefresh}>
+                <ShellIcon name="refresh" />
+                Оновити видимі дані
+              </button>
+            )}
+            <button type="button" role="menuitem" tabIndex={-1} onClick={onLogout}>
+              <LogoutIcon />
+              Вийти
+            </button>
+          </ShellMenu>
+          <CollectionSwitch
+            collections={collections}
+            selected={selected}
+            onSelect={setSelectedCollectionId}
+            onCreate={() => setActiveDialog('COLLECTION')}
+          />
+          {selected?.canManage && (
             <button
               type="button"
-              className="icon-button"
-              onClick={() => setActiveDialog('COLLECTION')}
-              aria-label="Створити колекцію"
+              className="family-access"
+              onClick={() => setActiveDialog('ACCESS')}
+              aria-label="Доступ до колекції"
+              title="Керувати доступом"
             >
-              +
+              <AccessIcon />
+              <span>Доступ</span>
             </button>
-          </div>
-          <CollectionSlider
-            collections={collections}
-            selectedCollectionId={selectedCollectionId}
-            onSelect={setSelectedCollectionId}
-          />
-        </aside>
-        <div className="collection-content">
-          {!selected && !loading && error && (
-            <p className="form-error" role="alert">
-              {error}
-            </p>
           )}
-          {!selected && loading && <p className="muted">Завантажуємо колекції…</p>}
-          {children}
-        </div>
-      </section>
-    </main>
-  );
-}
-
-export function CollectionActions({
-  selected,
-  setActiveDialog,
-  onUpload,
-}: {
-  selected: Collection;
-  setActiveDialog: (dialog: ActiveDialog) => void;
-  onUpload: () => void;
-}) {
-  return (
-    <>
-      <section className="section-heading collection-title">
-        <div>
-          <p className="eyebrow">{selected.global ? 'Спільна колекція' : 'Колекція'}</p>
-          <h2>{selected.name}</h2>
-          {selected.description && <p className="muted">{selected.description}</p>}
-        </div>
-        {(selected.canManage || selected.canContribute) && (
-          <div className="collection-title-actions">
-            {selected.canContribute && (
-              <button
-                type="button"
-                className="workspace-icon-action deleted-memories-action"
-                onClick={() => setActiveDialog('DELETED_MEMORIES')}
-                aria-label="Відкрити видалені спогади"
-                title="Видалені спогади"
-              >
-                <DeletedMemoriesIcon />
-              </button>
-            )}
-            {selected.canManage && (
-              <button
-                type="button"
-                className="workspace-icon-action collection-access-button"
-                onClick={() => setActiveDialog('ACCESS')}
-                aria-label="Керувати доступом"
-                title="Керувати доступом"
-              >
-                <AccessIcon />
-              </button>
-            )}
-          </div>
+        </header>
+        {!selected && !loadingCollections && error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
         )}
-      </section>
-      {selected.canContribute && (
-        <section className="action-banner">
-          <div>
-            <p className="eyebrow">Новий спогад</p>
-            <h2>Збережіть момент</h2>
-          </div>
-          <button
-            type="button"
-            className="workspace-icon-action add-memory-action"
-            onClick={onUpload}
-            aria-label="Додати спогад"
-            title="Додати спогад"
-          >
-            <AddMemoryIcon />
+        {!selected && loadingCollections && <p role="status">Завантажуємо колекції…</p>}
+        {!selected && !loadingCollections && !error && (
+          <button type="button" onClick={() => setActiveDialog('COLLECTION')}>
+            Створити колекцію
           </button>
-        </section>
-      )}
-    </>
+        )}
+        {children}
+      </div>
+    </main>
   );
 }

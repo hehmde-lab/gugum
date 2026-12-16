@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Album, AlbumSummaryPage, Memory } from '../../../api';
+import { Album, Memory } from '../../../api';
 import { ActiveDialog } from '../dialogs';
 
 export type MemoryTouchDrag = { memory: Memory; x: number; y: number };
 
-export function useAlbumDrop(
-  albumSummaryPage: AlbumSummaryPage,
-  setActiveDialog: (value: ActiveDialog) => void,
-) {
+export function useAlbumDrop(dropAlbums: Album[], setActiveDialog: (value: ActiveDialog) => void) {
   const [albumMembershipChange, setAlbumMembershipChange] = useState<{
     memory: Memory;
     target: Album;
@@ -48,8 +45,7 @@ export function useAlbumDrop(
     const albumAt = (x: number, y: number) => {
       const card = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-album-id]');
       const album =
-        card &&
-        albumSummaryPage.items.find((candidate) => candidate.id === Number(card.dataset.albumId));
+        card && dropAlbums.find((candidate) => candidate.id === Number(card.dataset.albumId));
       const nextTouchAlbumCard = album && card ? card : undefined;
       if (nextTouchAlbumCard !== touchAlbumCard) {
         clearTouchAlbum();
@@ -128,6 +124,6 @@ export function useAlbumDrop(
       window.removeEventListener('gugum-memory-touch-drag-end', endTouchDrag);
       window.removeEventListener('gugum-album-drop', dropIntoAlbum);
     };
-  }, [albumSummaryPage.items, requestAlbumDrop]);
+  }, [dropAlbums, requestAlbumDrop]);
   return { albumMembershipChange, setAlbumMembershipChange, dragPreview };
 }

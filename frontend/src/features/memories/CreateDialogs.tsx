@@ -1,5 +1,5 @@
 import { FormEvent, useState } from 'react';
-import { api } from '../../api';
+import { api, Album } from '../../api';
 import { DialogProps } from './dialogs';
 import { Dialog } from '../../shared/Dialog';
 
@@ -24,7 +24,7 @@ export function CreateDialogs({
   loadCollections: () => Promise<void>;
   setSelectedCollectionId: (id: number) => void;
   clearAlbumCache: () => void;
-  loadAlbums: (collectionId: number) => Promise<void>;
+  loadAlbums: (collectionId: number) => Promise<Album[]>;
   loadAlbumSummaries: (
     collectionId: number,
     page: number,

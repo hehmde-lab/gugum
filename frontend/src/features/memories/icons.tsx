@@ -1,11 +1,7 @@
 export function DownloadIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="3.5" y="4" width="13.5" height="11.5" rx="2.1" />
-      <circle cx="7.2" cy="7.7" r="1.15" />
-      <path d="m5.4 13 3.25-3.1 2.25 2.05 2.2-2.1 2.1 2.15" />
-      <path d="M18.5 10.5v7m0 0 2.65-2.65m-2.65 2.65-2.65-2.65" />
-      <path d="M14.7 20h6.1" />
+      <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
     </svg>
   );
 }
@@ -13,10 +9,7 @@ export function DownloadIcon() {
 export function DeleteIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="3.5" y="4" width="13.5" height="11.5" rx="2.1" />
-      <circle cx="7.2" cy="7.7" r="1.15" />
-      <path d="m5.4 13 3.25-3.1 2.25 2.05 2.2-2.1 2.1 2.15" />
-      <path d="m15.2 16.1 5.3 5.3m0-5.3-5.3 5.3" />
+      <path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7" />
     </svg>
   );
 }
@@ -42,7 +35,8 @@ export function EraserIcon() {
 export function DeletedMemoriesIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M4.5 7.5h15M9 3.5h6l1 2H8l1-2ZM6.5 7.5l.8 12h9.4l.8-12M10 11v5m4-5v5" />
+      <path d="M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M5 6l1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13" />
+      <path d="M12 16.7c-1-.8-3.5-2.6-3.5-4.3a1.9 1.9 0 0 1 3.5-1.1 1.9 1.9 0 0 1 3.5 1.1c0 1.7-2.5 3.5-3.5 4.3Z" />
     </svg>
   );
 }
@@ -60,13 +54,9 @@ export function ExpandIcon({ expanded }: { expanded: boolean }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       {expanded ? (
-        <>
-          <path d="M9 4H4v5m0-5 6 6M15 20h5v-5m0 5-6-6" />
-        </>
+        <path d="M4 4l6 6M4 10h6V4m10 16-6-6m6 0h-6v6" />
       ) : (
-        <>
-          <path d="M9 4H4v5m0-5 6 6M15 20h5v-5m0 5-6-6" transform="rotate(180 12 12)" />
-        </>
+        <path d="M10 4H4v6m0-6 6 6M14 20h6v-6m0 6-6-6" />
       )}
     </svg>
   );
@@ -126,9 +116,9 @@ export function AccessIcon() {
 export function AddMemoryIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="3.5" y="5" width="13" height="12" rx="2" />
-      <circle cx="7.5" cy="8.5" r="1" />
-      <path d="m5.5 15 3.2-3 2.2 2 2-1.8 1.6 1.5M19 7v6m-3-3h6" />
+      <path d="M12 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18 2v6m-3-3h6" />
+      <circle cx="8" cy="9" r="1.3" />
+      <path d="m3 17 5-4 4 3 4-5 5 6" />
     </svg>
   );
 }

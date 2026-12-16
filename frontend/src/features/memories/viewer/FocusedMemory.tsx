@@ -11,6 +11,7 @@ import { MemoryViewer } from './MemoryViewer';
 export function FocusedMemory({
   viewer,
   albums,
+  selectedAlbumId,
   memoryView,
   allMemories,
   cache,
@@ -23,6 +24,7 @@ export function FocusedMemory({
 }: {
   viewer: ReturnType<typeof useFocusedMemory>;
   albums: Album[];
+  selectedAlbumId?: number;
   memoryView: MemoryView;
   allMemories: Memory[];
   cache: BrowseCache;
@@ -84,14 +86,25 @@ export function FocusedMemory({
   }
   const current = (viewerAlbumMemoryIds?.indexOf(memoryToView.memory.id) ?? -1) + 1;
   const memories = memoryView === 'LATEST' ? latestMemories : allMemories;
+  const albumNames = new Map(
+    [...albums, ...cache.mobileAlbumItems, ...cache.albumSummaryPage.items].map((album) => [
+      album.id,
+      album.name,
+    ]),
+  );
+  const sourceAlbum =
+    selectedAlbumId === undefined
+      ? undefined
+      : (albumNames.get(selectedAlbumId) ?? 'Вибраний альбом');
   return (
     <MemoryViewer
-      key={memoryToView.memory.id}
       memory={memoryToView.memory}
       memories={memories}
-      albumName={albums
-        .filter((album) => memoryToView.memory.albumIds.includes(album.id))
-        .map((album) => album.name)
+      sourceAlbum={sourceAlbum}
+      albumName={memoryToView.memory.albumIds
+        .filter((id) => id !== selectedAlbumId)
+        .map((id) => albumNames.get(id))
+        .filter(Boolean)
         .join(', ')}
       position={
         viewerAlbumMemoryIds && current > 0

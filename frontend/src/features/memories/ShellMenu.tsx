@@ -1,0 +1,122 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+
+export function ShellMenu({
+  className,
+  label,
+  heading,
+  trigger,
+  children,
+}: {
+  className: string;
+  label: string;
+  heading?: string;
+  trigger: ReactNode;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const panel = menu.current;
+    const current = panel?.querySelector<HTMLButtonElement>('[aria-checked="true"]');
+    (current ?? panel?.querySelector('button:enabled'))?.focus();
+    const dismiss = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [open]);
+
+  function close() {
+    setOpen(false);
+    toggle.current?.focus();
+  }
+
+  function handleKeys(event: KeyboardEvent) {
+    if (event.key === 'Escape' && open) {
+      event.stopPropagation();
+      close();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    if (!menu.current) {
+      setOpen(true);
+      return;
+    }
+    const items = Array.from(menu.current.querySelectorAll<HTMLButtonElement>('button:enabled'));
+    const index = items.indexOf(event.target as HTMLButtonElement);
+    if (event.key === 'Home') items[0]?.focus();
+    else if (event.key === 'End') items[items.length - 1]?.focus();
+    else {
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      items[(index + delta + items.length) % items.length]?.focus();
+    }
+  }
+
+  const button = (
+    <button
+      ref={toggle}
+      type="button"
+      className="menu-trigger"
+      aria-label={label}
+      title={label}
+      aria-haspopup="menu"
+      aria-controls={open ? menuId : undefined}
+      aria-expanded={open}
+      onClick={() => setOpen(!open)}
+    >
+      {trigger}
+    </button>
+  );
+
+  return (
+    <div
+      ref={root}
+      className={`shell-menu ${className}`}
+      onKeyDown={handleKeys}
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
+          setOpen(false);
+      }}
+    >
+      {heading ? <h1 aria-label={heading}>{button}</h1> : button}
+      {open && (
+        <div
+          ref={menu}
+          role="menu"
+          className="menu-panel"
+          id={menuId}
+          aria-label={label}
+          onClick={(event) => {
+            if ((event.target as Element).closest('button')) close();
+          }}
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const paths = {
+  down: 'm6 9 6 6 6-6',
+  check: 'm4 13 5 5L20 6',
+  plus: 'M12 4v16M4 12h16',
+  refresh: 'M21 4v6h-6M3 20v-6h6M20 10a8.4 8.4 0 0 0-15-3M4 14a8.4 8.4 0 0 0 15 3',
+  ALL: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  IMAGE: 'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM3 17l6-6 9 10M12 14l3-3 6 6M16 7h.01',
+  VIDEO: 'M5 5h9q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V7q0-2 2-2Zm11 5 6-4v12l-6-4',
+};
+
+export function ShellIcon({ name }: { name: keyof typeof paths }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d={paths[name]} />
+    </svg>
+  );
+}

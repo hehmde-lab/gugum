@@ -1,4 +1,4 @@
-import { api, Album, AlbumSummaryPage, Memory } from '../../../api';
+import { api, Album, Memory } from '../../../api';
 import { useAlbumDrop } from './useAlbumDrop';
 import { DialogProps } from '../dialogs';
 import { DragPreview } from './DragPreview';
@@ -23,7 +23,7 @@ export function MembershipDialogs({
   loadMemories,
   replaceMemoryInFeeds,
   albums,
-  albumSummaryPage,
+  dropAlbums,
   bulkAlbumTargetId,
   setBulkAlbumTargetId,
   bulkAlbumOperation,
@@ -41,14 +41,14 @@ export function MembershipDialogs({
   loadMemories: (collectionId: number, preserveError?: boolean) => Promise<void>;
   replaceMemoryInFeeds: (updated: Memory) => void;
   albums: Album[];
-  albumSummaryPage: AlbumSummaryPage;
+  dropAlbums: Album[];
   bulkAlbumTargetId: number;
   setBulkAlbumTargetId: (id: number) => void;
   bulkAlbumOperation: 'ADD' | 'MOVE';
   setBulkAlbumOperation: (operation: 'ADD' | 'MOVE') => void;
 }) {
   const { albumMembershipChange, setAlbumMembershipChange, dragPreview } = useAlbumDrop(
-    albumSummaryPage,
+    dropAlbums,
     setActiveDialog,
   );
   async function changeAlbumMembership(operation: 'ADD' | 'MOVE') {

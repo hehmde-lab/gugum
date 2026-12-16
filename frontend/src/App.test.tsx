@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from './App';
@@ -143,7 +143,8 @@ it('clears navigation and cached content when a different member signs in', asyn
   const user = await openFirst();
   await screen.findByRole('dialog');
   await user.keyboard('{Escape}');
-  await user.click(screen.getByRole('button', { name: 'Вийти' }));
+  await user.click(screen.getByRole('button', { name: 'Обліковий запис' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Вийти' }));
   expect(sessionStorage.getItem('gugum-navigation')).toBeNull();
   const another = { email: 'other@example.org', role: 'MEMBER' as const, accessToken: 'other' };
   vi.spyOn(api, 'login').mockResolvedValue(another);
@@ -168,7 +169,7 @@ it.each([
   render(<App />);
   expect(await screen.findByRole('tab', { name: 'Останні', selected: true })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'До сервісів' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Вийти' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Обліковий запис' })).toBeTruthy();
   expect(api.listLatestMemories).toHaveBeenCalledTimes(1);
   expect(api.listLatestMemories).toHaveBeenCalledWith(
     session.accessToken,
@@ -214,7 +215,7 @@ it('restores the saved collection, album, page and filter across a refresh', asy
   expect(await screen.findByRole('tab', { name: beach.name, selected: true })).toBeTruthy();
   expect(screen.getByRole('region', { name: 'Спогади в колекції Подорож' })).toBeTruthy();
   expect(screen.getByText('2 / 2')).toBeTruthy();
-  expect(screen.getByRole('combobox', { name: 'Тип медіа' })).toHaveProperty('value', 'VIDEO');
+  expect(screen.getByRole('button', { name: 'Тип медіа · Відео' })).toBeTruthy();
 });
 
 it('keeps a direct admin URL for a platform owner and returns to the saved memories view', async () => {
@@ -240,7 +241,7 @@ it('keeps a direct admin URL for a platform owner and returns to the saved memor
 it('redirects a member who visits the admin URL', async () => {
   window.history.replaceState(null, '', '/admin');
   render(<App />);
-  await screen.findByRole('heading', { name: 'Сімейні спогади' });
+  await screen.findByRole('heading', { name: collection.name });
   expect(window.location.pathname).toBe('/');
   expect(screen.queryByText('Адміністрування')).toBeNull();
 });
@@ -299,4 +300,158 @@ it('preserves cached content on a transient refresh failure', async () => {
   expect(screen.getByText(first.title)).toBeTruthy();
   expect(screen.getByText('Пляж')).toBeTruthy();
   expect(screen.getByText('Дані не вдалося оновити')).toBeTruthy();
+});
+
+it('switches collections by keyboard, applies permissions and keeps creation reachable', async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.listCollections).mockResolvedValue([
+    { ...collection, canManage: true },
+    { ...collection, id: 8, name: 'Дім', canContribute: false },
+  ]);
+  render(<App />);
+  const trigger = await screen.findByRole('button', { name: 'Змінити колекцію · Подорож' });
+  expect(screen.getAllByRole('button', { name: 'Доступ до колекції' })).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Додати спогад' })).toBeTruthy();
+  await user.click(trigger);
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(await screen.findByRole('heading', { name: 'Дім' })).toBeTruthy();
+  expect(document.activeElement).toBe(trigger);
+  expect(screen.queryByRole('button', { name: 'Доступ до колекції' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Додати спогад' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Відкрити видалені спогади' })).toBeNull();
+  await user.click(trigger);
+  await user.click(screen.getByRole('menuitem', { name: 'Створити колекцію' }));
+  expect(screen.getByRole('dialog', { name: 'Нова колекція' })).toBeTruthy();
+});
+
+it('updates the media filter and result count by keyboard and closes the menu on Escape', async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.listMemoryPreviews).mockImplementation(async (_token, _id, options) => ({
+    items: [],
+    nextCursor: null,
+    hasMore: false,
+    totalItems: options.mediaType === 'VIDEO' ? 4 : 10,
+  }));
+  render(<App />);
+  const latest = await screen.findByRole('tab', { name: 'Останні' });
+  expect(await within(latest).findByText('2')).toBeTruthy();
+  await user.click(latest);
+  await user.keyboard('{ArrowRight}');
+  const filter = screen.getByRole('button', { name: 'Тип медіа · Усі типи' });
+  await user.click(filter);
+  await user.keyboard('{End}{Enter}');
+  expect(document.activeElement).toBe(filter);
+  expect(filter.getAttribute('aria-label')).toBe('Тип медіа · Відео');
+  expect(
+    await within(screen.getByRole('tab', { name: 'Усі спогади' })).findByText('4'),
+  ).toBeTruthy();
+  await user.click(filter);
+  expect(document.activeElement).toBe(
+    screen.getByRole('menuitemradio', { name: 'Відео', checked: true }),
+  );
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(document.activeElement).toBe(filter);
+});
+
+it('selects the entire album from an empty selection and ignores a late response after leaving', async () => {
+  const user = userEvent.setup();
+  await openCachedCollection();
+  await user.click(screen.getByText(beach.name));
+  expect(screen.queryByRole('group', { name: 'Дії з вибраними спогадами' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Тип медіа · Усі типи' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Вибрати всі спогади в альбомі' }));
+  expect(await screen.findByText('Вибрано 2')).toBeTruthy();
+  let complete!: (ids: number[]) => void;
+  vi.mocked(api.listAlbumMemorySelection).mockReturnValueOnce(
+    new Promise((resolve) => {
+      complete = resolve;
+    }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Вибрати всі спогади в альбомі Пляж' }));
+  await user.click(screen.getByRole('button', { name: 'Усі альбоми' }));
+  await act(async () => complete([1, 2]));
+  expect(screen.queryByRole('group', { name: 'Дії з вибраними спогадами' })).toBeNull();
+});
+
+it('opens a single selected memory and hides contribution actions for a viewer', async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.listCollections).mockResolvedValue([{ ...collection, canContribute: false }]);
+  vi.mocked(api.listMemoryPreviews).mockResolvedValue({
+    items: [{ memory: first, assetId: null }],
+    nextCursor: null,
+    hasMore: false,
+    totalItems: 1,
+  });
+  render(<App />);
+  await user.click(await screen.findByRole('tab', { name: 'Усі спогади' }));
+  await user.click(await screen.findByRole('button', { name: 'Додати спогад Море до вибраних' }));
+  const actions = within(screen.getByRole('group', { name: 'Дії з вибраними спогадами' }));
+  expect(actions.queryByRole('button', { name: 'Видалити вибрані' })).toBeNull();
+  expect(actions.queryByRole('button', { name: /до альбому/ })).toBeNull();
+  await user.click(actions.getByRole('button', { name: 'Відкрити вибраний спогад' }));
+  expect(await screen.findByRole('dialog', { name: 'Спогад Море' })).toBeTruthy();
+});
+
+it('accepts a touch drop on the next page of mobile albums only after confirmation', async () => {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  const firstPage = [1, 2, 3, 4].map((id) => ({ ...beach, id, name: `Альбом ${id}` }));
+  vi.mocked(api.listAlbumSummaries).mockImplementation(async (_, __, page = 0) => ({
+    items: page === 0 ? firstPage : [beach],
+    page,
+    size: 4,
+    totalItems: 5,
+    hasMore: page === 0,
+  }));
+  const update = vi.spyOn(api, 'updateAlbumMembership').mockResolvedValue({
+    ...first,
+    albumIds: [beach.id],
+  });
+  render(<App />);
+  const target = await screen.findByText(beach.name);
+  const original = document.elementFromPoint;
+  try {
+    document.elementFromPoint = () => target;
+    fireEvent(window, new CustomEvent('gugum-memory-drag', { detail: first }));
+    fireEvent(
+      window,
+      new CustomEvent('gugum-memory-touch-drag-end', { detail: { memory: first, x: 50, y: 90 } }),
+    );
+  } finally {
+    document.elementFromPoint = original;
+  }
+  const dialog = within(screen.getByRole('dialog', { name: 'Змінити альбоми спогаду' }));
+  expect(update).not.toHaveBeenCalled();
+  await userEvent.click(dialog.getByRole('button', { name: 'Так, додати' }));
+  expect(update).toHaveBeenCalledWith(
+    session.accessToken,
+    collection.id,
+    first.id,
+    beach.id,
+    'ADD',
+  );
+});
+
+it('uses the freshly loaded named album for the first bulk add', async () => {
+  vi.spyOn(api, 'listAlbums').mockResolvedValue([beach]);
+  vi.mocked(api.listMemoryPreviews).mockResolvedValue({
+    items: [{ memory: first, assetId: null }],
+    nextCursor: null,
+    totalItems: 1,
+    hasMore: false,
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole('tab', { name: /Усі спогади/ }));
+  await user.click(await screen.findByRole('button', { name: /Додати спогад Море до вибраних/ }));
+  await user.click(screen.getByRole('button', { name: /Додати або перемістити вибрані/ }));
+  const dialog = within(
+    await screen.findByRole('dialog', { name: 'Альбом для вибраних спогадів' }),
+  );
+  expect(dialog.getByLabelText('Альбом')).toHaveProperty('value', String(beach.id));
+  expect(dialog.getByLabelText('Дія')).toHaveProperty('value', 'ADD');
 });

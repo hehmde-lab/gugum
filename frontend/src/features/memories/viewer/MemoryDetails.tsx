@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Memory } from '../../../api';
 import { formatDate } from '../../../shared/format';
 
@@ -17,15 +17,6 @@ export function MemoryDetails({ memory, canEdit, albumName, onUpdate }: DetailsP
 
   const [savingDetails, setSavingDetails] = useState(false);
   const [detailsError, setDetailsError] = useState<string>();
-  const descriptionInput = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    resizeDescription();
-  }, [description]);
-  function resizeDescription(element = descriptionInput.current) {
-    if (!element) return;
-    element.style.height = 'auto';
-    element.style.height = `${element.scrollHeight}px`;
-  }
   const saveDetails = async () => {
     if (!canEdit || (title === memory.title && description === (memory.description ?? ''))) return;
     if (!title.trim()) {
@@ -44,54 +35,53 @@ export function MemoryDetails({ memory, canEdit, albumName, onUpdate }: DetailsP
       setSavingDetails(false);
     }
   };
+
   return (
-    <>
-      <p className="eyebrow">Спогад</p>
-      {canEdit ? (
-        <input
-          className="memory-viewer-title-input"
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          onBlur={() => void saveDetails()}
-          maxLength={255}
-          required
-          disabled={savingDetails}
-          aria-label="Назва спогаду"
-        />
-      ) : (
-        <h2>{memory.title}</h2>
-      )}
-      <p className="memory-viewer-date">
-        {formatDate(memory.createdAt)} · {memory.createdByEmail}
-      </p>
-      {albumName && <p className="memory-viewer-album">Альбом: {albumName}</p>}
-      {canEdit ? (
-        <textarea
-          ref={descriptionInput}
-          className="memory-viewer-note memory-viewer-description-input"
-          value={description}
-          onChange={(event) => {
-            setDescription(event.target.value);
-            resizeDescription(event.currentTarget);
-          }}
-          onBlur={() => void saveDetails()}
-          maxLength={4000}
-          rows={4}
-          placeholder="Напишіть теплий спогад…"
-          disabled={savingDetails}
-          aria-label="Опис спогаду"
-        />
-      ) : (
-        memory.description && (
-          <p className="memory-viewer-note memory-viewer-description">{memory.description}</p>
-        )
+    <div className="memory-viewer-caption">
+      <div className="memory-viewer-copy">
+        {canEdit ? (
+          <input
+            className="memory-viewer-title-input"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            onBlur={() => void saveDetails()}
+            maxLength={255}
+            required
+            disabled={savingDetails}
+            aria-label="Назва спогаду"
+          />
+        ) : (
+          <h2>{memory.title}</h2>
+        )}
+        <p>
+          {memory.createdByEmail} ·{' '}
+          <time dateTime={memory.createdAt}>{formatDate(memory.createdAt)}</time>
+        </p>
+        {albumName && <p>{albumName}</p>}
+      </div>
+      {(canEdit || memory.description) && (
+        <div className="memory-viewer-note">
+          {canEdit ? (
+            <textarea
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              onBlur={() => void saveDetails()}
+              maxLength={4000}
+              rows={3}
+              placeholder="Напишіть теплий спогад…"
+              disabled={savingDetails}
+              aria-label="Опис спогаду"
+            />
+          ) : (
+            <p>{memory.description}</p>
+          )}
+        </div>
       )}
       {canEdit && (
         <p className="memory-viewer-save-status" aria-live="polite">
-          {detailsError ??
-            (savingDetails ? 'Зберігаємо зміни…' : 'Зміни зберігаються після переходу з поля.')}
+          {detailsError ?? (savingDetails ? 'Зберігаємо зміни…' : '')}
         </p>
       )}
-    </>
+    </div>
   );
 }

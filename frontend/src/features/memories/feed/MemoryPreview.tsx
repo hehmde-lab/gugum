@@ -4,10 +4,15 @@ import { MemoryTouchDrag } from '../albums/useAlbumDrop';
 import { MediaTypeIndicator, VideoPlayOverlay } from '../MediaLabels';
 import { DownloadIcon, DeleteIcon } from '../icons';
 import { previewAsset, browseUrl, previewPlaceholder } from '../previews';
-import { formatDate } from '../../../shared/format';
+const cardDate = new Intl.DateTimeFormat('uk-UA', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
 
 export function MemoryPreview({
   memory,
+  latest = false,
   asset,
   onOpen,
   onDownload,
@@ -18,6 +23,7 @@ export function MemoryPreview({
   onDragStart,
 }: {
   memory: Memory;
+  latest?: boolean;
   asset?: Asset;
   onOpen: () => void;
   onDownload: (memory: Memory, asset: Asset) => void;
@@ -28,6 +34,9 @@ export function MemoryPreview({
   onDragStart?: () => void;
 }) {
   const displayedAsset = asset ?? previewAsset(memory);
+  const date = (
+    <time dateTime={memory.createdAt}>{cardDate.format(new Date(memory.createdAt))}</time>
+  );
   const readyForPreview = displayedAsset?.status === 'READY' && browseUrl(displayedAsset);
   const readyToDownload = displayedAsset?.status === 'READY';
   const useNativeDrag = draggable && !window.matchMedia('(hover: none), (pointer: coarse)').matches;
@@ -115,7 +124,7 @@ export function MemoryPreview({
   return (
     <article
       ref={cardRef}
-      className={`${draggable ? 'memory-preview-card draggable-memory' : 'memory-preview-card'}${isSending ? ' memory-is-sending' : ''}`}
+      className={`memory-preview-card${draggable ? ' draggable-memory' : ''}${isSending ? ' memory-is-sending' : ''}${latest ? ' memory-update' : ''}`}
       data-memory-created-at={memory.createdAt}
       draggable={useNativeDrag}
       onContextMenu={(event) => {
@@ -146,6 +155,13 @@ export function MemoryPreview({
         window.dispatchEvent(new Event('gugum-memory-drag-end'));
       }}
     >
+      {latest && (
+        <header className="memory-byline">
+          <span aria-hidden="true">{memory.createdByEmail.charAt(0).toLocaleUpperCase('uk')}</span>
+          <strong title={memory.createdByEmail}>{memory.createdByEmail}</strong>
+          {date}
+        </header>
+      )}
       {onToggleSelection && (
         <button
           type="button"
@@ -171,18 +187,30 @@ export function MemoryPreview({
         onClick={onOpen}
         aria-label={`Відкрити спогад ${memory.title}`}
       >
-        <span className="memory-preview-image">
-          {readyForPreview && displayedAsset ? (
-            <img src={browseUrl(displayedAsset)} alt="" loading="lazy" decoding="async" />
-          ) : (
-            <span>{previewPlaceholder(displayedAsset)}</span>
-          )}
-          <MediaTypeIndicator asset={displayedAsset} />
-          <VideoPlayOverlay asset={displayedAsset} />
-        </span>
+        {(!latest || memory.assets.length > 0) && (
+          <span className="memory-preview-image">
+            {readyForPreview && displayedAsset ? (
+              <img src={browseUrl(displayedAsset)} alt="" loading="lazy" decoding="async" />
+            ) : (
+              <span>
+                {!memory.assets.length && memory.description
+                  ? memory.description
+                  : previewPlaceholder(displayedAsset ?? memory.assets[0])}
+              </span>
+            )}
+            {displayedAsset && !displayedAsset.contentType.startsWith('image/') && (
+              <MediaTypeIndicator asset={displayedAsset} />
+            )}
+            <VideoPlayOverlay asset={displayedAsset} />
+          </span>
+        )}
         <span className="memory-preview-body">
           <span className="memory-preview-title">{memory.title}</span>
-          <span className="memory-preview-date">{formatDate(memory.createdAt)}</span>
+          {latest
+            ? memory.description && (
+                <span className="memory-update-description">{memory.description}</span>
+              )
+            : date}
         </span>
       </button>
       {(readyToDownload || onDelete) && (

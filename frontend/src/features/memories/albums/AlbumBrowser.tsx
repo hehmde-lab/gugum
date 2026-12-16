@@ -4,7 +4,6 @@ import { useAlbums } from './useAlbums';
 import { desktopAlbumsPerPage } from '../useBrowseCache';
 import { MobileAlbumSlider } from './MobileAlbumSlider';
 import { AlbumCard } from './AlbumCard';
-import { AlbumMembershipIcon } from '../icons';
 
 export function AlbumBrowser({
   selected,
@@ -44,39 +43,34 @@ export function AlbumBrowser({
   const allAlbumsSelected = selectedAlbumId === undefined;
   return (
     <section className="albums-section">
-      <div className="section-heading">
-        <div>
-          <p className="eyebrow">Альбоми</p>
-        </div>
+      <div className="album-heading">
+        <h2>Альбоми</h2>
+        {selected.canContribute && (
+          <button
+            type="button"
+            className="album-add-action"
+            onClick={() => setActiveDialog('ALBUM')}
+            aria-label="Створити альбом"
+            title="Створити альбом"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M12 4v16M4 12h16" />
+            </svg>
+          </button>
+        )}
         <div className="album-actions">
           <button
             type="button"
-            className={
-              allAlbumsSelected
-                ? 'secondary all-albums-button active'
-                : 'secondary all-albums-button'
-            }
+            className="all-albums-button"
             onClick={showAllMemories}
             aria-pressed={allAlbumsSelected}
           >
             Усі альбоми
           </button>
-          {selected.canContribute && (
-            <button
-              type="button"
-              className="album-add-action"
-              onClick={() => setActiveDialog('ALBUM')}
-              aria-label="Створити альбом"
-              title="Створити альбом"
-            >
-              <AlbumMembershipIcon />
-            </button>
-          )}
-          {!isMobile && (
+          {!isMobile && albumPageCount > 1 && (
             <div className="album-page-controls" aria-label="Гортання альбомів">
               <button
                 type="button"
-                className="secondary icon-button"
                 onClick={() => setAlbumPage((current) => Math.max(0, current - 1))}
                 disabled={albumPage === 0}
                 aria-label={`Попередні ${albumsPerPage} альбомів`}
@@ -88,7 +82,6 @@ export function AlbumBrowser({
               </span>
               <button
                 type="button"
-                className="secondary icon-button"
                 onClick={() => setAlbumPage((current) => Math.min(albumPageCount - 1, current + 1))}
                 disabled={albumPage >= albumPageCount - 1}
                 aria-label={`Наступні ${albumsPerPage} альбомів`}
