@@ -393,6 +393,49 @@ it('opens a single selected memory and hides contribution actions for a viewer',
   expect(await screen.findByRole('dialog', { name: 'Спогад Море' })).toBeTruthy();
 });
 
+it('uses the paper plane for desktop photo drags and clears the album on cancellation', async () => {
+  const photo: Memory['assets'][number] = {
+    id: 'a',
+    filename: 'sea.jpg',
+    contentType: 'image/jpeg',
+    sizeBytes: 500,
+    status: 'READY',
+    previewStatus: 'READY',
+    previewUrl: '/preview',
+    previewUrlExpiresAt: null,
+    viewUrl: null,
+    viewUrlExpiresAt: null,
+    downloadUrl: null,
+  };
+  vi.mocked(api.listMemoryPreviews).mockResolvedValue({
+    items: [{ memory: { ...first, assets: [photo] }, assetId: photo.id }],
+    nextCursor: null,
+    hasMore: false,
+    totalItems: 1,
+  });
+  await openCachedCollection();
+  await userEvent.click(screen.getByRole('tab', { name: 'Усі спогади' }));
+  const card = await screen.findByRole('article');
+  const album = screen.getByRole('button', { name: /Пляж/ });
+  const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn() };
+  expect(card.draggable).toBe(true);
+  expect(card.querySelector('img')?.draggable).toBe(false);
+  fireEvent.dragStart(card, { dataTransfer });
+  expect(dataTransfer.setDragImage).toHaveBeenCalledWith(
+    expect.objectContaining({ tagName: 'IMG', width: 1, height: 1 }),
+    0,
+    0,
+  );
+  expect(document.querySelectorAll('.memory-drag-airplane')).toHaveLength(1);
+  fireEvent.dragEnter(album, { dataTransfer });
+  expect(album.classList.contains('receiving-drop')).toBe(true);
+  fireEvent.dragEnd(card, { dataTransfer });
+  expect(document.querySelector('.memory-drag-airplane')).toBeNull();
+  expect(album.classList.contains('receiving-drop')).toBe(false);
+  fireEvent.drop(album, { dataTransfer });
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 it('accepts a touch drop on the next page of mobile albums only after confirmation', async () => {
   vi.stubGlobal('matchMedia', () => ({
     matches: true,

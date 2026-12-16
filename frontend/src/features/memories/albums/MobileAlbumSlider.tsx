@@ -57,8 +57,10 @@ export function MobileAlbumSlider({
   useEffect(() => {
     if (prefetchedFirstChunk.current || albums.length === 0 || !hasMore || loadingMore || loadError)
       return;
-    prefetchedFirstChunk.current = true;
-    const frame = requestAnimationFrame(onNearEnd);
+    const frame = requestAnimationFrame(() => {
+      prefetchedFirstChunk.current = true;
+      onNearEnd();
+    });
     return () => cancelAnimationFrame(frame);
   }, [albums.length, hasMore, loadError, loadingMore, onNearEnd]);
 

@@ -86,6 +86,11 @@ export function useAlbumDrop(dropAlbums: Album[], setActiveDialog: (value: Activ
       setDragPreview(undefined);
       clearTouchAlbum();
     };
+    const cancelDrag = () => {
+      draggedMemoryRef.current = undefined;
+      stopTouchAutoScroll();
+      hideDragPreview();
+    };
     const moveTouchDragPreview = (event: Event) => {
       const detail = (event as CustomEvent<MemoryTouchDrag>).detail;
       activeTouchDrag = detail;
@@ -107,7 +112,7 @@ export function useAlbumDrop(dropAlbums: Album[], setActiveDialog: (value: Activ
     window.addEventListener('gugum-memory-drag', rememberDraggedMemory);
     window.addEventListener('gugum-memory-drag-preview', showDragPreview);
     window.addEventListener('dragover', moveDragPreview);
-    window.addEventListener('gugum-memory-drag-end', hideDragPreview);
+    window.addEventListener('gugum-memory-drag-end', cancelDrag);
     window.addEventListener('gugum-memory-touch-drag-start', moveTouchDragPreview);
     window.addEventListener('gugum-memory-touch-drag-move', moveTouchDragPreview);
     window.addEventListener('gugum-memory-touch-drag-end', endTouchDrag);
@@ -118,7 +123,7 @@ export function useAlbumDrop(dropAlbums: Album[], setActiveDialog: (value: Activ
       window.removeEventListener('gugum-memory-drag', rememberDraggedMemory);
       window.removeEventListener('gugum-memory-drag-preview', showDragPreview);
       window.removeEventListener('dragover', moveDragPreview);
-      window.removeEventListener('gugum-memory-drag-end', hideDragPreview);
+      window.removeEventListener('gugum-memory-drag-end', cancelDrag);
       window.removeEventListener('gugum-memory-touch-drag-start', moveTouchDragPreview);
       window.removeEventListener('gugum-memory-touch-drag-move', moveTouchDragPreview);
       window.removeEventListener('gugum-memory-touch-drag-end', endTouchDrag);

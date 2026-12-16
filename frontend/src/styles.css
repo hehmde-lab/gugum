@@ -626,7 +626,7 @@ h2 {
 .draggable-memory:active {
   cursor: grabbing;
 }
-.memory-is-sending {
+.memory-is-sending:not([draggable='true']) {
   opacity: 0.36;
   filter: saturate(0.75);
   transform: translateY(-0.2rem) rotate(-1.5deg) !important;

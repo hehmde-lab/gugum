@@ -4,6 +4,12 @@ import { MemoryTouchDrag } from '../albums/useAlbumDrop';
 import { MediaTypeIndicator, VideoPlayOverlay } from '../MediaLabels';
 import { DownloadIcon, DeleteIcon } from '../icons';
 import { previewAsset, browseUrl, previewPlaceholder } from '../previews';
+
+// Preload a transparent pixel so the browser never needs to snapshot the card behind the plane.
+const transparentDragImage = new Image(1, 1);
+transparentDragImage.src =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 const cardDate = new Intl.DateTimeFormat('uk-UA', {
   day: 'numeric',
   month: 'short',
@@ -135,11 +141,12 @@ export function MemoryPreview({
       onPointerUp={endTouchDrag}
       onPointerCancel={(event) => endTouchDrag(event, true)}
       onDragStart={(event) => {
+        if (!useNativeDrag) {
+          event.preventDefault();
+          return;
+        }
         setIsSending(true);
-        const dragImage = document.createElement('canvas');
-        dragImage.width = 1;
-        dragImage.height = 1;
-        event.dataTransfer.setDragImage(dragImage, 0, 0);
+        event.dataTransfer.setDragImage(transparentDragImage, 0, 0);
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('text/plain', String(memory.id));
         window.dispatchEvent(new CustomEvent<Memory>('gugum-memory-drag', { detail: memory }));
@@ -190,7 +197,13 @@ export function MemoryPreview({
         {(!latest || memory.assets.length > 0) && (
           <span className="memory-preview-image">
             {readyForPreview && displayedAsset ? (
-              <img src={browseUrl(displayedAsset)} alt="" loading="lazy" decoding="async" />
+              <img
+                src={browseUrl(displayedAsset)}
+                alt=""
+                draggable={false}
+                loading="lazy"
+                decoding="async"
+              />
             ) : (
               <span>
                 {!memory.assets.length && memory.description

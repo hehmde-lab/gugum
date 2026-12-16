@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Album, AlbumSummary } from '../../../api';
 
 export function AlbumCard({
@@ -13,6 +13,13 @@ export function AlbumCard({
   onOpen: () => void;
 }) {
   const [receivingDrop, setReceivingDrop] = useState(false);
+  useEffect(() => {
+    if (!receivingDrop) return;
+    // Escape can end a drag without a final dragleave on the album.
+    const reset = () => setReceivingDrop(false);
+    window.addEventListener('gugum-memory-drag-end', reset);
+    return () => window.removeEventListener('gugum-memory-drag-end', reset);
+  }, [receivingDrop]);
   const isNoAlbum = album.noAlbum;
   const previews = album.previews.filter((asset) => asset.viewUrl);
   const primary = previews.find((asset) => asset.contentType.startsWith('image/')) ?? previews[0];
