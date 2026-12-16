@@ -1,3 +1,22 @@
+export function CollectionIcon() {
+  return (
+    <svg className="collection-icon" viewBox="0 0 36 36" aria-hidden="true">
+      <rect
+        x="4"
+        y="6"
+        width="24"
+        height="23"
+        rx="3"
+        fill="#f4c895"
+        transform="rotate(-12 16 17.5)"
+      />
+      <rect x="8" y="9" width="25" height="22" rx="3" fill="var(--print)" />
+      <path d="m8 24 7-7 6 6 4-4 8 7" />
+      <circle cx="25" cy="14" r="2.3" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export function DownloadIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">

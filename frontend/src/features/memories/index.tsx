@@ -153,6 +153,7 @@ export function Workspace({
     <>
       <CollectionLayout
         session={session}
+        platform={platform}
         onLogout={onLogout}
         onRefresh={() => selected && revalidateVisibleData(selected.id)}
         navigation={navigation}

@@ -1,4 +1,5 @@
 import type { Collection } from '../../api';
+import { CollectionIcon } from './icons';
 import { ShellIcon, ShellMenu } from './ShellMenu';
 
 export function CollectionSwitch({
@@ -20,6 +21,7 @@ export function CollectionSwitch({
       label={selected ? `Змінити колекцію · ${name}` : name}
       trigger={
         <>
+          <CollectionIcon />
           <span>{name}</span>
           <ShellIcon name="down" />
         </>

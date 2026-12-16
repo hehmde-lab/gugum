@@ -15,7 +15,10 @@ body:has(.workspace) {
 }
 .family-shell {
   --section-inset: min(1.8cqw, 20px);
-  padding: 0 2cqw 28px;
+  --logo-size: clamp(46px, 5cqw, 58px);
+  --logo-inset: clamp(10px, 1cqw, 16px);
+  padding-inline: 2cqw;
+  padding-bottom: calc(var(--logo-size) + 2 * var(--logo-inset) + env(safe-area-inset-bottom));
 }
 .albums-section,
 .memory-feed {
@@ -53,6 +56,9 @@ body:has(.workspace) {
   padding-inline: var(--section-inset);
 }
 @container gu (min-width: 851px) {
+  .family-shell {
+    padding-inline: min(5cqw, 64px);
+  }
   .family-mast,
   .albums-section {
     max-width: min(90%, 67.5rem);
@@ -80,7 +86,8 @@ body:has(.workspace) {
   box-shadow: none;
   transform: none;
 }
-:is(.family-mast, .feed-tabs, .selection-tools) button:focus-visible {
+:is(.family-mast, .feed-tabs, .selection-tools) button:focus-visible,
+.family-home:focus-visible {
   outline: 2px solid var(--hot);
   outline-offset: 1px;
 }
@@ -98,18 +105,29 @@ body:has(.workspace) {
   position: relative;
 }
 .account-menu {
-  flex: none;
+  position: fixed;
+  left: calc(var(--logo-inset) + env(safe-area-inset-left));
+  bottom: calc(var(--logo-inset) + env(safe-area-inset-bottom));
 }
 .account-menu .menu-trigger {
   display: flex;
-  min-height: 44px;
+  border-radius: 28%;
 }
 .account-menu img {
-  width: 39px;
-  height: 39px;
+  width: var(--logo-size);
+  height: var(--logo-size);
+  border-radius: inherit;
+  box-shadow:
+    0 0 0 2px var(--print),
+    0 3px 12px #492d2940;
+}
+.account-menu .menu-panel {
+  top: auto;
+  bottom: calc(100% + 8px);
 }
 .collection-menu {
   min-width: 0;
+  margin-right: auto;
 }
 .collection-menu h1 {
   margin: 0;
@@ -131,7 +149,13 @@ body:has(.workspace) {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.collection-menu .menu-trigger svg {
+.collection-menu .collection-icon {
+  width: clamp(30px, 4cqw, 40px);
+  height: auto;
+  color: var(--hot);
+  stroke-width: 2;
+}
+.collection-menu .menu-trigger svg:last-child {
   width: 16px;
   height: 16px;
   color: var(--soft);
@@ -139,7 +163,6 @@ body:has(.workspace) {
 .family-mast .family-access {
   flex: none;
   min-height: 42px;
-  margin-left: auto;
   color: var(--hot);
   font-weight: 600;
 }
@@ -149,6 +172,22 @@ body:has(.workspace) {
 }
 .family-access:hover span {
   text-decoration: underline;
+}
+.family-home {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  color: var(--hot);
+  border-radius: 50%;
+}
+.family-home:hover {
+  background: var(--wash);
+}
+.family-home svg {
+  width: 23px;
+  height: 23px;
 }
 
 .menu-panel {
@@ -341,7 +380,7 @@ body:has(.workspace) {
 @container gu (max-width: 680px) {
   .family-shell {
     --section-inset: 9px;
-    padding: 0 6px 18px;
+    padding-inline: 6px;
   }
   .albums-section,
   .memory-feed {
@@ -353,14 +392,7 @@ body:has(.workspace) {
   }
   .family-mast {
     min-height: 64px;
-    gap: 10px;
-  }
-  .account-menu img {
-    width: 35px;
-    height: 35px;
-  }
-  .collection-menu .menu-panel {
-    left: -45px;
+    gap: 6px;
   }
   .family-mast .family-access {
     font-size: 13px;
@@ -435,7 +467,7 @@ body:has(.workspace) {
     width: 36px;
   }
   .collection-menu .menu-trigger {
-    font-size: 20px;
+    font-size: clamp(17px, 5.5cqw, 20px);
   }
   .feed-tabs {
     gap: 6px;

@@ -8,6 +8,7 @@ import { CollectionSwitch } from './CollectionSwitch';
 
 export function CollectionLayout({
   session,
+  platform,
   onLogout,
   navigation,
   setActiveDialog,
@@ -16,6 +17,7 @@ export function CollectionLayout({
   children,
 }: {
   session: Session;
+  platform: boolean;
   onLogout: () => void;
   navigation: Navigation;
   setActiveDialog: (dialog: ActiveDialog) => void;
@@ -65,6 +67,16 @@ export function CollectionLayout({
               <AccessIcon />
               <span>Доступ</span>
             </button>
+          )}
+          {platform && (
+            <a
+              className="family-home"
+              href="/"
+              aria-label="На головну Authentik"
+              title="На головну Authentik"
+            >
+              <ShellIcon name="home" />
+            </a>
           )}
         </header>
         {!selected && !loadingCollections && error && (

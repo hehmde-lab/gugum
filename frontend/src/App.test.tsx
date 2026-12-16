@@ -169,6 +169,7 @@ it.each([
   render(<App />);
   expect(await screen.findByRole('tab', { name: 'Останні', selected: true })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'До сервісів' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'На головну Authentik' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Обліковий запис' })).toBeTruthy();
   expect(api.listLatestMemories).toHaveBeenCalledTimes(1);
   expect(api.listLatestMemories).toHaveBeenCalledWith(
@@ -233,6 +234,7 @@ it('keeps a direct admin URL for a platform owner and returns to the saved memor
   expect(api.listCollections).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'До спогадів' }));
   expect(await screen.findByRole('tab', { name: 'Усі спогади', selected: true })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'На головну Authentik' }).getAttribute('href')).toBe('/');
   expect(window.location.pathname).toBe('/');
   window.history.back();
   expect(await screen.findByRole('heading', { name: 'Адміністрування' })).toBeTruthy();

@@ -181,11 +181,6 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.3s ease-out;
-}
-/* Compensate for the foreshortening of faces on the open cover. */
-.selected-album .album-print img {
-  transform: scaleX(1.32);
 }
 .album-lid::before {
   content: '';
@@ -645,7 +640,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .album-lid,
-  .album-print img,
   .memory-grid-page .memory-preview-card,
   .memory-drag-preview {
     transition: none;
