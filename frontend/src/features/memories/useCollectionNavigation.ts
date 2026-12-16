@@ -26,7 +26,7 @@ export function useCollectionNavigation(
     initialNavigation?.mediaTypeFilter ?? 'ALL',
   );
   const [users, setUsers] = useState<User[]>([]);
-  const preserveRestoredNavigation = useRef(Boolean(initialNavigation?.collectionId));
+  const previousCollectionId = useRef(selectedCollectionId);
   const selected = collections.find((collection) => collection.id === selectedCollectionId);
   const albumPageCount = Math.max(1, Math.ceil(albumSummaryPage.totalItems / desktopAlbumsPerPage));
   const selectAlbum = (albumId: number) => {
@@ -57,18 +57,15 @@ export function useCollectionNavigation(
   }, [handleRequestError, loadCollections, session.accessToken, setLoading]);
 
   useEffect(() => {
-    const preserveNavigation = preserveRestoredNavigation.current;
-    preserveRestoredNavigation.current = false;
-    if (!preserveNavigation) {
-      setSelectedAlbumId(undefined);
-      setAlbumPage(0);
-      setMemoryView('LATEST');
-    }
+    if (previousCollectionId.current === selectedCollectionId) return;
+    previousCollectionId.current = selectedCollectionId;
+    setSelectedAlbumId(undefined);
+    setAlbumPage(0);
+    setMemoryView('LATEST');
   }, [selectedCollectionId]);
   useEffect(() => {
     onNavigationChange({
       email: session.email,
-      area: 'MEMORIES',
       collectionId: selectedCollectionId,
       albumId: selectedAlbumId,
       memoryView,
@@ -85,8 +82,10 @@ export function useCollectionNavigation(
     session.email,
   ]);
   useEffect(() => {
-    setAlbumPage((current) => Math.min(current, albumPageCount - 1));
-  }, [albumPageCount]);
+    // Wait for the restored page before clamping to the available album count.
+    if (albumSummaryPage.page === albumPage && albumPage >= albumPageCount)
+      setAlbumPage(albumPageCount - 1);
+  }, [albumPage, albumPageCount, albumSummaryPage.page]);
   return {
     collections,
     selected,

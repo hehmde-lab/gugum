@@ -39,7 +39,7 @@ As a family member, I can replace the temporary password issued by the owner wit
 #### Acceptance criteria
 
 - An owner-created account is marked as requiring a password change. The generated temporary password is shown to the owner once only and is never stored, logged, or returned by later API calls.
-- A user signing in with a password that requires changing is taken directly to a focused Ukrainian password-change screen before they can access the hub, memories, or other protected APIs.
+- A user signing in with a password that requires changing is taken directly to a focused Ukrainian password-change screen before they can access memories or other protected APIs.
 - The user provides the temporary password and a new password twice. The new password follows the current password policy and cannot be saved when confirmation differs.
 - On successful change, the backend replaces only the BCrypt password hash, clears the password-change requirement, and invalidates any active sessions for that account.
 - An owner can issue a fresh temporary password for an existing member. That immediately invalidates the previous password and requires a change at the next login.

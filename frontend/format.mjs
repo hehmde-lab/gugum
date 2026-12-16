@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 // Only these exact legacy contents are exempt. A first edit opts the file into Prettier.
 const baseline = {
   'src/api.ts': '7f6c288521e90c436e2867b1b9d9701228415f56693e426196e065ea48d0d403',
-  'src/styles.css': '98b5762987d50c9558b0883630507004b39edfc62f691cb347340243d53d7c9c',
 };
 const unchanged = Object.entries(baseline)
   .filter(

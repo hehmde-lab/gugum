@@ -25,7 +25,6 @@ export function Workspace({
   initialNavigation,
   onLogout,
   onUnauthorized,
-  onBackToHub,
   onNavigationChange,
 }: {
   session: Session;
@@ -33,7 +32,6 @@ export function Workspace({
   initialNavigation?: SavedNavigation;
   onLogout: () => void;
   onUnauthorized: () => void;
-  onBackToHub: () => void;
   onNavigationChange: (navigation: SavedNavigation) => void;
 }) {
   const [activeDialog, setActiveDialog] = useState<ActiveDialog>();
@@ -155,7 +153,6 @@ export function Workspace({
     <>
       <CollectionLayout
         session={session}
-        onBackToHub={onBackToHub}
         onLogout={onLogout}
         navigation={navigation}
         setActiveDialog={setActiveDialog}

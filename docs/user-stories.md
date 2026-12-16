@@ -21,6 +21,7 @@ As a family member, I can see the collections available to me and browse their m
 
 ### Acceptance criteria
 
+- Opening Gugum from Authentik or signing in locally takes family members directly to Memories. Authentik handles switching between applications.
 - The UI lists only collections the signed-in user can access.
 - Selecting a collection displays only its accessible memories and media.
 - The user can create a memory only in a collection where they have `CONTRIBUTE` access.
@@ -176,7 +177,7 @@ As the family owner, I can open a separate administration space to add family me
 
 ### Acceptance criteria
 
-- The administration space is available at `/admin` in development and `/gugum/admin` under the production base path and has no visible entry in the regular hub or memories UI.
+- The administration space is available at `/admin` in development and `/gugum/admin` under the production base path. It has a return action to Memories. The Memories screen has no link to administration.
 - Only an authenticated application `OWNER` can open the administration space or create an account. The backend enforces the same role requirement independently of the UI.
 - The space lists existing accounts with their email and role, and lets the owner add a new member using only an email address.
 - Creating an account generates a high-entropy 24-character temporary password on the backend. Gugum stores only its BCrypt hash and shows the plaintext password to the owner once, with a copy action.

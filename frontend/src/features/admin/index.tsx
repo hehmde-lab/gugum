@@ -4,13 +4,13 @@ import { api, ApiError, Session, User } from '../../api';
 export function Admin({
   session,
   platform,
-  onBackToHub,
+  onBackToMemories,
   onLogout,
   onUnauthorized,
 }: {
   session: Session;
   platform: boolean;
-  onBackToHub: () => void;
+  onBackToMemories: () => void;
   onLogout: () => void;
   onUnauthorized: () => void;
 }) {
@@ -101,10 +101,10 @@ export function Admin({
           <h1>Адміністрування</h1>
         </div>
         <div className="admin-header-actions">
-          <button type="button" className="secondary" onClick={onBackToHub}>
-            До головної
+          <button type="button" className="secondary" onClick={onBackToMemories}>
+            До спогадів
           </button>
-          <button type="button" className="hub-logout" onClick={onLogout}>
+          <button type="button" className="admin-logout" onClick={onLogout}>
             Вийти
           </button>
         </div>

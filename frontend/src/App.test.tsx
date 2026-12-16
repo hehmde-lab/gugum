@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -26,6 +27,17 @@ const first: Memory = {
   createdByEmail: session.email,
 };
 const second = { ...first, id: 2, title: 'Ліс', description: null };
+
+const beach = {
+  id: 8,
+  name: 'Пляж',
+  activeMemoryCount: 2,
+  noAlbum: false,
+  previews: [],
+  createdByEmail: session.email,
+  createdAt: first.createdAt,
+  description: null,
+};
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({
@@ -70,7 +82,6 @@ afterEach(() => {
 async function openFirst() {
   const user = userEvent.setup();
   render(<App />);
-  await user.click(await screen.findByRole('button', { name: 'Відкрити спогади' }));
   await user.click(await screen.findByRole('button', { name: 'Відкрити спогад Море' }));
   return user;
 }
@@ -141,25 +152,95 @@ it('clears navigation and cached content when a different member signs in', asyn
   await user.type(screen.getByLabelText('Електронна пошта'), another.email);
   await user.type(screen.getByLabelText('Пароль'), 'test-value');
   await user.click(screen.getByRole('button', { name: 'Увійти' }));
-  await user.click(await screen.findByRole('button', { name: 'Відкрити спогади' }));
   await screen.findByText('У вибраному альбомі ще немає спогадів.');
   expect(screen.queryByText(first.title)).toBeNull();
   expect(vi.mocked(api.listAlbumSummaries).mock.calls[0]?.[0]).toBe(another.accessToken);
 });
 
-it('keeps a direct admin URL until the platform owner identity resolves', async () => {
+it.each([
+  { email: session.email, area: 'HUB' },
+  { email: 'other@example.org', area: 'MEMORIES' },
+])('opens Memories directly and ignores obsolete or unrelated state for $email', async (saved) => {
+  sessionStorage.setItem(
+    'gugum-navigation',
+    JSON.stringify({ ...saved, collectionId: 42, albumId: 8, memoryView: 'ALL' }),
+  );
+  render(<App />);
+  expect(await screen.findByRole('tab', { name: 'Останні', selected: true })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'До сервісів' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Вийти' })).toBeTruthy();
+  expect(api.listLatestMemories).toHaveBeenCalledTimes(1);
+  expect(api.listLatestMemories).toHaveBeenCalledWith(
+    session.accessToken,
+    collection.id,
+    undefined,
+    expect.any(AbortSignal),
+  );
+});
+
+it('restores the saved collection, album, page and filter across a refresh', async () => {
+  vi.mocked(api.listCollections).mockResolvedValue([
+    { ...collection, id: 1, name: 'Дім' },
+    collection,
+  ]);
+  vi.mocked(api.listAlbumSummaries).mockResolvedValue({
+    items: [beach],
+    totalItems: 5,
+    page: 1,
+    size: 4,
+    hasMore: false,
+  });
+  sessionStorage.setItem(
+    'gugum-navigation',
+    JSON.stringify({
+      email: session.email,
+      area: 'MEMORIES',
+      collectionId: collection.id,
+      albumId: beach.id,
+      albumPage: 1,
+      memoryView: 'ALL',
+      mediaTypeFilter: 'VIDEO',
+    }),
+  );
+  const app = (
+    <StrictMode>
+      <App />
+    </StrictMode>
+  );
+  const firstVisit = render(app);
+  expect(await screen.findByRole('tab', { name: beach.name, selected: true })).toBeTruthy();
+  firstVisit.unmount();
+  render(app);
+  expect(await screen.findByRole('tab', { name: beach.name, selected: true })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Спогади в колекції Подорож' })).toBeTruthy();
+  expect(screen.getByText('2 / 2')).toBeTruthy();
+  expect(screen.getByRole('combobox', { name: 'Тип медіа' })).toHaveProperty('value', 'VIDEO');
+});
+
+it('keeps a direct admin URL for a platform owner and returns to the saved memories view', async () => {
+  const user = userEvent.setup();
+  sessionStorage.setItem(
+    'gugum-navigation',
+    JSON.stringify({ email: session.email, collectionId: collection.id, memoryView: 'ALL' }),
+  );
   window.history.replaceState(null, '', '/admin');
   vi.mocked(api.authMode).mockResolvedValue({ mode: 'platform' });
   vi.spyOn(api, 'currentUser').mockResolvedValue({ ...session, accessToken: '', role: 'OWNER' });
   render(<App />);
   expect(await screen.findByRole('heading', { name: 'Адміністрування' })).toBeTruthy();
   expect(window.location.pathname).toBe('/admin');
+  expect(api.listCollections).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'До спогадів' }));
+  expect(await screen.findByRole('tab', { name: 'Усі спогади', selected: true })).toBeTruthy();
+  expect(window.location.pathname).toBe('/');
+  window.history.back();
+  expect(await screen.findByRole('heading', { name: 'Адміністрування' })).toBeTruthy();
 });
 
 it('redirects a member who visits the admin URL', async () => {
   window.history.replaceState(null, '', '/admin');
   render(<App />);
-  await screen.findByRole('button', { name: 'Відкрити спогади' });
+  await screen.findByRole('heading', { name: 'Сімейні спогади' });
   expect(window.location.pathname).toBe('/');
   expect(screen.queryByText('Адміністрування')).toBeNull();
 });
@@ -173,25 +254,13 @@ async function openCachedCollection(mobile = false) {
     }));
   const user = userEvent.setup();
   vi.mocked(api.listAlbumSummaries).mockResolvedValue({
-    items: [
-      {
-        id: 8,
-        name: 'Пляж',
-        activeMemoryCount: 2,
-        noAlbum: false,
-        previews: [],
-        createdByEmail: session.email,
-        createdAt: first.createdAt,
-        description: null,
-      },
-    ],
+    items: [beach],
     totalItems: 1,
     page: 0,
     size: 4,
     hasMore: false,
   });
   render(<App />);
-  await user.click(await screen.findByRole('button', { name: 'Відкрити спогади' }));
   await screen.findByText('Пляж');
   await screen.findByText(first.title);
   return () => user.click(screen.getByRole('button', { name: 'Оновити видимі дані' }));

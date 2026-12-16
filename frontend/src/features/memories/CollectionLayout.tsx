@@ -6,7 +6,6 @@ import { DeletedMemoriesIcon, LogoutIcon, AccessIcon, AddMemoryIcon } from './ic
 import { CollectionSlider } from './CollectionSlider';
 export function CollectionLayout({
   session,
-  onBackToHub,
   onLogout,
   navigation,
   setActiveDialog,
@@ -14,7 +13,6 @@ export function CollectionLayout({
   children,
 }: {
   session: Session;
-  onBackToHub: () => void;
   onLogout: () => void;
   navigation: Navigation;
   setActiveDialog: (dialog: ActiveDialog) => void;
@@ -31,15 +29,6 @@ export function CollectionLayout({
   return (
     <main className="workspace">
       <header className="app-header">
-        <button
-          type="button"
-          className="workspace-icon-action hub-back-action"
-          onClick={onBackToHub}
-          aria-label="До сервісів"
-          title="До сервісів"
-        >
-          ‹
-        </button>
         <div className="app-brand">
           <img
             className="app-logo"
