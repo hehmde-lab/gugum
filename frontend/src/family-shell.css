@@ -15,7 +15,24 @@ body:has(.workspace) {
   font: 14px/1.4 var(--sans);
 }
 .family-shell {
-  padding: 0 3.8cqw 28px;
+  --section-inset: 1.8cqw;
+  padding: 0 2cqw 28px;
+}
+.albums-section,
+.memory-feed {
+  padding: 0 var(--section-inset) 18px;
+  border: 1px solid;
+  border-radius: 20px;
+}
+.albums-section {
+  --wash: #daddee;
+  background: #edeef8;
+  border-color: #d6d9ef;
+}
+.memory-feed {
+  margin-top: 16px;
+  background: #fceddc;
+  border-color: #edd6bf;
 }
 .family-mast,
 .feed-tabs,
@@ -25,15 +42,11 @@ body:has(.workspace) {
   align-items: center;
   gap: 14px;
 }
-.family-mast,
-.feed-tabs {
-  position: relative;
-  border-bottom: 1px solid var(--line);
-}
 .family-mast {
+  position: relative;
   z-index: 6;
   min-height: 78px;
-  margin-bottom: 16px;
+  margin-inline: var(--section-inset);
 }
 :is(.family-mast, .feed-tabs, .selection-tools) button {
   display: inline-flex;
@@ -172,9 +185,10 @@ body:has(.workspace) {
 }
 
 .feed-tabs {
+  position: relative;
   z-index: 5;
   height: 58px;
-  margin: 16px 0 0;
+  border-bottom: 1px solid var(--line);
 }
 .feed-tabs [role='tablist'] {
   display: flex;
@@ -276,7 +290,7 @@ body:has(.workspace) {
   margin: 11px 0 17px;
   padding: 5px 11px;
   min-height: 52px;
-  background: var(--wash);
+  background: var(--print);
   border-radius: 10px;
 }
 .selection-tools > span {
@@ -315,11 +329,19 @@ body:has(.workspace) {
 }
 @container gu (max-width: 680px) {
   .family-shell {
-    padding: 0 14px 18px;
+    --section-inset: 9px;
+    padding: 0 6px 18px;
+  }
+  .albums-section,
+  .memory-feed {
+    padding-bottom: 12px;
+    border-radius: 16px;
+  }
+  .memory-feed {
+    margin-top: 10px;
   }
   .family-mast {
     min-height: 64px;
-    margin-bottom: 9px;
     gap: 10px;
   }
   .account-menu img {
@@ -340,7 +362,6 @@ body:has(.workspace) {
   .feed-tabs {
     height: 52px;
     gap: 9px;
-    margin-top: 10px;
   }
   .feed-tabs .feed-add {
     width: 36px;
@@ -393,7 +414,8 @@ body:has(.workspace) {
 }
 @container gu (max-width: 373px) {
   .family-shell {
-    padding-inline: 10px;
+    --section-inset: 7px;
+    padding-inline: 4px;
   }
   .family-mast .family-access span {
     display: none;
