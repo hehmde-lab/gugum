@@ -55,7 +55,7 @@ Apply the [shared UI standards](https://github.com/hehmde-lab/agent-team/blob/ma
 
 - **Memories first.** Frame each memory as a print. Preserve natural colors and keep faces clear. Give the family's words room on a yellow paper note in the viewer. Let the reader hide the frame and details for a full-display view.
 - **Warmth around the edges.** Use ivory paper, dark plum text and terracotta accents. Keep the background behind the viewer dark and quiet. Give destructive actions a separate color and explicit wording. Check controls against both bright and dark photos.
-- **Type that feels personal.** Pair serif album names and captions with readable sans serif dates and controls. Check Ukrainian letters such as Ґ, Є, І and Ї and long names at phone size.
+- **Type that feels personal.** Set album names and memory captions in Lora, with indigo on lavender and chestnut on cream. Use Nunito for dates and controls. Reserve Caveat for the blue handwriting on the yellow note. Check Ukrainian letters such as Ґ, Є, І and Ї and long names at phone size. [Local fonts and licenses](frontend/public/fonts) ship with the app.
 - **Family details.** Keep the warm Gugum mark, stitched album covers and paper airplane for moving memories. Use a photo with a curved return arrow for deleted memories. Keep familiar symbols for close, download and navigation.
 - **Quiet movement.** Hinge album covers at the spine and keep the caption still. Let a swipe show how the next memory relates to the current one. Keep transitions brief and provide a reduced-motion alternative.
 

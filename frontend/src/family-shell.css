@@ -3,7 +3,6 @@ body:has(.workspace) {
 }
 
 .workspace {
-  --soft: #594b47;
   --line: color-mix(in srgb, var(--ink) 24%, transparent);
   container: gu / inline-size;
   width: min(100%, 1120px);
@@ -25,11 +24,16 @@ body:has(.workspace) {
   border-radius: 20px;
 }
 .albums-section {
+  --soft: #555071;
+  --hot: #5c4294;
   --wash: #daddee;
+  color: #36315f;
   background: #edeef8;
   border-color: #d6d9ef;
 }
 .memory-feed {
+  --soft: #714937;
+  color: #492d29;
   margin-top: 16px;
   background: #fceddc;
   border-color: #edd6bf;
@@ -102,7 +106,7 @@ body:has(.workspace) {
 }
 .collection-menu h1 {
   margin: 0;
-  font: 500 clamp(22px, 3.4cqw, 34px) / 1.12 var(--ser);
+  font: 600 clamp(22px, 3.4cqw, 34px) / 1.2 var(--ser);
   color: inherit;
   letter-spacing: -0.8px;
 }
@@ -201,7 +205,7 @@ body:has(.workspace) {
   height: 100%;
   position: relative;
   font-size: 15px;
-  font-weight: 550;
+  font-weight: 750;
   color: var(--soft);
 }
 .feed-tabs [role='tab']:first-child {
@@ -218,7 +222,7 @@ body:has(.workspace) {
 }
 .feed-tabs small {
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
 .feed-tabs .filter-menu {
@@ -232,7 +236,7 @@ body:has(.workspace) {
   min-height: 35px;
   background: var(--print);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 700;
 }
 .filter-menu .menu-trigger[aria-expanded='true'] {
   border-color: var(--hot);

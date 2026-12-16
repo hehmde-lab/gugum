@@ -1,15 +1,19 @@
+@import './fonts.css';
+
 :root {
   --paper: #fbf6ed;
-  --ink: #362933;
-  --soft: #736560;
-  --hot: #a3472b;
+  --ink: #48263b;
+  --soft: #664d51;
+  --hot: #993e26;
+  --caption: #693026;
   --line: color-mix(in srgb, var(--ink) 15%, transparent);
   --wash: color-mix(in srgb, var(--hot) 9%, var(--paper));
   --solid: var(--hot);
   --on: #fffaf4;
   --round: 12px;
-  --ser: Georgia, 'Times New Roman', serif;
-  --sans: 'Segoe UI', Arial, sans-serif;
+  --ser: 'Lora', Georgia, 'Times New Roman', serif;
+  --sans: 'Nunito', 'Segoe UI', Arial, sans-serif;
+  --hand: 'Caveat', 'Segoe Print', cursive;
   --print: #fffefa;
   --red: #a2352d;
   --shadow: 0 1px 2px #4d302527, 0 5px 12px #4b2e2014;
@@ -925,7 +929,7 @@ h2 {
   overflow: hidden;
   margin: 0 0 0.25rem;
   color: #4f3540;
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--ser);
   font-size: 1.05rem;
   text-overflow: ellipsis;
   white-space: nowrap;

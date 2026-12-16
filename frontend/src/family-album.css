@@ -10,8 +10,8 @@
   margin: 14px 0 10px;
 }
 .album-heading h2 {
-  font: 600 16px var(--sans);
-  letter-spacing: normal;
+  font: 700 19px/1.2 var(--ser);
+  letter-spacing: -0.3px;
   margin: 0;
   color: inherit;
 }
@@ -48,7 +48,7 @@
   margin-left: auto;
   gap: 12px;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
 }
 .album-page-controls {
   color: var(--soft);
@@ -229,12 +229,13 @@
   text-overflow: ellipsis;
 }
 .album-text strong {
-  font: 600 clamp(15px, 1.8cqw, 19px) / 1.15 var(--ser);
+  font: 650 clamp(15px, 1.8cqw, 19px) / 1.25 var(--ser);
   letter-spacing: -0.3px;
 }
 .album-text small {
   margin-left: auto;
   font-size: 12px;
+  font-weight: 650;
   color: var(--soft);
 }
 .album-text svg {
@@ -396,7 +397,7 @@
   background: #f9edd1;
   border-radius: 3px;
   color: #644f34;
-  font: italic 16px/1.35 var(--ser);
+  font: 500 16px/1.35 var(--ser);
 }
 .memory-preview-image img {
   width: 100%;
@@ -444,11 +445,12 @@
   overflow: hidden;
 }
 .memory-preview-title {
-  font: 600 clamp(16px, 1.8cqw, 19px) / 1.1 var(--ser);
+  color: var(--caption);
+  font: 650 clamp(16px, 1.8cqw, 19px) / 1.2 var(--ser);
   letter-spacing: -0.25px;
 }
 .memory-preview-card time {
-  font: 12px/1.25 var(--sans);
+  font: 600 12px/1.25 var(--sans);
   color: var(--soft);
   white-space: nowrap;
 }
@@ -577,7 +579,7 @@
 .memory-update-description {
   -webkit-line-clamp: 4;
   white-space: pre-line;
-  font: 15px/1.45 var(--sans);
+  font: 500 15px/1.45 var(--sans);
 }
 @media (max-width: 700px) {
   .memory-grid-page {
@@ -589,7 +591,7 @@
     row-gap: var(--gap);
   }
   .memory-grid-page .memory-preview-open {
-    grid-template-rows: minmax(0, 1fr) clamp(48px, 13cqw, 54px);
+    grid-template-rows: minmax(0, 1fr) clamp(52px, 14cqw, 59px);
     gap: 6px;
   }
   .memory-grid-page .memory-preview-body {
@@ -630,6 +632,15 @@
   }
   .memory-update-description {
     font-size: 14px;
+  }
+}
+@container (max-width: 335px) {
+  .memory-grid-page .memory-preview-body {
+    padding-inline: 0;
+  }
+  .memory-grid-page time {
+    font-size: 10.5px;
+    letter-spacing: -0.15px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

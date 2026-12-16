@@ -208,7 +208,8 @@ body:has(.memory-viewer-backdrop[open]) {
 .memory-viewer-copy {
   flex: 1;
   min-width: 0;
-  color: #745849;
+  color: #714937;
+  font-weight: 600;
   font-size: 13px;
 }
 .memory-viewer-copy p {
@@ -232,8 +233,8 @@ body:has(.memory-viewer-backdrop[open]) {
   outline-offset: 3px;
 }
 .memory-viewer-copy :is(h2, input) {
-  color: #37271f;
-  font: 500 clamp(22px, 2.9vw, 29px) / 1.13 var(--ser);
+  color: var(--caption);
+  font: 650 clamp(22px, 2.9vw, 29px) / 1.22 var(--ser);
   letter-spacing: -0.7px;
   margin: 0;
 }
@@ -244,12 +245,12 @@ body:has(.memory-viewer-backdrop[open]) {
   width: 41%;
   padding: 20px 4%;
   background: linear-gradient(119deg, #fff5b9, #f8df85);
-  color: #563812;
+  color: #303e65;
   box-shadow:
     1px 3px 4px #6a451833,
     4px 8px 15px #4c2a1125;
   transform: rotate(3deg);
-  font: italic clamp(16px, 1.95vw, 19px) / 1.39 var(--ser);
+  font: 600 clamp(21px, 2.2vw, 25px) / 1.18 var(--hand);
   white-space: pre-wrap;
 }
 .memory-viewer-note::before {
@@ -386,7 +387,7 @@ body:has(.memory-viewer-backdrop[open]) {
     width: 91%;
     margin: 21px 3% 14px;
     padding: 18px 17px;
-    font-size: 18px;
+    font-size: 22px;
   }
   .memory-viewer:has(.memory-viewer-full-image) .memory-viewer-nav {
     display: none;
