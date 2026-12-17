@@ -171,6 +171,8 @@ Use the [organization contract](https://github.com/hehmde-lab/agent-team/blob/ma
 
 ### Gugum release inputs
 
+The [platform icon](platform-icon.png) carries the Gugum mark to Authentik and Atlas. When the [favicon](frontend/public/favicon.svg) changes, export the square PNG again and update `gateway.iconPng` using the [icon standard](https://github.com/hehmde-lab/agent-team/blob/main/docs/organization/platform-contract.md#application-icons). Register the updated application chart before activating routes.
+
 Use the application chart with a `gateway.routes` list. Gugum uses the default base path `/gugum`, matching the frontend build. The `/` route serves the frontend at `/gugum`. The more specific `/api` route forwards `/gugum/api/…` to the backend as `/api/…`. Both require `gugum-users` membership. Signed media goes directly to Silo through the separate `/signed-media/gugum` route.
 
 Use a backend image built with `USER 10001:10001` before enabling the chart's non-root default. The frontend already declares UID 101. Keep each image's UID when deploying or rolling back.
