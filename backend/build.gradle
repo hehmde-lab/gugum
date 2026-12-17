@@ -34,6 +34,14 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+tasks.register('resolveBootJarDependencies') {
+    def classpath = files(configurations.compileClasspath, configurations.annotationProcessor,
+                          configurations.runtimeClasspath)
+    doLast {
+        logger.lifecycle("Resolved ${classpath.files.size()} production artifacts")
+    }
+}
+
 test {
     useJUnitPlatform()
 }

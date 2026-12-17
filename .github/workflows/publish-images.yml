@@ -9,4 +9,4 @@ permissions:
 
 jobs:
   publish:
-    uses: hehmde-lab/home-platform/.github/workflows/publish-application-images.yml@87461e914eed578eb0d37d9265d2e5ef3d882b92
+    uses: hehmde-lab/home-platform/.github/workflows/publish-application-images.yml@cdf84b026a36acf740abb14e2f6ff3ec0db7206e

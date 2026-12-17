@@ -1,8 +1,14 @@
 # syntax=docker/dockerfile:1
 FROM --platform=$BUILDPLATFORM gradle:8.10.1-jdk21 AS build
 WORKDIR /workspace
-COPY . .
-RUN gradle clean bootJar --no-daemon
+# Keep resolved artifacts in an exportable layer outside the Gradle image's volume.
+ENV GRADLE_USER_HOME=/workspace/gradle-home
+COPY build.gradle settings.gradle gradle.properties ./
+COPY gradle/spotless-baseline.sha256 gradle/
+RUN gradle --no-daemon resolveBootJarDependencies
+
+COPY src/main src/main
+RUN --network=none gradle --no-daemon --offline bootJar
 
 FROM eclipse-temurin:21-jre AS runtime
 WORKDIR /app
