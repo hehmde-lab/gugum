@@ -67,6 +67,7 @@ export function Portrait({ photo }: { photo: FacePhoto }) {
     <span className="person-portrait">
       <img
         alt=""
+        loading="lazy"
         src={photo.previewUrl}
         onLoad={({ currentTarget: image }) => setRatio(image.naturalWidth / image.naturalHeight)}
         style={{ width: width * 100 + '%', left: left * 100 + '%', top: top * 100 + '%' }}

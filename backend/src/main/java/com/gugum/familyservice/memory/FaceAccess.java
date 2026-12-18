@@ -3,7 +3,6 @@ package com.gugum.familyservice.memory;
 import com.gugum.familyservice.collection.CollectionAccessService;
 import com.gugum.familyservice.collection.RequestActor;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -16,30 +15,25 @@ class FaceAccess {
         this.db = db;
     }
 
-    record State(boolean enabled, long generation, long revision, boolean owner) {
-        void requireEnabled() {
-            if (!enabled) throw new StaleFaceException();
-        }
-    }
+    record State(long generation, long revision) {}
 
     State read(long id, RequestActor actor) {
-        var collection = collections.requireView(id, actor);
-        if (collection.isGlobal()) throw new AccessDeniedException("Private collection required");
-        return state(id, collections.canManage(collection, actor), false);
+        collections.requireView(id, actor);
+        return state(id, false);
     }
 
-    State manage(long id, RequestActor actor, boolean lock) {
-        if (collections.requireManage(id, actor).isGlobal())
-            throw new AccessDeniedException("Private collection required");
-        return state(id, true, lock);
+    // Review is shared with all viewers. It grants no rights to edit the underlying memory.
+    State review(long id, RequestActor actor) {
+        collections.requireView(id, actor);
+        return state(id, true);
     }
 
     // All commands and worker commits serialize on this row before touching assets.
-    private State state(long id, boolean owner, boolean lock) {
+    private State state(long id, boolean lock) {
         return db.queryForObject(
-                "select face_enabled,face_generation,face_revision from memory_collections where id=?"
+                "select face_generation,face_revision from memory_collections where id=?"
                         + (lock ? " for update" : ""),
-                (r, n) -> new State(r.getBoolean(1), r.getLong(2), r.getLong(3), owner),
+                (r, n) -> new State(r.getLong(1), r.getLong(2)),
                 id);
     }
 }

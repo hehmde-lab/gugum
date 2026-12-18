@@ -31,7 +31,7 @@ components:
       env:
         FACE_SCAN_THREADS: "1"
         FACE_SCAN_BATCH_SIZE: "100"
-        # Only the owner can review suggestions or attach a name.
+        # Allow matching new detections to groups that already have a name.
         FACE_SUGGESTIONS_ENABLED: "true"
     resources:
       requests: { cpu: 500m, memory: 256Mi }

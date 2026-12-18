@@ -41,7 +41,8 @@ class FacePreviewFeed {
                         + FaceQueries.ACTIVE
                         + FaceQueries.IN_ALBUM
                         + (category
-                                ? " and s.expanded_consent and f.id in (select id from detection_categories where category=?)"
+                                ? " and f.id in (select id from detection_categories where"
+                                        + " category=?)"
                                 : " and f.person_id=?");
         long count =
                 db.queryForObject(
@@ -55,13 +56,14 @@ class FacePreviewFeed {
         var items =
                 db.query(
                         """
-            select m.id,m.title,m.content,m.created_by_email,m.created_at,a.id,a.original_filename,
-                a.content_type,coalesce(a.uploaded_size_bytes,a.expected_size_bytes),a.preview_small_object_key
-            from memory_assets a join memories m on m.id=a.memory_id
-            where a.id in (
-            """
+select m.id,m.title,m.content,m.created_by_email,m.created_at,a.id,a.original_filename,
+    a.content_type,coalesce(a.uploaded_size_bytes,a.expected_size_bytes),a.preview_small_object_key
+from memory_assets a join memories m on m.id=a.memory_id
+where a.id in (
+"""
                                 + matches
-                                + ") order by m.created_at desc,m.id desc,a.created_at,a.id limit ? offset ?",
+                                + ") order by m.created_at desc,m.id desc,a.created_at,a.id limit ?"
+                                + " offset ?",
                         (r, n) -> {
                             long memory = r.getLong(1);
                             var asset =

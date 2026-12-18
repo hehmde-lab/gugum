@@ -121,7 +121,6 @@ export function FocusedMemory({
   return (
     <MemoryViewer
       people={people}
-      owner={selected?.canManage}
       memory={
         people.active
           ? {

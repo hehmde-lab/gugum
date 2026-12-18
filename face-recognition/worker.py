@@ -1,4 +1,4 @@
-"""One scheduled or manually started pass through selected private Gugum photos."""
+"""One scheduled or manually started pass through all ready Gugum photos."""
 
 from contextlib import closing
 import os
@@ -9,7 +9,8 @@ import boto3
 from botocore.config import Config
 import psycopg
 
-from queue_store import eligible, expire_vectors, pending, publish, rematch
+from grouping import group_observations
+from queue_store import discover, eligible, expire_vectors, pending, publish
 from recognition import Encoder, MAX_BYTES
 
 
@@ -45,7 +46,9 @@ def run(db, cutoff, batch, threads, remaining, suggestions):
     if not db.execute("select pg_try_advisory_lock(724927102189)").fetchone()[0]:
         print("Photo scan skipped because another worker is active")
         return 0
+    discover(db, cutoff)
     expire_vectors(db)
+    group_observations(db, batch, remaining, suggestions)
     encoder = client = None
     scanned = failures = 0
     while remaining():
@@ -61,8 +64,6 @@ def run(db, cutoff, batch, threads, remaining, suggestions):
             if not eligible(db, job):
                 continue
             try:
-                if job[5] != "READY":
-                    raise ValueError("Preview unavailable")
                 data = read_preview(client, job[4])
                 if not eligible(db, job):
                     continue
@@ -73,8 +74,8 @@ def run(db, cutoff, batch, threads, remaining, suggestions):
                 failures += 1
             publish(db, job, results)
             scanned += 1
-    if suggestions:
-        rematch(db, batch, remaining)
+        # Finish groups throughout large imports, and resume interrupted batches next run.
+        group_observations(db, batch, remaining, suggestions)
     print(f"Processed {scanned} photos, {failures} errors")
     return int(failures > 0)
 
@@ -99,7 +100,7 @@ def main():
             batch,
             threads,
             lambda: time.monotonic() < end,
-            os.getenv("FACE_SUGGESTIONS_ENABLED") == "true",
+            os.getenv("FACE_SUGGESTIONS_ENABLED", "true") == "true",
         )
 
 

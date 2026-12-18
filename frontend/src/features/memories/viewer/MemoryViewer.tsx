@@ -11,7 +11,6 @@ import { formatSize } from '../../../shared/format';
 
 export type ViewerProps = {
   people?: People;
-  owner?: boolean;
   memory: Memory;
   memories: Memory[];
   albumName?: string;
@@ -131,14 +130,13 @@ export function MemoryViewer(props: ViewerProps) {
                 onUpdate={props.onUpdate}
               />
               {props.people?.api &&
-                props.people.data?.enabled &&
+                props.people.data &&
                 activeAsset?.contentType.startsWith('image/') && (
                   <FaceTags
                     key={activeAsset.id}
                     api={props.people.api}
                     people={props.people}
                     assetId={activeAsset.id}
-                    owner={Boolean(props.owner)}
                     onCloseViewer={onClose}
                   />
                 )}

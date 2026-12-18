@@ -1,7 +1,6 @@
 package com.gugum.familyservice.memory;
 
 import com.gugum.familyservice.collection.RequestActor;
-import java.util.Objects;
 import java.util.UUID;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,96 +19,47 @@ class FaceCommands {
         this.access = access;
     }
 
-    private record SelectionState(long revision, String status, boolean previewReady) {}
-
-    private SelectionState selection(long id, String asset) {
-        return db
-                .query(
-                        """
-            select a.face_revision,
-                   case when s.status='QUEUED' and not s.expanded_consent then 'FAILED'
-                        else coalesce(s.status,'AVAILABLE') end,
-                   a.preview_status='READY' and a.preview_small_object_key is not null
-                       and a.preview_medium_object_key is not null
-            from memory_assets a join memories m on a.memory_id=m.id
-            left join face_scans s on s.asset_id=a.id and s.collection_id=m.collection_id
-            where m.collection_id=? and m.deleted_at is null and a.id=? and a.status='READY'
-              and a.content_type like 'image/%'
-            """,
-                        (r, n) -> new SelectionState(r.getLong(1), r.getString(2), r.getBoolean(3)),
-                        id,
-                        asset)
-                .stream()
-                .findFirst()
-                .orElseThrow(FaceNotFound::new);
-    }
-
-    void queue(long id, ScanSelection request, RequestActor actor) {
-        var state = access.manage(id, actor, true);
-        if (!request.detectPeopleAndAnimals()) throw new InvalidFaceRequest();
-        if (state.generation() != request.generation() || (!state.enabled() && !request.enable()))
-            throw new StaleFaceException();
-
-        boolean reset = false;
-        for (var photo : request.assets()) {
-            var current = selection(id, photo.assetId());
-            if (!current.previewReady()) throw new StaleFaceException();
-            if (current.revision() != photo.revision()
-                    || switch (current.status()) {
-                        case "EXCLUDED" -> !photo.includeExcluded();
-                        case "DONE" ->
-                                !photo.rescan()
-                                        || !Objects.equals(
-                                                photo.resultRevision(), state.revision());
-                        case "AVAILABLE", "FAILED" -> false;
-                        default -> true;
-                    }) throw new StaleFaceException();
-            reset |= current.status().equals("DONE");
-            replaceScan(id, photo.assetId(), "QUEUED");
+    void editGroup(long id, String person, GroupEdit edit, RequestActor actor) {
+        var state = access.review(id, actor);
+        if (state.revision() != edit.revision()) throw new StaleFaceException();
+        if ((edit.name() == null) == (edit.personId() == null)) throw new InvalidFaceRequest();
+        String category = requirePerson(id, person);
+        if (edit.name() != null) {
+            db.update(
+                    "update face_people set name=?,placeholder=false where collection_id=? and"
+                            + " id=?",
+                    checkedName(edit.name()),
+                    id,
+                    person);
+            advanceRevision(id);
+            return;
         }
-        if (reset) referencesChanged(id);
-        if (!state.enabled())
-            db.update("update memory_collections set face_enabled=true where id=?", id);
-    }
 
-    // Removing the previous row cascades to observations and rejections. Asset revisions
-    // remain monotonic even when the owner excludes and re-includes the same asset.
-    private void replaceScan(long id, String asset, String status) {
-        db.update("delete from face_scans where collection_id=? and asset_id=?", id, asset);
-        db.update("update memory_assets set face_revision=face_revision+1 where id=?", asset);
+        requireCompatible(id, edit.personId(), category, person);
         db.update(
                 """
-            insert into face_scans(collection_id,asset_id,revision,status,expanded_consent)
-            select ?,id,face_revision,?,? from memory_assets where id=?
-            """,
+                update face_observations set person_id=?,revision=revision+1
+                where collection_id=? and person_id=?
+                """,
+                edit.personId(),
                 id,
-                status,
-                status.equals("QUEUED"),
-                asset);
+                person);
+        referencesChanged(id);
     }
 
-    private record CurrentFace(long revision, String person, String suggestion, String category) {}
+    private record CurrentFace(long revision, String person, String category) {}
 
     void decide(long id, String face, FaceDecision decision, RequestActor actor) {
-        access.manage(id, actor, true).requireEnabled();
+        var state = access.review(id, actor);
         var current =
                 db
                         .query(
-                                """
-            select f.revision,f.person_id,f.suggested_person_id,f.category
-            from face_observations f join memory_assets a on a.id=f.asset_id
-            join memories m on m.id=a.memory_id and m.collection_id=f.collection_id
-            join face_scans s on s.asset_id=a.id and s.collection_id=f.collection_id
-            where f.collection_id=? and f.id=? and m.deleted_at is null and a.status='READY'
-              and s.status='DONE' and s.revision=a.face_revision
-            for update
-            """,
+                                "select f.revision,f.person_id,f.category"
+                                        + FaceQueries.ACTIVE
+                                        + " and f.id=? for update",
                                 (r, n) ->
                                         new CurrentFace(
-                                                r.getLong(1),
-                                                r.getString(2),
-                                                r.getString(3),
-                                                r.getString(4)),
+                                                r.getLong(1), r.getString(2), r.getString(3)),
                                 id,
                                 face)
                         .stream()
@@ -117,157 +67,59 @@ class FaceCommands {
                         .orElseThrow(FaceNotFound::new);
         if (current.revision() != decision.revision()) throw new StaleFaceException();
 
-        String target =
-                switch (decision.action()) {
-                    case CONFIRM -> {
-                        if (!requirePerson(id, decision.personId()).equals(current.category()))
-                            throw new InvalidFaceRequest();
-                        yield decision.personId();
-                    }
-                    case NAME -> {
-                        String name = decision.name();
-                        if (name == null
-                                || name.isBlank()
-                                || name.codePoints().anyMatch(Character::isISOControl))
-                            throw new InvalidFaceRequest();
-                        String person = UUID.randomUUID().toString();
-                        db.update(
-                                "insert into face_people(collection_id,id,name,category) values(?,?,?,?)",
-                                id,
-                                person,
-                                name.strip(),
-                                current.category());
-                        yield person;
-                    }
-                    case REJECT -> {
-                        reject(id, face, decision);
-                        yield null;
-                    }
-                    case UNLINK -> {
-                        if (current.person() == null) throw new StaleFaceException();
-                        yield null;
-                    }
-                    case DISMISS -> {
-                        db.update(
-                                "delete from face_observations where collection_id=? and id=?",
-                                id,
-                                face);
-                        if (current.person() != null) referencesChanged(id);
-                        else advanceRevision(id);
-                        yield null;
-                    }
-                };
-        if (decision.action() == FaceDecision.Action.DISMISS
-                || decision.action() == FaceDecision.Action.REJECT) return;
-
-        db.update("delete from face_candidates where face_id=?", face);
-        String previous = current.person() != null ? current.person() : current.suggestion();
-        if (previous != null && !previous.equals(target)) {
-            db.update("insert into face_rejections(face_id,person_id) values(?,?)", face, previous);
+        if (decision.action() == FaceDecision.Action.DISMISS) {
+            db.update("delete from face_observations where collection_id=? and id=?", id, face);
+        } else {
+            String target;
+            if (decision.action() == FaceDecision.Action.NAME) {
+                target = UUID.randomUUID().toString();
+                db.update(
+                        "insert into face_people(collection_id,id,name,category) values(?,?,?,?)",
+                        id,
+                        target,
+                        checkedName(decision.name()),
+                        current.category());
+            } else {
+                if (decision.groupRevision() == null) throw new InvalidFaceRequest();
+                if (decision.groupRevision() != state.revision()) throw new StaleFaceException();
+                target = decision.personId();
+                requireCompatible(id, target, current.category(), current.person());
+            }
+            db.update(
+                    """
+update face_observations set person_id=?,suggested_person_id=null,revision=revision+1
+where collection_id=? and id=?
+""",
+                    target,
+                    id,
+                    face);
         }
-        if (target != null)
-            db.update("delete from face_rejections where face_id=? and person_id=?", face, target);
-        db.update(
-                """
-            update face_observations set person_id=?,suggested_person_id=null,revision=revision+1,matched_revision=-1
-            where collection_id=? and id=?
-            """,
-                target,
-                id,
-                face);
-        if (current.person() == null && target != null) {
-            // An additional example preserves the remaining review queue. The next nightly
-            // run compares unresolved observations against the newer reference set.
-            advanceRevision(id);
-        } else if (!Objects.equals(current.person(), target)) {
-            referencesChanged(id);
-        }
+        referencesChanged(id);
     }
 
-    private void reject(long collection, String face, FaceDecision decision) {
-        String person = decision.personId();
-        if (person == null || person.isBlank()) throw new InvalidFaceRequest();
-        int rejected =
-                db.update(
-                        """
-            insert into face_rejections(face_id,person_id)
-            select face_id,person_id from active_face_candidates
-            where collection_id=? and face_id=? and person_id=?
-            """,
-                        collection,
-                        face,
-                        person);
-        if (rejected != 1) throw new StaleFaceException();
+    private String checkedName(String name) {
+        if (name == null || name.isBlank() || name.codePoints().anyMatch(Character::isISOControl))
+            throw new InvalidFaceRequest();
+        return name.strip();
+    }
 
-        // Retain only current alternatives. Removing a competitor does not
-        // upgrade any remaining candidate's confidence.
-        db.update(
-                """
-            delete from face_candidates where face_id=?
-              and (person_id=? or observation_revision<>?)
-            """,
-                face,
-                person,
-                decision.revision());
-        db.update(
-                "update face_candidates set observation_revision=observation_revision+1 where face_id=?",
-                face);
-        db.update(
-                """
-            update face_observations set suggested_person_id=null,revision=revision+1,matched_revision=-1
-            where collection_id=? and id=?
-            """,
-                collection,
-                face);
+    private void requireCompatible(long id, String target, String category, String source) {
+        if (target == null
+                || target.isBlank()
+                || target.equals(source)
+                || !category.equals(requirePerson(id, target))) throw new InvalidFaceRequest();
     }
 
     private String requirePerson(long id, String person) {
         return db
                 .queryForList(
-                        "select category from face_people where collection_id=? and id=?",
+                        "select f.category" + FaceQueries.ACTIVE + " and f.person_id=? limit 1",
                         String.class,
                         id,
                         person)
                 .stream()
                 .findFirst()
                 .orElseThrow(FaceNotFound::new);
-    }
-
-    void exclude(long id, String asset, RequestActor actor) {
-        access.manage(id, actor, true).requireEnabled();
-        selection(id, asset);
-        replaceScan(id, asset, "EXCLUDED");
-        referencesChanged(id);
-    }
-
-    void forget(long id, String person, RequestActor actor) {
-        access.manage(id, actor, true).requireEnabled();
-        requirePerson(id, person);
-        var assets =
-                db.queryForList(
-                        """
-            select distinct f.asset_id from face_observations f
-            where f.collection_id=? and (f.person_id=? or exists
-                (select 1 from active_face_candidates c where c.face_id=f.id and c.person_id=?))
-            """,
-                        String.class,
-                        id,
-                        person,
-                        person);
-        for (String asset : assets) replaceScan(id, asset, "EXCLUDED");
-        referencesChanged(id);
-    }
-
-    void disable(long id, RequestActor actor) {
-        access.manage(id, actor, true);
-        db.update(
-                """
-            update memory_collections set face_generation=face_generation+1,face_revision=face_revision+1,
-                face_enabled=false where id=?
-            """,
-                id);
-        db.update("delete from face_scans where collection_id=?", id);
-        db.update("delete from face_people where collection_id=?", id);
     }
 
     // Synchronous Spring Data event, published on save within the trash/restore transaction.
@@ -283,19 +135,11 @@ class FaceCommands {
         int removed =
                 db.update(
                         """
-            delete from face_scans where collection_id=? and status<>'EXCLUDED' and asset_id in
-                (select id from memory_assets where memory_id=?)
-            """,
+                        delete from face_scans where collection_id=? and asset_id in
+                            (select id from memory_assets where memory_id=?)
+                        """,
                         id,
                         event.memoryId());
-        // An explicit exclusion survives recoverable deletion, even by another contributor.
-        db.update(
-                """
-            update face_scans set revision=revision+1 where collection_id=? and status='EXCLUDED'
-                and asset_id in (select id from memory_assets where memory_id=?)
-            """,
-                id,
-                event.memoryId());
         if (removed > 0) referencesChanged(id);
     }
 
@@ -305,19 +149,19 @@ class FaceCommands {
 
     private void referencesChanged(long id) {
         advanceRevision(id);
+        // V15–17 suggestions can still reference a group whose last member just moved.
         db.update(
                 """
-            update face_observations set suggested_person_id=null,revision=revision+1
-            where collection_id=? and (suggested_person_id is not null or
-                exists (select 1 from face_candidates c where c.face_id=face_observations.id))
-            """,
+                update face_observations set suggested_person_id=null,revision=revision+1
+                where collection_id=? and suggested_person_id is not null
+                """,
                 id);
         db.update("delete from face_candidates where collection_id=?", id);
         db.update(
                 """
-            delete from face_people where collection_id=? and not exists
-                (select 1 from face_observations f where f.person_id=face_people.id)
-            """,
+                delete from face_people where collection_id=? and not exists
+                    (select 1 from face_observations f where f.person_id=face_people.id)
+                """,
                 id);
     }
 }

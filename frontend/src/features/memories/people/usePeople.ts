@@ -44,11 +44,12 @@ export function usePeople(
   albumId: number | undefined,
   { handleRequestError, accessRevision }: BrowseCache,
 ) {
-  const id = collection && !collection.global ? collection.id : undefined;
+  const id = collection?.id;
   const api = useMemo(() => (id === undefined ? undefined : peopleApi(token, id)), [id, token]);
   const [filter, setFilter] = useState<{
     collectionId: number;
-    person: Pick<Person, 'id' | 'name'> & { automatic: boolean };
+    person: Pick<Person, 'id' | 'name'>;
+    albumId?: number;
   }>();
   const [version, setVersion] = useState(0);
   const refresh = useCallback(() => setVersion((n) => n + 1), []);
@@ -69,10 +70,12 @@ export function usePeople(
   }>();
   const pending = useRef<AbortController>();
   const [failed, setFailed] = useState(false);
+  const [denied, setDenied] = useState(false);
   useEffect(() => {
     pending.current?.abort();
     clear();
-    setFailed(!!accessRevision);
+    setFailed(false);
+    setDenied(!!accessRevision);
     setSummary(undefined);
   }, [id, accessRevision, clear]);
   useEffect(() => {
@@ -83,17 +86,18 @@ export function usePeople(
       .summary(controller.signal, albumId)
       .then((value) => {
         if (controller.signal.aborted) return;
-        if (!value.enabled) clear();
         setSummary({ api, albumId, value });
-        if (albumId === undefined)
-          setFilter((current) =>
-            [...value.people, ...value.categories].some(
-              (person) => person.id === current?.person.id,
-            )
-              ? current
-              : undefined,
+        setFilter((current) => {
+          if (!current) return;
+          const updated = [...value.people, ...value.categories].find(
+            (person) => person.id === current.person.id,
           );
+          if (updated)
+            return { ...current, albumId, person: { ...current.person, name: updated.name } };
+          return albumId === undefined || albumId === current.albumId ? undefined : current;
+        });
         setFailed(false);
+        setDenied(false);
       })
       .catch((reason) => {
         if (controller.signal.aborted) return;
@@ -110,19 +114,19 @@ export function usePeople(
     if (id !== undefined)
       setFilter({
         collectionId: id,
-        person: { id: person.id, name: person.name, automatic: person.id.startsWith('category:') },
+        person: { id: person.id, name: person.name },
+        albumId,
       });
   }
   return {
     api,
-    albumId,
     data,
     active,
     select,
     clear,
     failed,
+    denied,
     refresh,
-    refreshVersion: version,
     handleFailure,
     revision: data?.revision,
   };

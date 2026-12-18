@@ -1,12 +1,11 @@
 """PostgreSQL queue shared with the Gugum backend. Connections use autocommit."""
 
-from collections import defaultdict
 from datetime import timedelta, timezone
 from uuid import uuid4
 
 import numpy as np
 
-from recognition import MODEL, identify
+from recognition import MODEL
 from subjects import APPEARANCE, DETECTOR
 
 # Model IDs also distinguish the storage format. Earlier workers wrote
@@ -16,41 +15,50 @@ APPEARANCE_FORMAT = APPEARANCE + "+f32le"
 
 # A collection lock serializes publication with review, revocation and trash.
 # Never hold it during Silo reads, inference or vector comparisons.
-ACTIVE = """
+SOURCES = """
     from face_scans s
     join memory_assets a on a.id=s.asset_id and a.face_revision=s.revision
     join memories m on m.id=a.memory_id and m.collection_id=s.collection_id
     join memory_collections c on c.id=s.collection_id
-    where s.expanded_consent and c.face_enabled and not c.is_global and m.deleted_at is null
+"""
+ACTIVE_IMAGE = """
+    where m.deleted_at is null
       and a.status='READY' and lower(a.content_type) like 'image/%%'
 """
-OBSERVATIONS = """
-    from face_observations f
-    join face_scans s on s.asset_id=f.asset_id and s.collection_id=f.collection_id
-    join memory_assets a on a.id=f.asset_id and a.face_revision=s.revision
-    join memories m on m.id=a.memory_id and m.collection_id=f.collection_id
-    join memory_collections c on c.id=f.collection_id
-    where s.expanded_consent and c.face_enabled and not c.is_global and m.deleted_at is null
-      and a.status='READY' and s.status='DONE'
-      and ((f.model=%s and f.embedding is not null) or f.appearance_model=%s)
-"""
+ACTIVE = SOURCES + ACTIVE_IMAGE
+
+
+def discover(db, cutoff):
+    """Take one snapshot per pass. Completed photos, including empty ones, stay done."""
+    db.execute(
+        """
+        insert into face_scans (collection_id,asset_id,revision,status,queued_at)
+        select m.collection_id,a.id,a.face_revision,'QUEUED',%s
+        from memory_assets a join memories m on m.id=a.memory_id
+        left join face_scans s on s.asset_id=a.id
+        where m.deleted_at is null and a.status='READY' and lower(a.content_type) like 'image/%%'
+          and a.preview_status='READY'
+          and (s.asset_id is null or s.status='EXCLUDED'
+               or (s.status in ('QUEUED','FAILED') and s.revision<a.face_revision))
+        on conflict (asset_id) do update set status='QUEUED',revision=excluded.revision,
+            queued_at=excluded.queued_at,attempts=0,last_attempt_at=null
+        where (face_scans.status='EXCLUDED' and face_scans.revision<=excluded.revision)
+           or (face_scans.status in ('QUEUED','FAILED') and face_scans.revision<excluded.revision)
+        """,
+        (cutoff,),
+    )
 
 
 def expire_vectors(db):
-    # Face-only selections predate category browsing. Preserve their original
-    # retention policy, including removal of the unconfirmed observation.
-    db.execute("""
-        delete from face_observations f using face_scans s
-        where s.asset_id=f.asset_id and not s.expanded_consent
-          and f.person_id is null and f.created_at < now() - interval '30 days'
-    """)
-    # Retain the detection for category browsing. An expired vector must not
-    # turn into a permanent reference if the owner names this subject later.
+    # Numbering a group is not a human confirmation. Apply the same retention
+    # window to its vectors as to observations still waiting for grouping.
     db.execute("""
         with expired as (
-            update face_observations set embedding=null, appearance_embedding=null,
+            update face_observations f set embedding=null, appearance_embedding=null,
                 appearance_model=null,suggested_person_id=null,revision=revision+1
-            where person_id is null and created_at < now() - interval '30 days'
+            where (person_id is null or exists (
+                    select 1 from face_people p where p.id=f.person_id and p.placeholder))
+              and created_at < now() - interval '30 days'
               and (embedding is not null or appearance_embedding is not null)
             returning id
         ), cleared as (
@@ -60,7 +68,7 @@ def expire_vectors(db):
 
 
 def pending(db, started_at, batch):
-    # Manual runs pick up fresh selections without spending another retry
+    # Manual runs pick up new photos without spending another retry
     # before the next scheduled pass. Both limits stay fixed across batches.
     retry_before = started_at.astimezone(timezone.utc).replace(
         hour=3, minute=0, second=0, microsecond=0
@@ -69,12 +77,12 @@ def pending(db, started_at, batch):
         retry_before -= timedelta(days=1)
     return db.execute(
         """select c.id, c.face_generation, s.asset_id, s.revision,
-                  a.preview_medium_object_key, a.preview_status """
+                  a.preview_medium_object_key, a.preview_status, s.needs_expansion """
         + ACTIVE
-        + """ and s.status='QUEUED' and s.queued_at < %s
+        + """ and (s.status in ('QUEUED','FAILED') or s.needs_expansion) and s.queued_at <= %s
           and (s.last_attempt_at is null or s.last_attempt_at < %s)
-          and a.preview_status in ('READY','FAILED')
-          order by s.queued_at,s.asset_id limit %s""",
+          and a.preview_status='READY'
+          order by s.last_attempt_at nulls first,s.queued_at,s.asset_id limit %s""",
         (started_at, retry_before, batch),
     ).fetchall()
 
@@ -82,22 +90,22 @@ def pending(db, started_at, batch):
 def lock_collection(db, collection):
     return db.execute(
         """select face_generation, face_revision from memory_collections
-           where id=%s and face_enabled and not is_global for update""",
+           where id=%s for update""",
         (collection,),
     ).fetchone()
 
 
 def eligible(db, job, *, lock=False):
-    collection, generation, asset, revision, key, preview = job
+    collection, generation, asset, revision, key, preview, expand = job
     source = db.execute(
-        "select a.preview_medium_object_key, a.preview_status "
+        "select a.preview_medium_object_key, a.preview_status, s.needs_expansion "
         + ACTIVE
         + """ and s.asset_id=%s and s.collection_id=%s and s.revision=%s
-              and c.face_generation=%s and s.status='QUEUED'"""
+              and c.face_generation=%s and (s.status in ('QUEUED','FAILED') or s.needs_expansion)"""
         + (" for update of s" if lock else ""),
         (asset, collection, revision, generation),
     ).fetchone()
-    return source == (key, preview)
+    return source == (key, preview, expand)
 
 
 def publish(db, job, results):
@@ -108,12 +116,22 @@ def publish(db, job, results):
             return
         if not eligible(db, job, lock=True):
             return
-        db.execute(
-            """update face_scans set attempts=attempts+1,last_attempt_at=now(),
-               status=case when %s then 'DONE' when attempts>=2 then 'FAILED'
-                           else 'QUEUED' end where asset_id=%s""",
-            (results is not None, asset),
-        )
+        if job[6]:
+            # YuNet already ran. Preserve confirmed and dismissed faces, even if
+            # analysis fails. Only the previously missing subject types are new.
+            db.execute(
+                "update face_scans set needs_expansion=%s,last_attempt_at=now() where asset_id=%s",
+                (results is None, asset),
+            )
+            if results:
+                results = [subject for subject in results if subject.face is None]
+        else:
+            db.execute(
+                """update face_scans set attempts=attempts+1,last_attempt_at=now(),
+                   status=case when %s then 'DONE' when attempts>=2 then 'FAILED'
+                               else 'QUEUED' end where asset_id=%s""",
+                (results is not None, asset),
+            )
         if results:
             db.execute(
                 "update memory_collections set face_revision=face_revision+1 where id=%s",
@@ -158,88 +176,3 @@ def vectors(model, data, appearance_model, appearance):
         if appearance_model == APPEARANCE_FORMAT
         else None,
     )
-
-
-def reference_vectors(db, collection):
-    rows = db.execute(
-        """select person_id,asset_id,category,model,embedding,appearance_model,appearance_embedding from (
-             select f.person_id,f.asset_id,f.category,f.model,f.embedding,f.appearance_model,f.appearance_embedding,row_number() over
-                (partition by f.person_id order by f.created_at desc,f.id) as rank """
-        + OBSERVATIONS
-        + """ and f.collection_id=%s and f.person_id is not null
-            ) refs where rank<=5""",
-        (FACE_FORMAT, APPEARANCE_FORMAT, collection),
-    )
-    grouped = defaultdict(list)
-    for person, asset, category, *data in rows:
-        grouped[category].append((asset, person, *vectors(*data)))
-    return grouped
-
-
-def rematch(db, batch, remaining):
-    # Freeze the set of collection revisions. Concurrent edits wait for tomorrow.
-    collections = db.execute(
-        "select distinct c.id,c.face_generation,c.face_revision "
-        + OBSERVATIONS
-        + """ and f.person_id is null and f.matched_revision<>c.face_revision
-              order by c.id""",
-        (FACE_FORMAT, APPEARANCE_FORMAT),
-    ).fetchall()
-    for collection, generation, revision in collections:
-        if not remaining():
-            break
-        references = reference_vectors(db, collection)
-        while remaining():
-            rows = db.execute(
-                """select f.asset_id,f.id,f.revision,f.category,f.model,f.embedding,
-                          f.appearance_model,f.appearance_embedding,
-                          array(select person_id from face_rejections where face_id=f.id) """
-                + OBSERVATIONS
-                + """ and f.collection_id=%s and f.person_id is null
-                      and f.matched_revision<>%s order by f.id limit %s""",
-                (FACE_FORMAT, APPEARANCE_FORMAT, collection, revision, batch),
-            ).fetchall()
-            if not rows:
-                break
-            decisions = []
-            for asset, face, version, category, *data, rejected in rows:
-                facial, visual = vectors(*data)
-                examples = [
-                    (p, f, a)
-                    for source, p, f, a in references[category]
-                    if source != asset
-                ]
-                proposed = identify(facial, visual, examples, rejected)
-                decisions.append((face, version, category, proposed))
-            with db.transaction():
-                if lock_collection(db, collection) != (generation, revision):
-                    break
-                with db.cursor() as cursor:
-                    for face, version, category, match in decisions:
-                        save_match(
-                            cursor, collection, revision, face, version, category, match
-                        )
-
-
-def save_match(cursor, collection, revision, face, version, category, match):
-    """Replace a version's entire candidate set while the collection is locked."""
-    current = cursor.execute(
-        """update face_observations
-           set suggested_person_id=%s, matched_revision=%s,revision=revision+1
-           where collection_id=%s and id=%s and revision=%s and person_id is null
-           returning revision""",
-        (match.suggestion, revision, collection, face, version),
-    ).fetchone()
-    if current is None:
-        return
-    cursor.execute("delete from face_candidates where face_id=%s", (face,))
-    if match.candidates:
-        cursor.executemany(
-            """insert into face_candidates
-               (collection_id,face_id,person_id,category,position_index,level,observation_revision)
-               values (%s,%s,%s,%s,%s,%s,%s)""",
-            [
-                (collection, face, person, category, position, match.level, current[0])
-                for position, person in enumerate(match.candidates, 1)
-            ],
-        )

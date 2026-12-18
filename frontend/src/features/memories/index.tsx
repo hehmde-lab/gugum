@@ -194,15 +194,12 @@ export function Workspace({
               selectAlbum={navigation.selectAlbum}
               setActiveDialog={setActiveDialog}
             />
-            {!selected.global && (
-              <PeoplePanel
-                key={selected.id + ':' + cache.accessRevision}
-                collection={selected}
-                people={people}
-                visible={navigation.memoryView === 'ALL'}
-                total={feed.previewTotalItems}
-              />
-            )}
+            <PeoplePanel
+              key={selected.id + ':' + cache.accessRevision}
+              people={people}
+              visible={navigation.memoryView === 'ALL'}
+              total={feed.previewTotalItems}
+            />
             <MemoryFeed
               selected={selected}
               onUpload={openUpload}

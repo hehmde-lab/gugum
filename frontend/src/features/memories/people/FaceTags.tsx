@@ -1,5 +1,4 @@
 import { useCallback, useState } from 'react';
-import { categoryLabel } from './category';
 import { Face, PeopleApi } from './peopleApi';
 import { ReviewDialog } from './ReviewDialog';
 import { People, useResource } from './usePeople';
@@ -8,13 +7,11 @@ export function FaceTags({
   assetId,
   people,
   api,
-  owner,
   onCloseViewer,
 }: {
   assetId: string;
   people: People;
   api: PeopleApi;
-  owner: boolean;
   onCloseViewer: () => void;
 }) {
   const [tag, setTag] = useState<Face>();
@@ -31,8 +28,8 @@ export function FaceTags({
     <div className="people-controls viewer-tags">
       <span>На фото</span>
       {data.map((face, index) => {
-        const label = face.person?.name ?? categoryLabel(face.category) + ' · автоматично';
-        return owner && 'revision' in face ? (
+        const label = face.person?.name ?? 'Хто це?';
+        return (
           <button
             key={face.id}
             className="secondary"
@@ -41,15 +38,9 @@ export function FaceTags({
           >
             {label}
           </button>
-        ) : face.person ? (
-          <strong key={face.id}>{label}</strong>
-        ) : (
-          <span className="detected" key={face.id}>
-            {label}
-          </span>
         );
       })}
-      {owner && tag && (
+      {tag && (
         <ReviewDialog
           people={people}
           api={api}

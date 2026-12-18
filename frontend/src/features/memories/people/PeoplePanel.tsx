@@ -1,44 +1,30 @@
 import { useRef, useState } from 'react';
 import type { PeopleSummary } from './peopleApi';
-import { Collection } from '../../../api';
-import { People, useSave } from './usePeople';
-import { ConfirmAction, PeopleDialog, Portrait } from './PeopleDialog';
-import { ScanPicker } from './ScanPicker';
+import { People } from './usePeople';
+import { Portrait } from './PeopleDialog';
 import { ReviewDialog } from './ReviewDialog';
-import { PossibleMatches } from './PossibleMatches';
 import './people.css';
 
-type Mode = 'scan' | 'review' | 'disable' | 'forget';
 type PanelProps = {
   people: People;
-  collection: Collection;
   visible: boolean;
   total: number;
 };
-export function PeoplePanel({ people, collection, visible, total }: PanelProps) {
+export function PeoplePanel({ people, visible, total }: PanelProps) {
   const { active, api, data, failed, clear, refresh } = people;
-  const [mode, setMode] = useState<Mode>();
+  const [reviewing, setReviewing] = useState(false);
   const [folded, setFolded] = useState(false);
   const [notice, notify] = useState('');
   const toggle = useRef<HTMLButtonElement>(null);
-  const { save, saving, failure } = useSave(people.handleFailure);
-  const owner = collection.canManage;
-  if (!visible || !api || (!owner && !active && !data?.enabled)) return null;
-  function open(next: Mode) {
-    notify('');
-    setMode(next);
-  }
-  function close() {
-    setMode(undefined);
-  }
+  if (!visible || !api || people.denied) return null;
+  const selected = data?.people.find((p) => p.id === active?.id);
+  const pending = data?.people.filter((p) => p.placeholder).length ?? 0;
   function done(message: string) {
     notify(message);
-    close();
+    setReviewing(false);
     refresh();
     requestAnimationFrame(() => toggle.current?.focus({ preventScroll: true }));
   }
-  const props = { api, people, close, done };
-  const pending = data?.pending ?? 0;
   return (
     <section className="people-panel" aria-label="Люди й тварини на фото">
       <div className="people-head">
@@ -55,9 +41,7 @@ export function PeoplePanel({ people, collection, visible, total }: PanelProps) 
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="m5 9 7 7 7-7" />
             </svg>
-            {owner && pending > 0 && folded && (
-              <span className="people-count">До перевірки · {pending}</span>
-            )}
+            {pending > 0 && folded && <span className="people-count">Без імені · {pending}</span>}
           </button>
         </h2>
       </div>
@@ -72,26 +56,24 @@ export function PeoplePanel({ people, collection, visible, total }: PanelProps) 
         ) : !data ? (
           <p role="status">Завантажуємо…</p>
         ) : (
-          <>
-            {data.enabled && <Filters people={people} data={data} />}
-            {owner && <OwnerActions data={data} open={open} />}
-          </>
+          <Filters people={people} data={data} />
         )}
       </div>
-      {owner && !folded && active && !active.automatic && data?.enabled && (
-        <PossibleMatches
-          key={JSON.stringify([active.id, people.albumId])}
-          api={api}
-          people={people}
-          personId={active.id}
-        />
-      )}
       {active && (
         <div className="people-controls active-person">
-          {!active.automatic && <span className="people-count">Підтверджені фото</span>}
           <strong>
             {active.name} · {total} фото
           </strong>
+          {selected && (
+            <button
+              onClick={() => {
+                notify('');
+                setReviewing(true);
+              }}
+            >
+              {selected.placeholder ? 'Назвати групу' : 'Перевірити групу'}
+            </button>
+          )}
           <button
             className="secondary"
             onClick={() => {
@@ -101,91 +83,24 @@ export function PeoplePanel({ people, collection, visible, total }: PanelProps) 
           >
             Зняти фільтр
           </button>
-          {owner && !folded && data && !active.automatic && (
-            <button className="danger-link" onClick={() => open('forget')}>
-              Забути ім’я
-            </button>
-          )}
         </div>
       )}
       {notice && <p role="status">{notice}</p>}
-      {owner && data && mode === 'scan' && (
-        <ScanPicker {...props} collectionName={collection.name} />
+      {reviewing && selected && (
+        <ReviewDialog
+          api={api}
+          people={people}
+          groupId={selected.id}
+          close={() => setReviewing(false)}
+          done={done}
+        />
       )}
-      {owner && data && mode === 'review' && <ReviewDialog {...props} />}
-      {owner &&
-        data &&
-        (mode === 'disable' || (mode === 'forget' && active && !active.automatic)) && (
-          <PeopleDialog
-            title={mode === 'forget' ? 'Забути ім’я?' : 'Вимкнути розпізнавання?'}
-            close={close}
-            saving={saving}
-          >
-            <ConfirmAction
-              saving={saving}
-              cancel={close}
-              title={mode === 'forget' ? 'Забути ім’я' : 'Вимкнути й видалити дані розпізнавання'}
-              description={
-                mode === 'forget'
-                  ? 'Це стосується всієї колекції. Буде оброблено всі фото з підтвердженим іменем «' +
-                    active?.name +
-                    '» і всі непідтверджені збіги для цього імені, зокрема непевні. З цих фото буде видалено всі позначки, навіть позначки інших людей і тварин. Ці фото буде виключено з перевірки. Самі фото залишаться.'
-                  : 'Імена, позначки людей і тварин, підказки та дані про зовнішність і обличчя в усій колекції буде видалено. Фото залишаться.'
-              }
-              action={() =>
-                void save(
-                  () => (mode === 'forget' && active ? api.forget(active.id) : api.disable()),
-                  () => {
-                    clear();
-                    done('Дані розпізнавання видалено.');
-                  },
-                )
-              }
-            />
-            {failure && (
-              <p role="alert" className="form-error">
-                {failure}
-              </p>
-            )}
-          </PeopleDialog>
-        )}
     </section>
   );
 }
-function OwnerActions({ data, open }: { data: PeopleSummary; open: (mode: Mode) => void }) {
-  const pending = data.pending;
-  return (
-    <>
-      <div className="people-controls people-actions">
-        {pending > 0 && (
-          <button onClick={() => open('review')}>Перевірити підказки · {pending}</button>
-        )}
-        <button className="secondary" onClick={() => open('scan')}>
-          {data.enabled ? 'Фото для перевірки' : 'Вибрати фото'}
-        </button>
-      </div>
-      {data.enabled ? (
-        <div className="people-controls people-count">
-          <span>Щодня о 03:00 UTC ·</span>
-          <span>
-            У черзі · {data.queued} &nbsp; Перевірено · {data.completed}
-          </span>
-          {data.failed > 0 && <span role="status">Не вдалося перевірити · {data.failed}</span>}
-          <button className="danger-link" onClick={() => open('disable')}>
-            Вимкнути розпізнавання
-          </button>
-        </div>
-      ) : (
-        <p>
-          На вибраних фото Gugum шукатиме людей і тварин за зовнішністю та порівнюватиме обличчя.
-          Автоматичні категорії й підтверджені імена бачитимуть усі, хто має доступ до колекції.
-        </p>
-      )}
-    </>
-  );
-}
 function Filters({ people, data }: { people: People; data: PeopleSummary }) {
-  if (!data.people.length && !data.categories.length) return <p>Тут ще немає позначок.</p>;
+  if (!data.people.length && !data.categories.length)
+    return <p>Тут ще немає позначок. Gugum щодня перевіряє нові фото.</p>;
   return (
     <>
       {data.categories.length > 0 && (
@@ -203,25 +118,23 @@ function Filters({ people, data }: { people: People; data: PeopleSummary }) {
         </div>
       )}
       {data.people.length > 0 && (
-        <>
-          <p className="people-count">Підтверджені імена</p>
-          <div className="people-portraits" role="group" aria-label="Фільтр за іменем">
-            {data.people.map((person) => (
-              <button
-                className="person-choice"
-                key={person.id}
-                onClick={() =>
-                  people.active?.id === person.id ? people.clear() : people.select(person)
-                }
-                aria-pressed={people.active?.id === person.id}
-              >
-                <Portrait photo={person.portrait} />
-                <span>{person.name}</span>
-                <span className="people-count">{person.count} фото</span>
-              </button>
-            ))}
-          </div>
-        </>
+        <div className="people-portraits" role="group" aria-label="Фільтр за іменем">
+          {data.people.map((person) => (
+            <button
+              className="person-choice"
+              key={person.id}
+              onClick={() =>
+                people.active?.id === person.id ? people.clear() : people.select(person)
+              }
+              aria-pressed={people.active?.id === person.id}
+            >
+              <Portrait photo={person.portrait} />
+              <span>{person.name}</span>
+              {person.placeholder && <span className="who">Хто це?</span>}
+              <span className="people-count">{person.count} фото</span>
+            </button>
+          ))}
+        </div>
       )}
     </>
   );

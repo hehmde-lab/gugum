@@ -11,8 +11,8 @@ import numpy as np
 import psycopg
 from psycopg import sql
 
-from queue_store import expire_vectors, pending, publish, rematch, save_match
-from recognition import Match
+from grouping import group_observations
+from queue_store import discover, expire_vectors, pending, publish
 from subjects import Observation
 from worker import run
 
@@ -52,6 +52,31 @@ class QueueTest(unittest.TestCase):
         self.appearance = np.eye(1, 384, dtype=np.float32)[0]
         self.faces = [Observation(self.box, face=self.vector)]
 
+    def test_discovery_and_grouping_without_any_user_selection(self):
+        db = self.db
+        db.execute("""
+            delete from face_scans;
+            update memory_collections set face_enabled=false;
+            update memory_assets set content_type='video/mp4' where id='c';
+        """)
+        with (
+            patch("worker.Encoder") as encoder,
+            patch("worker.storage"),
+            patch("worker.read_preview", return_value=b"preview") as read,
+        ):
+            encoder.return_value.encode.return_value = self.faces
+            self.assertEqual(run(db, self.cutoff, 1, 1, lambda: True, True), 0)
+            self.assertEqual(read.call_count, 2)
+            self.assertEqual(run(db, self.cutoff, 1, 1, lambda: True, True), 0)
+            self.assertEqual(read.call_count, 2)
+        self.assertEqual(
+            db.execute("""
+            select p.name,p.placeholder,count(*) from face_people p
+            join face_observations f on p.id=f.person_id group by p.id
+        """).fetchall(),
+            [("Людина 1", True, 2)],
+        )
+
     def test_vector_storage_and_legacy_rows(self):
         db = self.db
         a, b = pending(db, self.cutoff, 10)
@@ -75,7 +100,7 @@ class QueueTest(unittest.TestCase):
                 model='yunet-2023mar-sface-2021dec-v1',
                 appearance_model='dinov2-small-int8-224-v1' where asset_id='a';
         """)
-        rematch(db, 10, lambda: True)
+        group_observations(db, 10, lambda: True, True)
         self.assertEqual(
             db.execute("select count(*) from face_candidates").fetchone(), (0,)
         )
@@ -86,150 +111,131 @@ class QueueTest(unittest.TestCase):
             ("p", *row),
         )
 
-    def test_confirmed_examples_and_rejections(self):
+    def test_named_examples_and_rejections(self):
         db = self.db
         a, b = pending(db, self.cutoff, 10)
         for job in (a, b, b):
             publish(db, job, self.faces)
+        db.execute("""
+          insert into face_people(collection_id,id,name) values(2,'p','Name');
+          update face_observations set person_id='p' where asset_id='a';
+        """)
+        group_observations(db, 10, lambda: True, True)
         self.assertEqual(
-            db.execute("select count(*) from face_observations").fetchone()[0], 2
+            db.execute(
+                "select person_id from face_observations order by asset_id"
+            ).fetchall(),
+            [("p",), ("p",)],
         )
         db.execute("""
-          insert into face_people(collection_id,id,name) values(2,'person','Name');
-          update face_observations set person_id='person' where asset_id='a';
+          insert into face_rejections select id,'p' from face_observations where asset_id='b';
+          update face_observations set person_id=null where asset_id='b';
         """)
-        rematch(db, 10, lambda: True)
-        query = "select suggested_person_id from face_observations where asset_id='b'"
-        self.assertEqual(db.execute(query).fetchone(), ("person",))
-        db.execute("""
-          insert into face_rejections select id,'person' from face_observations where asset_id='b';
-          update memory_collections set face_revision=face_revision+1 where id=2;
-        """)
-        rematch(db, 10, lambda: True)
-        self.assertEqual(db.execute(query).fetchone(), (None,))
-
-    def test_candidates_preserve_conflicts_and_expire_atomically(self):
-        db = self.db
-        a, b = pending(db, self.cutoff, 10)
-        target, other = np.eye(2, 128, dtype=np.float32)
-        body, alternate = np.eye(2, 384, dtype=np.float32)
-        publish(
-            db,
-            a,
-            [
-                Observation(self.box, face=target, appearance=alternate),
-                Observation(self.box, face=other, appearance=body),
-            ],
-        )
-        publish(db, b, [Observation(self.box, face=target, appearance=body)])
-        db.execute("""
-            insert into face_people(collection_id,id,name)
-            values (2,'a','Ada'),(2,'b','Bo');
-            update face_observations set person_id=case
-                when id=(select min(id) from face_observations where asset_id='a') then 'a'
-                else 'b' end where asset_id='a';
-        """)
-        rematch(db, 1, lambda: True)
-        face, version, top = db.execute("""
-            select id, revision,suggested_person_id from face_observations where asset_id='b'
-        """).fetchone()
-        self.assertIsNone(top)
-        query = (
-            "select person_id,level from active_face_candidates order by position_index"
-        )
-        self.assertCountEqual(
-            db.execute(query).fetchall(), [("a", "UNCERTAIN"), ("b", "UNCERTAIN")]
-        )
-        with db.transaction(), db.cursor() as cursor:
-            save_match(cursor, 2, 99, face, version - 1, "person", Match("UNKNOWN"))
-        self.assertEqual(len(db.execute(query).fetchall()), 2)
-        db.execute("insert into face_rejections values (%s,'a')", (face,))
-        db.execute(
-            "update memory_collections set face_revision=face_revision+1 where id=2"
-        )
-        rematch(db, 1, lambda: True)
-        self.assertEqual(db.execute(query).fetchall(), [("b", "UNCERTAIN")])
-        db.execute("update face_observations set created_at=now()-interval '31 days'")
-        expire_vectors(db)
-        self.assertEqual(db.execute(query).fetchall(), [])
+        group_observations(db, 10, lambda: True, True)
         self.assertEqual(
-            db.execute("select count(*) from face_candidates").fetchone(), (0,)
-        )
-        self.assertEqual(
-            db.execute("select count(*) from face_rejections").fetchone(), (0,)
+            db.execute(
+                "select count(*) from face_observations where person_id<>'p'"
+            ).fetchone(),
+            (1,),
         )
 
-    def test_legacy_examples_do_not_participate_in_expanded_matching(self):
+    def test_animals_group_by_appearance_without_a_name_in_same_batch(self):
         db = self.db
+        dog = Observation(self.box, "dog", appearance=self.appearance)
+        cat = Observation(self.box, "cat", appearance=self.appearance)
         for job in pending(db, self.cutoff, 10):
-            publish(db, job, self.faces)
+            publish(db, job, [dog, cat])
+        group_observations(db, 10, lambda: True, False)
+        self.assertEqual(
+            db.execute("""
+            select p.name,p.placeholder,count(*) from face_people p join face_observations f
+            on p.id=f.person_id group by p.id order by p.category
+        """).fetchall(),
+            [("Кіт 1", True, 2), ("Собака 1", True, 2)],
+        )
         db.execute("""
-            insert into face_people(collection_id,id,name) values(2,'p','Person');
-            update face_observations set person_id='p' where asset_id='a';
-            update face_scans set expanded_consent=false where asset_id='a';
+            update face_people set name='Pip',placeholder=false where category='dog';
+            update face_observations set created_at=now()-interval '31 days'
         """)
-        rematch(db, 1, lambda: True)
+        expire_vectors(db)
         self.assertEqual(
-            db.execute("select count(*) from face_candidates").fetchone(), (0,)
+            db.execute("""
+            select count(person_id),count(appearance_embedding) from face_observations
+            group by category order by category
+        """).fetchall(),
+            [(2, 0), (2, 2)],
         )
 
-    def test_legacy_selection_skipped_even_if_queued_during_upgrade(self):
-        a, b = pending(self.db, self.cutoff, 10)
-        self.db.execute(
-            "update face_scans set expanded_consent=default where asset_id='a'"
-        )
-        self.assertEqual(pending(self.db, self.cutoff, 10), [b])
-        publish(self.db, a, self.faces)
-        self.assertEqual(
-            self.db.execute("select count(*) from face_observations").fetchone(), (0,)
-        )
-
-    def test_appearance_requires_same_category_and_another_photo(self):
+    def test_same_photo_and_indistinguishable_alternatives_stay_separate(self):
         db = self.db
         a, b = pending(db, self.cutoff, 10)
         dog = Observation(self.box, "dog", appearance=self.appearance)
         publish(db, a, [dog, dog])
-        publish(
-            db,
-            b,
-            [
-                dog,
-                Observation(self.box, "cat", appearance=self.appearance),
-                Observation(self.box, appearance=self.appearance),
-            ],
-        )
-        db.execute("""
-            insert into face_people(collection_id,id,name,category) values(2,'dog1','Pip','dog');
-            update face_observations set person_id='dog1' where id=(
-                select min(id) from face_observations where asset_id='a');
-        """)
-        rematch(db, 10, lambda: True)
+        publish(db, b, [dog])
+        group_observations(db, 1, lambda: True, True)
         self.assertEqual(
             db.execute("""
-            select asset_id,category,suggested_person_id from face_observations
-            where suggested_person_id is not null""").fetchall(),
-            [("b", "dog", "dog1")],
-        )
-        db.execute("update face_observations set created_at=now()-interval '31 days'")
-        expire_vectors(db)
-        self.assertEqual(
-            db.execute("""
-            select count(*),count(appearance_embedding),count(suggested_person_id)
-            from face_observations""").fetchone(),
-            (5, 1, 0),
+            select count(distinct person_id) from face_observations
+        """).fetchone(),
+            (3,),
         )
 
-    def test_old_unconfirmed_face_only_observation_expires_completely(self):
+    def test_grouping_resumes_and_preserves_user_edits_on_a_stale_snapshot(self):
         db = self.db
         for job in pending(db, self.cutoff, 10):
             publish(db, job, self.faces)
-        db.execute("update face_scans set expanded_consent=false where asset_id='a'")
-        db.execute("update face_observations set created_at=now()-interval '31 days'")
-        expire_vectors(db)
+        with patch("grouping.lock_collection", return_value=(0, 999)):
+            group_observations(db, 10, lambda: True, True)
         self.assertEqual(
-            db.execute("select asset_id,embedding from face_observations").fetchall(),
-            [("b", None)],
+            db.execute("select count(*) from face_people").fetchone(), (0,)
         )
+        db.execute("""
+            insert into face_people(collection_id,id,name) values(2,'p','Людина 1');
+            update face_observations set person_id='p' where asset_id='a';
+            update face_observations set embedding=null where asset_id='b';
+        """)
+        group_observations(db, 10, lambda: True, True)
+        self.assertEqual(
+            db.execute("""
+            select p.name,p.placeholder from face_observations f join face_people p
+            on p.id=f.person_id order by asset_id
+        """).fetchall(),
+            [("Людина 1", False), ("Людина 2", True)],
+        )
+
+    def test_family_and_private_groups_are_independent_and_old_opt_outs_do_not_gate(
+        self,
+    ):
+        db = self.db
+        db.execute("""
+            insert into memories(id,collection_id,title,content,created_by_role)
+                values(2,1,'Family','Test','OWNER');
+            update memory_assets set memory_id=2 where id='b';
+            delete from face_scans where asset_id='b';
+            update face_scans set status='EXCLUDED',expanded_consent=false where asset_id='a';
+            update memory_assets set preview_status='PENDING' where id='c';
+            delete from face_scans where asset_id='c';
+        """)
+        discover(db, self.cutoff)
+        jobs = pending(db, self.cutoff, 10)
+        self.assertEqual([job[2] for job in jobs], ["a", "b"])
+        for job in jobs:
+            publish(db, job, self.faces)
+        group_observations(db, 10, lambda: True, True)
+        self.assertEqual(
+            db.execute("""
+            select count(distinct collection_id),count(distinct person_id)
+            from face_observations
+        """).fetchone(),
+            (2, 2),
+        )
+        db.execute("update memory_assets set preview_status='READY' where id='c'")
+        db.execute("update memories set deleted_at=now() where id=1")
+        discover(db, self.cutoff)
+        self.assertEqual(pending(db, self.cutoff, 10), [])
+        db.execute("update memories set deleted_at=null where id=1")
+        discover(db, self.cutoff)
+        self.assertEqual([job[2] for job in pending(db, self.cutoff, 10)], ["c"])
 
     def test_incompatible_appearance_model_ignored(self):
         db = self.db
@@ -239,12 +245,57 @@ class QueueTest(unittest.TestCase):
             insert into face_people(collection_id,id,name) values(2,'p','Name');
             update face_observations set person_id='p',appearance_model='other' where asset_id='a';
         """)
-        rematch(db, 10, lambda: True)
+        group_observations(db, 10, lambda: True, True)
         self.assertEqual(
             db.execute(
-                "select count(suggested_person_id) from face_observations"
+                "select count(*) from face_observations where asset_id='b' and person_id='p'"
             ).fetchone(),
             (0,),
+        )
+
+    def test_discovery_repairs_stale_pending_jobs_and_retries_old_failures(self):
+        db = self.db
+        db.execute("""
+            update memory_assets set face_revision=2 where id='a';
+            update face_scans set attempts=3,status='FAILED',
+                last_attempt_at=now()-interval '2 days' where asset_id='b';
+        """)
+        discover(db, self.cutoff)
+        a, b = pending(db, self.cutoff, 10)
+        self.assertEqual(a[2:4], ("a", 2))
+        publish(db, b, [])
+        discover(db, self.cutoff)
+        self.assertEqual(pending(db, self.cutoff, 10), [a])
+
+    def test_legacy_done_scan_keeps_its_face_and_gains_animals_once(self):
+        db = self.db
+        a, b = pending(db, self.cutoff, 10)
+        publish(db, a, self.faces)
+        publish(db, b, [])
+        db.execute("""
+            insert into face_people(collection_id,id,name) values(2,'p','Name');
+            update face_observations set person_id='p';
+            update face_scans set expanded_consent=false,needs_expansion=true,
+                last_attempt_at=null where asset_id='a';
+        """)
+        (upgrade,) = pending(db, self.cutoff, 10)
+        publish(db, upgrade, None)
+        self.assertEqual(
+            db.execute(
+                "select status, needs_expansion from face_scans where asset_id='a'"
+            ).fetchone(),
+            ("DONE", True),
+        )
+        db.execute("update face_scans set last_attempt_at=null")
+        dog = Observation(self.box, "dog", appearance=self.appearance)
+        publish(db, upgrade, [*self.faces, dog])
+        publish(db, upgrade, [*self.faces, dog])
+        self.assertEqual(pending(db, self.cutoff, 10), [])
+        self.assertEqual(
+            db.execute(
+                "select category,person_id from face_observations order by category"
+            ).fetchall(),
+            [("dog", None), ("person", "p")],
         )
 
     def test_stale_results_discarded(self):
@@ -260,17 +311,15 @@ class QueueTest(unittest.TestCase):
             db.execute("select count(*) from face_observations").fetchone()[0], 0
         )
 
-    def test_revoked_second_item_is_never_fetched(self):
-        def exclude_other(*args):
-            self.db.execute(
-                "update face_scans set status='EXCLUDED' where asset_id='b'"
-            )
+    def test_removed_second_item_is_never_fetched(self):
+        def remove_other(*args):
+            self.db.execute("delete from face_scans where asset_id='b'")
             return b"preview"
 
         with (
             patch("worker.Encoder") as encoder,
             patch("worker.storage"),
-            patch("worker.read_preview", side_effect=exclude_other) as read,
+            patch("worker.read_preview", side_effect=remove_other) as read,
         ):
             encoder.return_value.encode.return_value = self.faces
             self.assertEqual(run(self.db, self.cutoff, 10, 1, lambda: True, False), 0)
@@ -283,13 +332,13 @@ class QueueTest(unittest.TestCase):
             update face_scans set queued_at='2026-12-17 12:00+00';
             update face_scans set last_attempt_at='2026-12-17 12:30+00'
                 where asset_id='a';
-            update face_scans set queued_at='2026-12-17 13:00+00'
+            update face_scans set queued_at='2026-12-17 13:01+00'
                 where asset_id='c';
         """)
         for day, hour, expected in [
             (17, 13, ["b"]),
             (18, 2, ["b", "c"]),
-            (18, 3, ["a", "b", "c"]),
+            (18, 3, ["b", "c", "a"]),
         ]:
             with self.subTest(day=day, hour=hour):
                 start = datetime(2026, 12, day, hour, tzinfo=timezone.utc)

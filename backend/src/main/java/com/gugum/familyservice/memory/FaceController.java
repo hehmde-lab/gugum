@@ -2,7 +2,6 @@ package com.gugum.familyservice.memory;
 
 import com.gugum.familyservice.collection.RequestActor;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
@@ -61,14 +60,6 @@ class FaceController {
                 collectionId, albumId, personId, mediaType, cursor, size, RequestActor.from(auth));
     }
 
-    @GetMapping("/face-scan-candidates")
-    FacePage<Candidate> candidates(
-            @PathVariable long collectionId,
-            @RequestParam(defaultValue = "0") int page,
-            Authentication auth) {
-        return queries.candidates(collectionId, page, RequestActor.from(auth));
-    }
-
     @GetMapping("/face-reviews")
     ReviewPage reviews(
             @PathVariable long collectionId,
@@ -80,18 +71,19 @@ class FaceController {
     }
 
     @GetMapping("/face-tags")
-    List<? extends SubjectTag> tags(
+    List<Face> tags(
             @PathVariable long collectionId, @RequestParam String assetId, Authentication auth) {
         return queries.tags(collectionId, assetId, RequestActor.from(auth));
     }
 
-    @PostMapping("/face-scans")
+    @PutMapping("/people/{personId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void queue(
+    void editGroup(
             @PathVariable long collectionId,
-            @Valid @RequestBody ScanSelection selection,
+            @PathVariable String personId,
+            @Valid @RequestBody GroupEdit edit,
             Authentication auth) {
-        commands.queue(collectionId, selection, RequestActor.from(auth));
+        commands.editGroup(collectionId, personId, edit, RequestActor.from(auth));
     }
 
     @PutMapping("/faces/{faceId}/decision")
@@ -103,51 +95,22 @@ class FaceController {
             Authentication auth) {
         commands.decide(collectionId, faceId, decision, RequestActor.from(auth));
     }
-
-    @DeleteMapping("/face-scans/assets/{assetId}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    void exclude(
-            @PathVariable long collectionId, @PathVariable String assetId, Authentication auth) {
-        commands.exclude(collectionId, assetId, RequestActor.from(auth));
-    }
-
-    @DeleteMapping("/people/{personId}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    void forget(
-            @PathVariable long collectionId, @PathVariable String personId, Authentication auth) {
-        commands.forget(collectionId, personId, RequestActor.from(auth));
-    }
-
-    @DeleteMapping("/face-recognition")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    void disable(@PathVariable long collectionId, Authentication auth) {
-        commands.disable(collectionId, RequestActor.from(auth));
-    }
 }
 
-record ScanSelection(
-        @NotNull @PositiveOrZero Long generation,
-        boolean enable,
-        boolean detectPeopleAndAnimals,
-        @NotNull @Size(min = 1, max = 100) List<@NotNull @Valid SelectedPhoto> assets) {}
-
-record SelectedPhoto(
-        @NotBlank @Size(max = 36) String assetId,
+record GroupEdit(
         @NotNull @PositiveOrZero Long revision,
-        boolean includeExcluded,
-        boolean rescan,
-        @PositiveOrZero Long resultRevision) {}
+        @Size(max = 36) String personId,
+        @Size(max = 100) String name) {}
 
 record FaceDecision(
         @NotNull @PositiveOrZero Long revision,
         @NotNull Action action,
+        @PositiveOrZero Long groupRevision,
         @Size(max = 36) String personId,
         @Size(max = 100) String name) {
     enum Action {
         CONFIRM,
         NAME,
-        REJECT,
-        UNLINK,
         DISMISS
     }
 }
@@ -155,17 +118,10 @@ record FaceDecision(
 record Photo(
         String assetId, long memoryId, String previewUrl, float x, float y, float w, float h) {}
 
-record Person(String id, String name, long count, Photo portrait, String category) {}
+record Person(
+        String id, String name, long count, Photo portrait, String category, boolean placeholder) {}
 
 record Category(String id, String name, long count, String category) {}
-
-sealed interface SubjectTag permits Face, SharedTag {}
-
-record SharedName(String id, String name) {}
-
-record SharedTag(String id, String category, SharedName person) implements SubjectTag {}
-
-record RankedCandidate(Person person, String level, int rank) {}
 
 record Face(
         String id,
@@ -178,12 +134,8 @@ record Face(
         float w,
         float h,
         Person person,
-        Person suggestion,
         String category,
-        boolean hasFace,
-        String level,
-        List<RankedCandidate> candidates)
-        implements SubjectTag {}
+        boolean hasFace) {}
 
 record People(
         boolean enabled,
@@ -195,16 +147,6 @@ record People(
         long queued,
         long failed,
         long completed) {}
-
-record Candidate(
-        String assetId,
-        long memoryId,
-        String previewUrl,
-        long revision,
-        String status,
-        long resultRevision) {}
-
-record FacePage<T>(long generation, List<T> items, boolean hasMore) {}
 
 record ReviewPage(long generation, List<Face> items, boolean hasMore, long total) {}
 

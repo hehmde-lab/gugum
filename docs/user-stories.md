@@ -184,16 +184,14 @@ As the family owner, I can open a separate administration space to add family me
 - Creating an account generates a high-entropy 24-character temporary password on the backend. Gugum stores only its BCrypt hash and shows the plaintext password to the owner once, with a copy action.
 - The generated password is never persisted in browser storage, written to application logs, or included in user-list responses.
 
-## US-PEOPLE-01 — Find photos of someone in a private collection
+## US-PEOPLE-01 — Find photos of someone in a collection
 
-As a family member, I can find a person or pet by name and browse photos with people, animals or both, even if no face is visible.
+As a family member, I can find photos of the same person or pet together and name the whole group once.
 
 ### Acceptance criteria
 
-- A private collection owner can enable recognition for explicitly selected photos. The nightly server job starts at 03:00 UTC and ignores unselected uploads, videos and deleted memories.
-- Only the owner reviews individual detections and suggestions, assigns or corrects names, dismisses mistakes, excludes photos, forgets a person or pet or disables and erases recognition data. Tags never confer collection access.
-- Suggestions use only confirmed examples from other photos of the same category in the same collection. A body or animal can match by appearance. Every name requires owner confirmation.
-- Owners can review a single strong match, choose among uncertain candidates or manually name an unknown subject. They can reject a specific candidate without confirming another. Conflicting matches stay available in each proposed individual's «Можливі збіги» section, separate from the shared gallery and confirmed counts.
-- Collection viewers can browse confirmed names and automatic categories, including photos containing both people and animals. Folding «Люди й тварини» keeps the selected filter, count and clear action visible. The filter intersects with albums, counts each photo once and suppresses whole-memory bulk actions.
-- Trashing a memory removes its recognition data. Restoring media never restores tags or cancels exclusions. Removing an album membership preserves tags.
-- The global collection is excluded. See [processing, retention and operations](face-recognition.md).
+- The nightly job at 03:00 UTC and manual runs from Atlas automatically discover ready images in all collections. No one selects photos for processing. Videos and deleted memories are excluded.
+- Recognition groups similar detections from different photos within the same collection before anyone has named them. Unnamed groups have individual labels such as «Людина 1» or «Собака 1». There are no species filters.
+- Anyone who can view a collection can review a group's photos, name or rename the whole group, combine groups, move individual detections or dismiss mistakes. These edits apply across the collection and do not change access to memories.
+- Folding «Люди й тварини» keeps the selected filter, count and clear action visible. The filter intersects with albums, counts each photo once and suppresses whole-memory bulk actions.
+- Trashing a memory removes its recognition data. Restoring the photos makes them eligible for a new scan. Removing an album membership preserves groups. See [processing, retention and operations](face-recognition.md).

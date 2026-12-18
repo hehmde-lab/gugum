@@ -96,7 +96,7 @@ flowchart LR
 | --- | --- |
 | [Frontend](frontend/) | React 18, TypeScript and Vite. [Nginx](frontend/nginx.conf) serves the production bundle on port 8080 as UID 101. The shared gateway handles API and media traffic. |
 | [Backend](backend/) | Java 21, Spring Boot 3.4 and Spring Security. The [runtime image](backend/Dockerfile) runs as UID and GID 10001. FFmpeg writes previews under `/tmp`. Port 8080 serves the API and health probes. |
-| [People and animals](docs/face-recognition.md) | The [Python worker](face-recognition/) runs on Home Platform at 03:00 UTC. Private collection owners select photos and review suggested names for people and pets, even when a face is hidden. Compose runs the API and media services only. |
+| [People and animals](docs/face-recognition.md) | The [Python worker](face-recognition/) runs on Home Platform at 03:00 UTC. Atlas can also start a pass manually. The worker groups people and animals across ready photos within each collection. Anyone with view access can name groups and correct matches. Compose runs the API and media services only. |
 | [Migrations](backend/src/main/resources/db/migration/) | Flyway manages the schema and Hibernate validates it. Compose uses `family_service` on PostgreSQL 16. The platform chart derives the database name `gugum` from the app name. |
 | [Deployment values](platform-values.yaml) | Component images, resources, probes, runtime configuration, storage requests and gateway registration. |
 
@@ -111,7 +111,7 @@ flowchart LR
 
 Gugum identifies platform accounts by their Authentik UID. On the first visit without email, Gugum assigns a stable, non-deliverable label under `@gugum.invalid`. The label stays with the account if an email is added later. The gateway must still supply a valid UID and `gugum-users` membership.
 
-Everyone signed in can view and contribute to **Family memories**. Application owners manage its grants. A private collection belongs to its creator. The creator manages grants to people or roles. `VIEW` allows browsing and downloads. `CONTRIBUTE` also permits creating, editing, organizing, deleting and restoring memories.
+Everyone signed in can view and contribute to **Family memories**. Application owners manage its grants. A private collection belongs to its creator. The creator manages grants to people or roles. `VIEW` allows browsing, downloads and editing recognition groups. `CONTRIBUTE` also permits creating, editing, organizing, deleting and restoring memories.
 
 A collection contains albums and memories. Each new memory needs an album ID. The special ID `0` represents **Спогади без альбому**. A memory can belong to multiple named albums without copying files. Removing its last named membership returns it to the system album. Adding multiple files creates separate memories.
 
@@ -145,7 +145,7 @@ Paths below are relative to `/api` locally or `/gugum/api` through the gateway. 
 | `M/assets`, `M/assets/{assetId}` | POST to initiate. Append `/upload` for PUT, `/complete` for POST and `/download-url` for GET. |
 | `C/memories/download-archive` | POST selected memory IDs for a ZIP |
 | `C/memories/deleted` | GET deleted entries, POST `/{memoryId}/restore` or DELETE `/{memoryId}` under this path |
-| `C/people`, `C/face-tags`, `C/face-scans`, `C/face-reviews` | [Find people and animals, queue photos and review suggested names](docs/face-recognition.md#api) |
+| `C/people`, `C/face-tags`, `C/face-reviews`, `C/faces/{faceId}/decision` | [Find people and animals, name groups and correct matches](docs/face-recognition.md#api) |
 
 ## Configuration
 
