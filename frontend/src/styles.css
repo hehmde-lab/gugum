@@ -176,6 +176,7 @@ h2 {
 }
 .admin-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 1rem;
   padding: 1.5rem;
@@ -232,10 +233,10 @@ h2 {
   border-radius: 0.65rem;
   background: #f6f7fb;
 }
-.admin-user-list span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.admin-user-list span,
+.temporary-password strong,
+.deleted-memory-details p {
+  overflow-wrap: anywhere;
 }
 .admin-user-list small {
   flex: 0 0 auto;
@@ -525,6 +526,17 @@ h2 {
   padding: 1rem 0;
   border-top: 1px solid #e9ebf3;
 }
+.account-access .dialog-form,
+.dialog-access-section,
+.dialog-access-section :is(.form-stack, label) {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.dialog-access-section select {
+  min-width: 0;
+  width: 100%;
+  text-overflow: ellipsis;
+}
 .dialog-access-section h3 {
   margin: 0;
   font-size: 1rem;
@@ -547,9 +559,13 @@ h2 {
 }
 .current-access-grant {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+}
+.current-access-grant > span {
+  flex: 1 1 8rem;
 }
 .access-notice {
   margin: 0;

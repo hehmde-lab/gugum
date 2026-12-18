@@ -145,7 +145,8 @@ public class PlatformSecurityConfiguration {
                                 emails.isEmpty() || emails.getFirst().isEmpty()
                                         ? memberAlias(subject)
                                         : emails.getFirst();
-                        var user = users.platformPrincipal(email, subject);
+                        String displayName = PlatformDisplayName.get(request);
+                        var user = users.platformPrincipal(email, subject, displayName);
                         if (user.isEnabled()) {
                             UserRole role =
                                     (memberships.contains("gugum-admins")
@@ -158,7 +159,8 @@ public class PlatformSecurityConfiguration {
                                             new UsernamePasswordAuthenticationToken(
                                                     principal, null, principal.getAuthorities()));
                         }
-                    } catch (UserAccountService.DuplicateEmailException
+                    } catch (org.springframework.security.access.AccessDeniedException
+                            | UserAccountService.DuplicateEmailException
                             | org.springframework.dao.DataIntegrityViolationException ex) {
                         response.sendError(403);
                         return;

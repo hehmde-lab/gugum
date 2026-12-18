@@ -26,6 +26,9 @@ public class AppUser {
     @Column(name = "external_subject", unique = true, length = 128)
     private String externalSubject;
 
+    @Column(name = "display_name", length = 255)
+    private String displayName;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private UserRole role;
@@ -33,8 +36,7 @@ public class AppUser {
     @Column(nullable = false)
     private boolean enabled = true;
 
-    protected AppUser() {
-    }
+    protected AppUser() {}
 
     public AppUser(String email, String passwordHash, UserRole role) {
         this.email = email;
@@ -42,11 +44,39 @@ public class AppUser {
         this.role = role;
     }
 
-    public void setExternalSubject(String subject) { this.externalSubject = subject; }
-    public String getExternalSubject() { return externalSubject; }
-    public Long getId() { return id; }
-    public String getEmail() { return email; }
-    public String getPasswordHash() { return passwordHash; }
-    public UserRole getRole() { return role; }
-    public boolean isEnabled() { return enabled; }
+    public void setExternalSubject(String subject) {
+        this.externalSubject = subject;
+    }
+
+    public String getExternalSubject() {
+        return externalSubject;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+
+    void setDisplayName(String displayName) {
+        this.displayName = displayName;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
+    public UserRole getRole() {
+        return role;
+    }
+
+    public boolean isEnabled() {
+        return enabled;
+    }
 }

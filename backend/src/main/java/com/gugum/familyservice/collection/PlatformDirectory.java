@@ -11,14 +11,21 @@ import org.springframework.stereotype.Service;
 public class PlatformDirectory {
     private final AppUserRepository users;
 
-    public PlatformDirectory(AppUserRepository users) { this.users = users; }
+    public PlatformDirectory(AppUserRepository users) {
+        this.users = users;
+    }
 
     public List<Entry> eligibleUsers() {
         return users.findAllByOrderByEmailAsc().stream()
                 .filter(user -> user.isEnabled() && user.getExternalSubject() != null)
-                .map(user -> new Entry(user.getExternalSubject(), user.getEmail(), null))
+                .map(
+                        user ->
+                                new Entry(
+                                        user.getExternalSubject(),
+                                        user.getEmail(),
+                                        user.getDisplayName()))
                 .toList();
     }
 
-    public record Entry(String subject, String email, String name) { }
+    public record Entry(String subject, String email, String name) {}
 }

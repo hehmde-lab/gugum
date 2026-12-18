@@ -1233,3 +1233,216 @@ it.each([false, true])(
     expect(screen.queryByRole('button', { name: 'Редагувати альбом' })).toBeNull();
   },
 );
+
+it('shows platform profile names in the account, latest feed, viewer and removed memories', async () => {
+  const user = userEvent.setup();
+  const owner = {
+    ...session,
+    subject: 'a'.repeat(64),
+    role: 'MEMBER' as const,
+    accessToken: '',
+    displayName: 'Данило',
+  };
+  const author = {
+    id: 2,
+    role: 'MEMBER' as const,
+    email: 'friend@example.org',
+    subject: 'b'.repeat(64),
+    displayName: 'Марія',
+  };
+  const memory = { ...first, createdByEmail: author.email.toUpperCase() };
+  vi.mocked(api.authMode).mockResolvedValue({ mode: 'platform' });
+  vi.spyOn(api, 'currentUser').mockResolvedValue(owner);
+  vi.mocked(api.listUsers).mockResolvedValue([author]);
+  vi.mocked(api.listLatestMemories).mockResolvedValue([memory]);
+  vi.mocked(api.getMemory).mockResolvedValue(memory);
+  vi.spyOn(api, 'listDeletedMemories').mockResolvedValue([
+    {
+      ...memory,
+      deletedByEmail: author.email,
+      deletedAt: first.createdAt,
+      purgeAt: first.createdAt,
+    },
+  ]);
+  render(<App />);
+  await screen.findByTitle('Марія');
+  await user.click(screen.getByRole('button', { name: 'Обліковий запис' }));
+  await screen.findByText('Данило');
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: 'Відкрити спогад Море' }));
+  expect((await screen.findByRole('dialog')).textContent).toContain('Марія');
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: 'Відкрити видалені спогади' }));
+  const deleted = within(await screen.findByRole('dialog'));
+  await deleted.findByText('Марія');
+  expect(document.body.textContent).not.toContain('@');
+});
+
+it('distinguishes same-name local users while granting by email and revoking by grant ID', async () => {
+  const user = userEvent.setup();
+  const local = [2, 3].map((id) => ({
+    email: 'оля@site' + id + '.example.org',
+    id,
+    role: 'MEMBER' as const,
+  }));
+  const grant = { id: 34, userEmail: local[0].email, role: null, permission: 'VIEW' as const };
+  vi.mocked(api.listCollections).mockResolvedValue([
+    { ...collection, canManage: true, accessList: [grant] },
+  ]);
+  vi.mocked(api.listUsers).mockResolvedValue(local);
+  vi.spyOn(api, 'grantUserAccess').mockResolvedValue({ ...grant, userEmail: local[1].email });
+  vi.spyOn(api, 'revokeAccess').mockResolvedValue(undefined);
+  render(<App />);
+  const button = await screen.findByRole('button', { name: 'Доступ до колекції' });
+  await user.click(button);
+  const picker = await screen.findByRole('combobox', { name: 'Користувач' });
+  expect(screen.getByRole('dialog').textContent).not.toContain('@');
+  await user.selectOptions(picker, '№2 · оля');
+  expect(screen.getByRole('button', { name: 'Додати користувача' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  await user.selectOptions(picker, '№3 · оля');
+  await user.click(screen.getByRole('button', { name: 'Додати користувача' }));
+  expect(api.grantUserAccess).toHaveBeenCalledWith(
+    session.accessToken,
+    collection.id,
+    local[1].email,
+    'VIEW',
+  );
+  await user.click(button);
+  await user.click(screen.getByRole('button', { name: 'Видалити' }));
+  expect(screen.getByRole('dialog').textContent).toContain('№2 · оля');
+  await user.click(screen.getByRole('button', { name: 'Так, прибрати' }));
+  expect(api.revokeAccess).toHaveBeenCalledWith(session.accessToken, collection.id, grant.id);
+});
+
+it('shows names for eligible users and existing grants with duplicate profile labels', async () => {
+  const user = userEvent.setup();
+  const contacts = ['a', 'b'].map((letter, i) => ({
+    email: letter + '@example.org',
+    subject: letter.repeat(64),
+    id: i + 1,
+    role: 'MEMBER' as const,
+    displayName: 'Олена',
+  }));
+  vi.mocked(api.authMode).mockResolvedValue({ mode: 'platform' });
+  vi.spyOn(api, 'currentUser').mockResolvedValue({
+    ...session,
+    role: 'MEMBER',
+    accessToken: '',
+    subject: 'c'.repeat(64),
+    displayName: 'Мирон',
+  });
+  vi.mocked(api.listUsers).mockResolvedValue(contacts);
+  vi.spyOn(api, 'listEligibleUsers').mockResolvedValue(
+    contacts.map((contact) => ({ ...contact, name: contact.displayName })),
+  );
+  const grant = {
+    id: 1,
+    userEmail: 'old@example.org',
+    userSubject: contacts[0].subject,
+    role: null,
+    permission: 'VIEW' as const,
+  };
+  vi.mocked(api.listCollections).mockResolvedValue([
+    { ...collection, canManage: true, accessList: [grant] },
+  ]);
+  vi.spyOn(api, 'grantUserAccess').mockResolvedValue(grant);
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: 'Доступ до колекції' }));
+  const picker = await screen.findByRole('combobox', { name: 'Користувач' });
+  await within(picker).findByRole('option', { name: '№2 · Олена' });
+  expect(screen.getByText('№1 · Олена', { selector: 'strong' })).toBeTruthy();
+  expect(screen.getByRole('dialog').textContent).not.toContain('@');
+  await user.selectOptions(picker, '№2 · Олена');
+  await user.click(screen.getByRole('button', { name: 'Додати користувача' }));
+  expect(api.grantUserAccess).toHaveBeenCalledWith('', collection.id, contacts[1].subject, 'VIEW');
+});
+
+it('lists local users by name and keeps email as the admin creation input', async () => {
+  window.history.replaceState(null, '', '/admin');
+  localStorage.setItem('gugum-session', JSON.stringify({ ...session, role: 'OWNER' }));
+  vi.mocked(api.listUsers).mockResolvedValue([{ id: 1, role: 'OWNER', email: session.email }]);
+  vi.spyOn(api, 'createMember').mockResolvedValue({
+    id: 2,
+    email: 'other@example.org',
+    temporaryPassword: 'one-time',
+    role: 'MEMBER',
+  });
+  render(<App />);
+  const user = userEvent.setup();
+  await screen.findByText('family');
+  await user.type(screen.getByLabelText('Електронна пошта'), 'other@example.org');
+  await user.click(screen.getByRole('button', { name: 'Створити користувача' }));
+  expect(api.createMember).toHaveBeenCalledWith(session.accessToken, 'other@example.org');
+  expect(await screen.findAllByText('other')).toHaveLength(2);
+  expect(document.body.textContent).not.toContain('@');
+});
+
+it('reloads a new local member on opening access and ignores an older directory response', async () => {
+  const user = userEvent.setup();
+  const member = { id: 2, email: 'new@example.org', role: 'MEMBER' as const };
+  let finish!: (users: (typeof member)[]) => void;
+  vi.mocked(api.listCollections).mockResolvedValue([{ ...collection, canManage: true }]);
+  vi.mocked(api.listUsers)
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    )
+    .mockResolvedValue([member]);
+  vi.spyOn(api, 'grantUserAccess').mockResolvedValue({
+    id: 1,
+    role: null,
+    userEmail: member.email,
+    permission: 'VIEW',
+  });
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: 'Доступ до колекції' }));
+  const picker = await screen.findByRole('combobox', { name: 'Користувач' });
+  await user.selectOptions(picker, 'new');
+  await act(async () => finish([]));
+  expect(picker).toHaveProperty('value', '2');
+  await user.click(screen.getByRole('button', { name: 'Додати користувача' }));
+  expect(api.grantUserAccess).toHaveBeenCalledWith(
+    session.accessToken,
+    collection.id,
+    member.email,
+    'VIEW',
+  );
+});
+
+it('recovers from an unavailable directory and keeps the selected recipient on transient failure', async () => {
+  const user = userEvent.setup();
+  const member = { id: 2, email: 'petro@example.org', role: 'MEMBER' as const };
+  vi.mocked(api.listCollections).mockResolvedValue([{ ...collection, canManage: true }]);
+  vi.mocked(api.listUsers).mockRejectedValue(new ApiError(503, 'Помилка'));
+  render(<App />);
+  const open = await screen.findByRole('button', { name: 'Доступ до колекції' });
+  await user.click(open);
+  const picker = await screen.findByRole('combobox', { name: 'Користувач' });
+  vi.mocked(api.listUsers).mockResolvedValueOnce([member]);
+  await user.click(await screen.findByRole('button', { name: 'Повторити' }));
+  await user.selectOptions(picker, 'petro');
+  await user.click(screen.getByRole('button', { name: 'Готово' }));
+  await user.click(open);
+  await screen.findByText(/Не вдалося оновити список користувачів/);
+  expect(screen.getByRole('combobox', { name: 'Користувач' })).toHaveProperty('value', '2');
+});
+
+it('marks role grants in both the access list and confirmation', async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.listCollections).mockResolvedValue([
+    {
+      ...collection,
+      canManage: true,
+      accessList: [{ id: 3, userEmail: null, permission: 'VIEW', role: 'MEMBER' }],
+    },
+  ]);
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: 'Доступ до колекції' }));
+  expect(screen.getByRole('dialog').textContent).toContain('Роль «Усі учасники»');
+  await user.click(screen.getByRole('button', { name: 'Видалити' }));
+  expect(screen.getByRole('dialog').textContent).toContain('для ролі «Усі учасники»');
+});

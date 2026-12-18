@@ -1,6 +1,6 @@
+import { useAccountName } from '../../../shared/accountNames';
 import { useEffect, useRef, useState } from 'react';
 import { Asset, Memory } from '../../../api';
-import { formatAccount } from '../../../shared/format';
 import { MemoryTouchDrag } from '../albums/useAlbumDrop';
 import { MediaTypeIndicator, VideoPlayOverlay } from '../MediaLabels';
 import { DownloadIcon, DeleteIcon } from '../icons';
@@ -45,7 +45,8 @@ export function MemoryPreview({
   onDragStart?: () => void;
 }) {
   const displayedAsset = asset ?? previewAsset(memory);
-  const creator = formatAccount(memory.createdByEmail);
+  const accountName = useAccountName();
+  const creator = accountName(memory.createdByEmail);
   const date = (
     <time dateTime={memory.createdAt}>{cardDate.format(new Date(memory.createdAt))}</time>
   );

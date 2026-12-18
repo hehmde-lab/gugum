@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { api, ApiError, Session, User } from '../../api';
-import { formatAccount } from '../../shared/format';
+import { useAccountNames } from '../../shared/accountNames';
 
 export function Admin({
   session,
@@ -16,6 +16,7 @@ export function Admin({
   onUnauthorized: () => void;
 }) {
   const [users, setUsers] = useState<User[]>([]);
+  const accountName = useAccountNames(users, session);
   const [email, setEmail] = useState('');
   const [temporaryPassword, setTemporaryPassword] = useState<{ email: string; value: string }>();
   const [error, setError] = useState<string>();
@@ -61,9 +62,15 @@ export function Admin({
       if (created.temporaryPassword)
         setTemporaryPassword({ email: created.email, value: created.temporaryPassword });
       setUsers((current) =>
-        [...current, { id: created.id, email: created.email, role: created.role }].sort(
-          (left, right) => left.email.localeCompare(right.email),
-        ),
+        [
+          ...current,
+          {
+            id: created.id,
+            email: created.email,
+            role: created.role,
+            displayName: created.displayName,
+          },
+        ].sort((left, right) => left.email.localeCompare(right.email)),
       );
     } catch (reason) {
       handleError(reason, 'Не вдалося створити обліковий запис.');
@@ -150,7 +157,7 @@ export function Admin({
           {temporaryPassword && (
             <div className="temporary-password" role="status">
               <p className="eyebrow">Передайте користувачу</p>
-              <strong>{temporaryPassword.email}</strong>
+              <strong>{accountName(temporaryPassword.email)}</strong>
               <code>{temporaryPassword.value}</code>
               <p>Збережіть цей пароль зараз — повторно його не буде показано.</p>
               <button
@@ -186,7 +193,7 @@ export function Admin({
             <ul className="admin-user-list">
               {users.map((user) => (
                 <li key={user.id}>
-                  <span>{platform ? formatAccount(user.email) : user.email}</span>
+                  <span>{accountName(user.email, user.subject)}</span>
                   {!platform && <small>{user.role === 'OWNER' ? 'Власник' : 'Учасник'}</small>}
                 </li>
               ))}

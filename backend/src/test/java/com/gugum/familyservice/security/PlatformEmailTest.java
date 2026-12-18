@@ -5,11 +5,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -34,7 +38,32 @@ class PlatformEmailTest {
     private static final String OTHER = "a".repeat(63) + "b";
     private static final String EMAIL = "X-authentik-email";
 
+    @LocalServerPort int port;
     @Autowired MockMvc mvc;
+
+    @Test
+    void tomcatAcceptsUtf8GatewayProfileWithoutLooseningIdentityChecks() throws Exception {
+        String subject = "3".repeat(64);
+        String name = "Марія Коваль";
+        String request =
+                "GET /api/auth/me HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
+                        + "X-authentik-uid: "
+                        + subject
+                        + "\r\nX-authentik-groups: gugum-users\r\n"
+                        + "X-authentik-name: "
+                        + name
+                        + "\r\n\r\n";
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(10000);
+            socket.getOutputStream().write(request.getBytes(StandardCharsets.UTF_8));
+            String response =
+                    new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(response).startsWith("HTTP/1.1 200");
+        }
+        assertThat(users.findByExternalSubject(subject).orElseThrow().getDisplayName())
+                .isEqualTo(name);
+    }
+
     @Autowired TestRestTemplate http;
     @Autowired AppUserRepository users;
 
@@ -109,6 +138,83 @@ class PlatformEmailTest {
         mvc.perform(member(subject).header(EMAIL, "member-1234567890abcdef@GUGUM.INVALID"))
                 .andExpect(status().isUnauthorized());
         assertThat(users.findByExternalSubject(subject)).isEmpty();
+    }
+
+    @Test
+    void gatewayProfileFollowsUidAndKeepsTheOriginalAccountLabel() throws Exception {
+        String subject = "1".repeat(64);
+        String label = "profile@example.test";
+        String name = "Софія Коваль";
+        String bytes =
+                new String(name.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1);
+        mvc.perform(member(subject).header(EMAIL, label).header("X-authentik-name", bytes))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.displayName").value(name))
+                .andExpect(jsonPath("$.role").value("MEMBER"));
+        AppUser before = users.findByExternalSubject(subject).orElseThrow();
+        assertThat(before.getDisplayName()).isEqualTo(name);
+        mvc.perform(
+                        member(subject)
+                                .header(EMAIL, "different@example.test")
+                                .header("X-authentik-name", "  Софія  ")
+                                .header("X-authentik-username", "untrusted"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.subject").value(subject))
+                .andExpect(jsonPath("$.email").value(label))
+                .andExpect(jsonPath("$.displayName").value("Софія"));
+        AppUser after = users.findByExternalSubject(subject).orElseThrow();
+        assertThat(after.getId()).isEqualTo(before.getId());
+        assertThat(after.getDisplayName()).isEqualTo("Софія");
+        String account = "$[?(@.subject == '" + subject + "')]";
+        mvc.perform(
+                        get("/api/users")
+                                .header("X-authentik-uid", subject)
+                                .header("X-authentik-groups", "gugum-users"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath(account + ".displayName")
+                                .value(org.hamcrest.Matchers.contains("Софія")));
+        mvc.perform(
+                        get("/api/collections/1/eligible-users")
+                                .header("X-authentik-uid", "9".repeat(64))
+                                .header("X-authentik-groups", "gugum-users"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath(account + ".name").value(org.hamcrest.Matchers.contains("Софія")));
+    }
+
+    @Test
+    void ambiguousOrInvalidMetadataCannotSupplyANameOrGrantAccess() throws Exception {
+        String subject = "2".repeat(64);
+        mvc.perform(
+                        get("/api/auth/me")
+                                .header("X-authentik-name", "Owner")
+                                .header("X-authentik-uid", subject)
+                                .header("X-authentik-groups", "other"))
+                .andExpect(status().isUnauthorized());
+        assertThat(users.findByExternalSubject(subject)).isEmpty();
+        mvc.perform(member(subject).header("X-authentik-username", "forged"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.displayName").doesNotExist());
+        mvc.perform(member(subject).header("X-authentik-name", "A", "B"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.displayName").doesNotExist());
+        for (String invalid :
+                List.of("A, B", "A@B", "  ", "A\nB", "A\u202eB", "x".repeat(256), "A\u00c3")) {
+            mvc.perform(member(subject).header("X-authentik-name", invalid))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.displayName").doesNotExist());
+        }
+        mvc.perform(member(subject).header("X-authentik-name", "Owner"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("MEMBER"));
+        mvc.perform(
+                        member(subject)
+                                .header("X-authentik-name", "New")
+                                .header("X-Gugum-Upload-Subject", OTHER))
+                .andExpect(status().isForbidden());
+        assertThat(users.findByExternalSubject(subject).orElseThrow().getDisplayName())
+                .isEqualTo("Owner");
     }
 
     private MockHttpServletRequestBuilder member(String subject) {

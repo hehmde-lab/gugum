@@ -1,7 +1,8 @@
+import { useAccountName } from '../../../shared/accountNames';
 import { DeletedMemory } from '../../../api';
 import { DeleteIcon, RestoreIcon } from '../icons';
 import { previewAsset, browseUrl } from '../previews';
-import { formatAccount, formatDate } from '../../../shared/format';
+import { formatDate } from '../../../shared/format';
 
 export function DeletedMemoriesBucket({
   memories,
@@ -22,6 +23,7 @@ export function DeletedMemoriesBucket({
   onDelete: (memory: DeletedMemory) => void;
   onDeleteSelected: () => void;
 }) {
+  const accountName = useAccountName();
   if (memories.length === 0) {
     return <p className="empty-state deleted-memory-empty">У видалених спогадах поки порожньо.</p>;
   }
@@ -81,7 +83,7 @@ export function DeletedMemoriesBucket({
               <div className="deleted-memory-details">
                 <h3>{memory.title}</h3>
                 <p>
-                  Видалив(-ла): <strong>{formatAccount(memory.deletedByEmail)}</strong>
+                  Видалив(-ла): <strong>{accountName(memory.deletedByEmail)}</strong>
                 </p>
                 <p>Переміщено: {formatDate(memory.deletedAt)}</p>
                 <p className="deleted-memory-deadline">Назавжди: {formatDate(memory.purgeAt)}</p>

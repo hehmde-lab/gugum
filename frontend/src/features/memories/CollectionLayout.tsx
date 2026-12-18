@@ -1,6 +1,6 @@
+import { useAccountName } from '../../shared/accountNames';
 import { ReactNode } from 'react';
 import { Session } from '../../api';
-import { formatAccount } from '../../shared/format';
 import { Navigation } from './useCollectionNavigation';
 import { ActiveDialog } from './dialogs';
 import { LogoutIcon, AccessIcon } from './icons';
@@ -26,6 +26,7 @@ export function CollectionLayout({
   error?: string;
   children: ReactNode;
 }) {
+  const accountName = useAccountName();
   const { collections, selected, setSelectedCollectionId, loadingCollections } = navigation;
   return (
     <main className="workspace">
@@ -37,7 +38,7 @@ export function CollectionLayout({
             trigger={<img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="Gugum" />}
           >
             <div className="account-summary">
-              {formatAccount(session.email)}
+              {accountName(session.email, session.subject)}
               <small>{session.role === 'OWNER' ? 'Власник' : 'Учасник'}</small>
             </div>
             {selected && (
@@ -61,7 +62,10 @@ export function CollectionLayout({
             <button
               type="button"
               className="family-access"
-              onClick={() => setActiveDialog('ACCESS')}
+              onClick={() => {
+                void navigation.loadUsers();
+                setActiveDialog('ACCESS');
+              }}
               aria-label="Доступ до колекції"
               title="Керувати доступом"
             >

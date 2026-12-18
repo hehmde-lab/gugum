@@ -10,7 +10,7 @@ As a family member, I can create a collection and control who can view or contri
 
 - A global **Family memories** collection exists and all authenticated family members can view and contribute to it.
 - Any authenticated user can create a private collection and becomes its owner.
-- A collection owner can grant `VIEW` or `CONTRIBUTE` access to a person or to an application role. Local accounts use email. Platform accounts use a stable identity subject, with email shown for selection.
+- A collection owner can grant `VIEW` or `CONTRIBUTE` access to a person or to an application role. The picker shows account names and distinguishes people with the same name. Grants still use local email addresses or stable platform subjects.
 - Only collection owners can manage a private collection's access list. Application owners can manage the global collection.
 - The access-management view shows the current owner and every explicit user or role grant. It prevents adding a duplicate grant or a permission already covered by a stronger effective permission. The API enforces the same rule.
 - A collection manager can remove an explicit user or role grant from the current-access list only after confirming the action. The implicit collection owner and the global family access cannot be removed this way.
@@ -23,6 +23,7 @@ As a family member, I can see the collections available to me and browse their m
 
 - Opening Gugum from Authentik or signing in locally takes family members directly to Memories. Authentik handles switching between applications.
 - The UI lists only collections the signed-in user can access.
+- The account menu, memory bylines, viewer, trash and sharing dialogs show account names. A name change also updates the label on earlier memories.
 - Selecting a collection displays only its accessible memories and media.
 - The user can create a memory only in a collection where they have `CONTRIBUTE` access.
 
@@ -182,7 +183,7 @@ As the family owner, I can open a separate administration space to add family me
 
 - The administration space is available at `/admin` in development and `/gugum/admin` under the production base path. It has a return action to Memories. The Memories screen has no link to administration.
 - Only an authenticated application `OWNER` can open the administration space or create an account. The backend enforces the same role requirement independently of the UI.
-- The space lists existing accounts with their email and role, and lets the owner add a new member using only an email address.
+- The space lists existing accounts by name and role, and lets the owner add a new member using only an email address.
 - Creating an account generates a high-entropy 24-character temporary password on the backend. Gugum stores only its BCrypt hash and shows the plaintext password to the owner once, with a copy action.
 - The generated password is never persisted in browser storage, written to application logs, or included in user-list responses.
 

@@ -1,4 +1,3 @@
-import { formatAccount } from '../../shared/format';
 import type { useEligibleUsers } from './useEligibleUsers';
 
 export function PlatformUserPicker({
@@ -7,7 +6,11 @@ export function PlatformUserPicker({
   eligibleUsers,
   directoryError,
   currentSubject,
-}: ReturnType<typeof useEligibleUsers> & { currentSubject?: string }) {
+  accountName,
+}: ReturnType<typeof useEligibleUsers> & {
+  currentSubject?: string;
+  accountName: (email: string, subject: string) => string;
+}) {
   return (
     <>
       <p className="muted">
@@ -27,8 +30,7 @@ export function PlatformUserPicker({
             .filter((user) => user.subject !== currentSubject)
             .map((user) => (
               <option key={user.subject} value={user.subject}>
-                {user.name && `${user.name} · `}
-                {formatAccount(user.email)}
+                {accountName(user.email, user.subject)}
               </option>
             ))}
         </select>

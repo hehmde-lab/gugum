@@ -19,7 +19,22 @@ export function formatSize(bytes: number) {
 }
 
 // The platform stores this reserved alias for accounts without a contact email.
-export function formatAccount(email: string) {
-  const alias = /^member-([0-9a-f]{16})@gugum\.invalid$/.exec(email);
-  return alias ? `Користувач ${alias[1]}` : email;
+export function formatAccount(email: string, displayName?: string | null) {
+  const name = typeof displayName === 'string' ? displayName.trim() : '';
+  if (
+    name &&
+    name.length <= 255 &&
+    /[\p{L}\p{N}]/u.test(name) &&
+    !/[@,\uFFFD\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name.normalize('NFKC'))
+  )
+    return name;
+  if (email.trim().toLowerCase() === 'unknown@legacy') return 'Невідомий користувач';
+  const alias = /^member-([0-9a-f]{16})@gugum\.invalid$/i.exec(email.trim());
+  if (alias) return 'Користувач ' + alias[1];
+  return (
+    email
+      .split('@')[0]
+      .replace(/[\p{Cc}\p{Cf}]/gu, '')
+      .trim() || 'Користувач'
+  );
 }

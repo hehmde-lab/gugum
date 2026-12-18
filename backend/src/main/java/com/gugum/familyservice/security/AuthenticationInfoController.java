@@ -1,5 +1,6 @@
 package com.gugum.familyservice.security;
 
+import java.util.HashMap;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
@@ -30,16 +31,15 @@ public class AuthenticationInfoController {
 
     @GetMapping("/me")
     public Map<String, String> me(@AuthenticationPrincipal AppUserPrincipal user) {
+        Map<String, String> profile = new HashMap<>();
+        profile.put("email", user.getUsername());
+        profile.put("role", user.getRole().name());
         if (environment.matchesProfiles("platform")) {
-            return Map.of(
-                    "email",
-                    user.getUsername(),
-                    "role",
-                    user.getRole().name(),
-                    "subject",
-                    user.user().getExternalSubject());
+            profile.put("subject", user.user().getExternalSubject());
+            if (user.user().getDisplayName() != null)
+                profile.put("displayName", user.user().getDisplayName());
         }
-        return Map.of("email", user.getUsername(), "role", user.getRole().name());
+        return profile;
     }
 
     @GetMapping("/csrf")

@@ -2,7 +2,7 @@ import { FormEvent, useState } from 'react';
 import { api, Collection, User } from '../../api';
 import { DialogProps } from './dialogs';
 import { Dialog } from '../../shared/Dialog';
-import { formatAccount } from '../../shared/format';
+import { useAccountNames } from '../../shared/accountNames';
 import { useEligibleUsers } from './useEligibleUsers';
 import { PlatformUserPicker } from './PlatformUserPicker';
 import { accessRules } from './accessRules';
@@ -22,21 +22,27 @@ export function AccessDialogs({
   selected,
   session,
   users,
+  usersStale,
+  loadUsers,
   platform,
   loadCollections,
   clearCaches,
 }: DialogProps & {
   users: User[];
+  usersStale: boolean;
+  loadUsers: () => Promise<void>;
   platform: boolean;
   loadCollections: () => Promise<void>;
   clearCaches: () => void;
 }) {
   const [accessGrantToDelete, setAccessGrantToDelete] =
     useState<Collection['accessList'][number]>();
-  const [accessEmail, setAccessEmail] = useState('');
+  const [accessUserId, setAccessUserId] = useState('');
+  const accessEmail = users.find((user) => String(user.id) === accessUserId)?.email ?? '';
   const [accessPermission, setAccessPermission] = useState<'VIEW' | 'CONTRIBUTE'>('VIEW');
   const directory = useEligibleUsers(platform, { session, activeDialog, selected });
   const { accessSubject, setAccessSubject } = directory;
+  const accountName = useAccountNames(users, session, directory.eligibleUsers);
   const [role, setRole] = useState<'OWNER' | 'MEMBER'>('MEMBER');
   const [rolePermission, setRolePermission] = useState<'VIEW' | 'CONTRIBUTE'>('VIEW');
   const { userAccessBlockReason, roleAccessBlockReason } = accessRules({
@@ -48,9 +54,13 @@ export function AccessDialogs({
     accessPermission,
     role,
   });
+  function grantLabel(grant: Collection['accessList'][number]) {
+    if (grant.role) return grant.role === 'MEMBER' ? '«Усі учасники»' : '«Усі власники»';
+    return accountName(grant.userEmail ?? '', grant.userSubject);
+  }
   async function grantUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected) return;
+    if (!selected || userAccessBlockReason || !(platform ? accessSubject : accessEmail)) return;
     setSaving(true);
     setError(undefined);
     try {
@@ -61,7 +71,7 @@ export function AccessDialogs({
         accessPermission,
       );
       clearCaches();
-      setAccessEmail('');
+      setAccessUserId('');
       setAccessSubject('');
       await loadCollections();
       setActiveDialog(undefined);
@@ -111,7 +121,7 @@ export function AccessDialogs({
   return (
     <>
       {activeDialog === 'ACCESS' && selected && (
-        <Dialog title="Доступ до колекції" onClose={closeDialog}>
+        <Dialog className="account-access" title="Доступ до колекції" onClose={closeDialog}>
           <div className="dialog-form">
             <p className="muted">
               Перегляд дозволяє завантажувати файли. Право додавання також дозволяє редагувати,
@@ -124,21 +134,15 @@ export function AccessDialogs({
               <ul>
                 <li>
                   <strong>
-                    {selected.global ? 'Уся сім’я' : formatAccount(selected.createdByEmail)}
+                    {selected.global ? 'Уся сім’я' : accountName(selected.createdByEmail)}
                   </strong>{' '}
                   — {selected.global ? 'перегляд і додавання за замовчуванням' : 'власник колекції'}
                 </li>
                 {selected.accessList.map((grant) => (
                   <li className="current-access-grant" key={grant.id}>
                     <span>
-                      <strong>
-                        {grant.userEmail
-                          ? formatAccount(grant.userEmail)
-                          : grant.role === 'MEMBER'
-                            ? 'Усі учасники'
-                            : 'Усі власники'}
-                      </strong>{' '}
-                      — {permissionLabel(grant.permission)}
+                      {grant.role ? 'Роль ' : 'Користувач '}
+                      <strong>{grantLabel(grant)}</strong> — {permissionLabel(grant.permission)}
                     </span>
                     <button
                       type="button"
@@ -155,29 +159,28 @@ export function AccessDialogs({
               <h3>Користувач</h3>
               <form onSubmit={grantUser} className="form-stack">
                 {platform ? (
-                  <PlatformUserPicker {...directory} currentSubject={session.subject} />
+                  <PlatformUserPicker
+                    {...directory}
+                    currentSubject={session.subject}
+                    accountName={accountName}
+                  />
                 ) : (
-                  <>
-                    <label>
-                      Електронна пошта
-                      <input
-                        list="family-users"
-                        type="email"
-                        placeholder="user@example.com"
-                        value={accessEmail}
-                        onChange={(event) => setAccessEmail(event.target.value)}
-                        required
-                        autoFocus
-                      />
-                    </label>
-                    <datalist id="family-users">
+                  <label>
+                    Користувач
+                    <select
+                      value={accessUserId}
+                      onChange={(event) => setAccessUserId(event.target.value)}
+                      required
+                      autoFocus
+                    >
+                      <option value="">Оберіть користувача</option>
                       {users.map((user) => (
-                        <option key={user.id} value={user.email}>
-                          {user.role === 'OWNER' ? 'Власник' : 'Учасник'}
+                        <option key={user.id} value={user.id}>
+                          {accountName(user.email)}
                         </option>
                       ))}
-                    </datalist>
-                  </>
+                    </select>
+                  </label>
                 )}
                 <label>
                   Рівень доступу
@@ -191,6 +194,14 @@ export function AccessDialogs({
                     <option value="CONTRIBUTE">Перегляд і додавання</option>
                   </select>
                 </label>
+                {!platform && usersStale && (
+                  <p className="access-notice" role="status">
+                    Не вдалося оновити список користувачів.{' '}
+                    <button type="button" className="secondary" onClick={() => void loadUsers()}>
+                      Повторити
+                    </button>
+                  </p>
+                )}
                 {userAccessBlockReason && (
                   <p className="access-notice" role="status">
                     {userAccessBlockReason}
@@ -250,18 +261,12 @@ export function AccessDialogs({
         </Dialog>
       )}
       {activeDialog === 'DELETE_ACCESS' && accessGrantToDelete && (
-        <Dialog title="Прибрати доступ" onClose={closeDialog}>
+        <Dialog className="account-access" title="Прибрати доступ" onClose={closeDialog}>
           <div className="dialog-form">
             <p>
               Прибрати право <strong>{permissionLabel(accessGrantToDelete.permission)}</strong> для{' '}
-              <strong>
-                {accessGrantToDelete.userEmail
-                  ? formatAccount(accessGrantToDelete.userEmail)
-                  : accessGrantToDelete.role === 'MEMBER'
-                    ? 'усіх учасників'
-                    : 'усіх власників'}
-              </strong>
-              ?
+              {accessGrantToDelete.role ? 'ролі ' : 'користувача '}
+              <strong>{grantLabel(accessGrantToDelete)}</strong>?
             </p>
             <p className="muted">Користувачі, які мають доступ через інші права, збережуть його.</p>
             {error && (

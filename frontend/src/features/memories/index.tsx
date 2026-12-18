@@ -1,3 +1,4 @@
+import { AccountNames, useAccountNames } from '../../shared/accountNames';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Memory, Session } from '../../api';
 import { SavedNavigation } from '../../shared/navigation';
@@ -138,6 +139,7 @@ export function Workspace({
 
   function refreshWorkspace() {
     if (!selected) return;
+    void navigation.loadUsers();
     void loadCollections().catch((reason) =>
       handleRequestError(reason, 'Не вдалося оновити колекції.'),
     );
@@ -179,8 +181,9 @@ export function Workspace({
     replaceMemoryInFeeds,
   };
 
+  const names = useAccountNames(users, session);
   return (
-    <>
+    <AccountNames.Provider value={names}>
       <CollectionLayout
         session={session}
         platform={platform}
@@ -282,6 +285,8 @@ export function Workspace({
         key={`access-${scope}`}
         {...dialogProps}
         users={users}
+        usersStale={navigation.usersStale}
+        loadUsers={navigation.loadUsers}
         platform={platform}
         loadCollections={loadCollections}
         clearCaches={clearCaches}
@@ -300,6 +305,6 @@ export function Workspace({
           refreshPeople();
         }}
       />
-    </>
+    </AccountNames.Provider>
   );
 }

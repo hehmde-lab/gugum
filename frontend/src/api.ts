@@ -1,6 +1,7 @@
 import { mediaType } from './shared/mediaType';
 
 export type Session = {
+  displayName?: string | null;
   accessToken: string;
   email: string;
   subject?: string;
@@ -8,6 +9,7 @@ export type Session = {
 };
 
 export type User = {
+  displayName?: string | null;
   id: number;
   email: string;
   role: 'OWNER' | 'MEMBER';

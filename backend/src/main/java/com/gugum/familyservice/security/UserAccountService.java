@@ -25,26 +25,47 @@ public class UserAccountService {
             throw new DuplicateEmailException();
         }
         String temporaryPassword = generateTemporaryPassword();
-        AppUser user = users.save(new AppUser(normalizedEmail, passwordEncoder.encode(temporaryPassword), UserRole.MEMBER));
+        AppUser user =
+                users.save(
+                        new AppUser(
+                                normalizedEmail,
+                                passwordEncoder.encode(temporaryPassword),
+                                UserRole.MEMBER));
         return new CreatedMember(user, temporaryPassword);
     }
 
     /** Create only a local reference; a collision is denied rather than linked by email. */
-    public synchronized AppUser platformPrincipal(String email, String subject) {
+    public synchronized AppUser platformPrincipal(
+            String email, String subject, String displayName) {
         var existing = users.findByExternalSubject(subject);
-        if (existing.isPresent()) return existing.get();
+        if (existing.isPresent()) {
+            AppUser user = existing.get();
+            if (user.isEnabled()
+                    && displayName != null
+                    && !displayName.equals(user.getDisplayName())) {
+                if (users.updateDisplayName(subject, displayName) != 1) {
+                    throw new org.springframework.security.access.AccessDeniedException(
+                            "Account unavailable");
+                }
+                user.setDisplayName(displayName);
+            }
+            return user;
+        }
         String normalized = AppUserDetailsService.normalizeEmail(email);
         if (users.findByEmailIgnoreCase(normalized).isPresent()) {
-            return users.findByExternalSubject(subject).filter(found -> subject.equals(found.getExternalSubject()))
+            return users.findByExternalSubject(subject)
+                    .filter(found -> subject.equals(found.getExternalSubject()))
                     .orElseThrow(DuplicateEmailException::new);
         }
         AppUser user = new AppUser(normalized, "!", UserRole.MEMBER);
         user.setExternalSubject(subject);
+        user.setDisplayName(displayName);
         try {
             return users.saveAndFlush(user);
         } catch (org.springframework.dao.DataIntegrityViolationException ex) {
             // A different replica may have inserted the same subject. Never recover by email.
-            return users.findByExternalSubject(subject).filter(found -> subject.equals(found.getExternalSubject()))
+            return users.findByExternalSubject(subject)
+                    .filter(found -> subject.equals(found.getExternalSubject()))
                     .orElseThrow(() -> ex);
         }
     }
@@ -56,18 +77,26 @@ public class UserAccountService {
     public AppUser createOwnerIfMissing(String email, String password) {
         String normalizedEmail = AppUserDetailsService.normalizeEmail(email);
         return users.findByEmailIgnoreCase(normalizedEmail)
-                .orElseGet(() -> users.save(new AppUser(normalizedEmail, passwordEncoder.encode(password), UserRole.OWNER)));
+                .orElseGet(
+                        () ->
+                                users.save(
+                                        new AppUser(
+                                                normalizedEmail,
+                                                passwordEncoder.encode(password),
+                                                UserRole.OWNER)));
     }
 
     private String generateTemporaryPassword() {
         char[] password = new char[TEMPORARY_PASSWORD_LENGTH];
         for (int index = 0; index < password.length; index++) {
-            password[index] = TEMPORARY_PASSWORD_CHARACTERS[SECURE_RANDOM.nextInt(TEMPORARY_PASSWORD_CHARACTERS.length)];
+            password[index] =
+                    TEMPORARY_PASSWORD_CHARACTERS[
+                            SECURE_RANDOM.nextInt(TEMPORARY_PASSWORD_CHARACTERS.length)];
         }
         return new String(password);
     }
 
-    public record CreatedMember(AppUser user, String temporaryPassword) { }
+    public record CreatedMember(AppUser user, String temporaryPassword) {}
 
-    public static class DuplicateEmailException extends RuntimeException { }
+    public static class DuplicateEmailException extends RuntimeException {}
 }

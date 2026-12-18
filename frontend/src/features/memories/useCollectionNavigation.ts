@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { api, Collection, Session, User } from '../../api';
 import { MemoryView, MediaTypeFilter, SavedNavigation } from '../../shared/navigation';
 import { usePeople } from './people/usePeople';
-import { BrowseCache, desktopAlbumsPerPage } from './useBrowseCache';
+import { BrowseCache, desktopAlbumsPerPage, isAccessFailure } from './useBrowseCache';
 
 function localizeFamilyCollection(collection: Collection) {
   if (!collection.global) return collection;
@@ -40,6 +40,31 @@ export function useCollectionNavigation(
     initialNavigation?.mediaTypeFilter ?? 'ALL',
   );
   const [users, setUsers] = useState<User[]>([]);
+  const [usersStale, setUsersStale] = useState(false);
+  const userRequest = useRef<symbol>();
+  const loadUsers = useCallback(async () => {
+    const request = Symbol();
+    userRequest.current = request;
+    try {
+      const next = await api.listUsers(session.accessToken);
+      if (request !== userRequest.current) return;
+      setUsers(next);
+      setUsersStale(false);
+    } catch (reason) {
+      if (request !== userRequest.current) return;
+      setUsersStale(true);
+      if (isAccessFailure(reason)) {
+        setUsers([]);
+        handleRequestError(reason, 'Не вдалося завантажити користувачів.');
+      }
+    }
+  }, [session.accessToken, handleRequestError]);
+  useEffect(() => {
+    void loadUsers();
+    return () => {
+      userRequest.current = undefined;
+    };
+  }, [loadUsers]);
   const previousCollectionId = useRef(selectedCollectionId);
   const selected = collections.find((collection) => collection.id === selectedCollectionId);
   const people = usePeople(session.accessToken, selected, selectedAlbumId, cache);
@@ -65,14 +90,14 @@ export function useCollectionNavigation(
   useEffect(() => {
     void (async () => {
       try {
-        await Promise.all([loadCollections(), api.listUsers(session.accessToken).then(setUsers)]);
+        await loadCollections();
       } catch (reason) {
         handleRequestError(reason, 'Не вдалося завантажити колекції.');
       } finally {
         setLoading(false);
       }
     })();
-  }, [handleRequestError, loadCollections, session.accessToken, setLoading]);
+  }, [handleRequestError, loadCollections, setLoading]);
 
   useEffect(() => {
     if (previousCollectionId.current === selectedCollectionId) return;
@@ -110,6 +135,8 @@ export function useCollectionNavigation(
     selected,
     loadCollections,
     users,
+    usersStale,
+    loadUsers,
     loadingCollections,
     selectedCollectionId,
     setSelectedCollectionId,
