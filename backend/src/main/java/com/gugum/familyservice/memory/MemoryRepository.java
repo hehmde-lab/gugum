@@ -29,10 +29,9 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             where memory.collection_id = :collectionId and memory.deleted_at is null
             """
                             + BROWSEABLE_MEMORY
-                            + "order by memory.created_at desc, memory.id desc",
+                            + "order by coalesce(memory.captured_at, memory.created_at) desc, memory.id desc",
             nativeQuery = true)
-    List<Memory> findAllByCollectionIdAndDeletedAtIsNullOrderByCreatedAtDesc(
-            @Param("collectionId") Long collectionId);
+    List<Memory> findActiveByCollectionOrderByMemoryDate(@Param("collectionId") Long collectionId);
 
     List<Memory> findAllByCollectionIdAndDeletedAtIsNotNullOrderByDeletedAtDesc(Long collectionId);
 
@@ -66,13 +65,15 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             value =
                     """
             select item.memory_id as "memoryId", item.title as title, item.description as description,
-                   item.created_by_email as "createdByEmail", item.created_at as "createdAt",
+                   item.created_by_email as "createdByEmail", item.created_at as "createdAt", item.captured_at as "capturedAt",
+                   item.capture_time_unzoned as "captureTimeUnzoned",
                    item.asset_id as "assetId", item.filename as filename, item.content_type as "contentType",
                    item.size_bytes as "sizeBytes", item.asset_created_at as "assetCreatedAt", item.preview_object_key as "previewObjectKey",
                    item.preview_status as "previewStatus"
             from (
                 select memory.id as memory_id, memory.title, memory.content as description,
-                       memory.created_by_email, memory.created_at, asset.id as asset_id,
+                       memory.created_by_email, memory.created_at, memory.captured_at, memory.capture_time_unzoned,
+                       coalesce(memory.captured_at, memory.created_at) as memory_date, asset.id as asset_id,
                        asset.original_filename as filename, asset.content_type,
                        coalesce(asset.uploaded_size_bytes, asset.expected_size_bytes) as size_bytes,
                        asset.created_at as asset_created_at, asset.preview_small_object_key as preview_object_key, asset.preview_status
@@ -82,15 +83,10 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                   and (cast(:albumId as bigint) is null or exists (select 1 from memory_albums membership
                                                    where membership.memory_id = memory.id and membership.album_id = :albumId))
                   and (cast(:mediaPrefix as varchar) is null or asset.content_type like concat(:mediaPrefix, '%'))
-                  and (:hasCursor = false
-                       or memory.created_at < :cursorCreatedAt
-                       or (memory.created_at = :cursorCreatedAt and memory.id < :cursorMemoryId)
-                       or (memory.created_at = :cursorCreatedAt and memory.id = :cursorMemoryId
-                           and (asset.created_at > :cursorAssetCreatedAt
-                                or (asset.created_at = :cursorAssetCreatedAt and asset.id > :cursorAssetId))))
                 union all
                 select memory.id as memory_id, memory.title, memory.content as description,
-                       memory.created_by_email, memory.created_at, null as asset_id, null as filename,
+                       memory.created_by_email, memory.created_at, memory.captured_at, memory.capture_time_unzoned,
+                       coalesce(memory.captured_at, memory.created_at) as memory_date, null as asset_id, null as filename,
                        null as content_type, null as size_bytes, timestamp '1970-01-01 00:00:00' as asset_created_at,
                        null as preview_object_key, null as preview_status
                 from memories memory
@@ -101,13 +97,14 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             """
                             + TEXT_PREVIEW
                             + """
-                  and (:hasCursor = false
-                       or memory.created_at < :cursorCreatedAt
-                       or (memory.created_at = :cursorCreatedAt and memory.id < :cursorMemoryId)
-                       or (memory.created_at = :cursorCreatedAt and memory.id = :cursorMemoryId
-                           and timestamp '1970-01-01 00:00:00' > :cursorAssetCreatedAt))
             ) item
-            order by item.created_at desc, item.memory_id desc, item.asset_created_at asc, item.asset_id asc
+            where :hasCursor = false
+               or item.memory_date < :cursorMemoryDate
+               or (item.memory_date = :cursorMemoryDate and item.memory_id < :cursorMemoryId)
+               or (item.memory_date = :cursorMemoryDate and item.memory_id = :cursorMemoryId
+                   and (item.asset_created_at > :cursorAssetCreatedAt
+                        or (item.asset_created_at = :cursorAssetCreatedAt and item.asset_id > :cursorAssetId)))
+            order by item.memory_date desc, item.memory_id desc, item.asset_created_at asc, item.asset_id asc
             limit :limit
             """,
             nativeQuery = true)
@@ -116,7 +113,7 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             @Param("albumId") Long albumId,
             @Param("mediaPrefix") String mediaPrefix,
             @Param("hasCursor") boolean hasCursor,
-            @Param("cursorCreatedAt") Instant cursorCreatedAt,
+            @Param("cursorMemoryDate") Instant cursorMemoryDate,
             @Param("cursorMemoryId") long cursorMemoryId,
             @Param("cursorAssetCreatedAt") Instant cursorAssetCreatedAt,
             @Param("cursorAssetId") String cursorAssetId,
@@ -126,7 +123,8 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             value =
                     """
             select memory.id as "memoryId", memory.title as title, memory.content as description,
-                   memory.created_by_email as "createdByEmail", memory.created_at as "createdAt"
+                   memory.created_by_email as "createdByEmail", memory.created_at as "createdAt", memory.captured_at as "capturedAt",
+                   memory.capture_time_unzoned as "captureTimeUnzoned"
             from memories memory
             where memory.collection_id = :collectionId and memory.deleted_at is null
               and (cast(:albumId as bigint) is null or exists (select 1 from memory_albums membership
@@ -134,7 +132,7 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             """
                             + BROWSEABLE_MEMORY
                             + """
-            order by memory.created_at desc, memory.id desc
+            order by coalesce(memory.captured_at, memory.created_at) desc, memory.id desc
             limit 5
             """,
             nativeQuery = true)
@@ -181,7 +179,7 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             """
                             + BROWSEABLE_MEMORY
                             + """
-            order by memory.created_at desc, memory.id desc
+            order by coalesce(memory.captured_at, memory.created_at) desc, memory.id desc
             """,
             nativeQuery = true)
     List<Long> findActiveIdsByCollectionAndAlbum(
@@ -196,7 +194,7 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             """
                             + BROWSEABLE_MEMORY
                             + """
-            order by memory.created_at desc, memory.id desc
+            order by coalesce(memory.captured_at, memory.created_at) desc, memory.id desc
             """,
             nativeQuery = true)
     List<Long> findActiveIdsByCollection(@Param("collectionId") Long collectionId);
@@ -223,6 +221,10 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
         String getCreatedByEmail();
 
         Instant getCreatedAt();
+
+        Instant getCapturedAt();
+
+        Boolean getCaptureTimeUnzoned();
     }
 
     interface MemoryPreviewProjection {
@@ -235,6 +237,10 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
         String getCreatedByEmail();
 
         Instant getCreatedAt();
+
+        Instant getCapturedAt();
+
+        Boolean getCaptureTimeUnzoned();
 
         String getAssetId();
 

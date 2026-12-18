@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -22,6 +25,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -213,6 +218,70 @@ class BatchUploadTest {
         assertVisible(text, first, second, legacy);
     }
 
+    @ParameterizedTest
+    @CsvSource({"+03:00,2020-07-01T08:22:33Z,false", "'      ',2020-07-01T11:22:33Z,true"})
+    void onlyAuthorizedViewersCanReadSavedCaptureDetails(
+            String offset, String expected, boolean unzoned) throws Exception {
+        long collection = collections.create("Private photos " + unzoned, null, USER).id();
+        byte[] data = UploadSampleTest.jpeg("2020:07:01 11:22:33", offset);
+        var draft =
+                memories.initiateMemoryUpload(
+                        collection,
+                        new InitialUploadRequest(
+                                "Photo", null, 0L, "photo.jpg", "image/jpeg", data.length),
+                        USER);
+        doAnswer(
+                        invocation -> {
+                            InputStream stream = invocation.getArgument(1);
+                            assertThat(stream.read()).isEqualTo(255);
+                            assertThat(stream.readAllBytes())
+                                    .containsExactly(
+                                            java.util.Arrays.copyOfRange(data, 1, data.length));
+                            return null;
+                        })
+                .when(storage)
+                .put(any(), any(), eq((long) data.length), eq("image/jpeg"));
+        memories.upload(
+                collection,
+                draft.memoryId(),
+                draft.assetId(),
+                data.length,
+                new ByteArrayInputStream(data),
+                USER);
+        String path = "/api/collections/{id}/memories/{memory}";
+        var latest = memories.latest(collection, USER).getFirst();
+        var preview =
+                memories.previews(collection, null, null, null, 1, USER)
+                        .items()
+                        .getFirst()
+                        .memory();
+        assertThat(latest.capturedAt()).isEqualTo(Instant.parse(expected));
+        assertThat(latest.captureTimeUnzoned()).isEqualTo(unzoned);
+        assertThat(preview.capturedAt()).isEqualTo(Instant.parse(expected));
+        assertThat(preview.captureTimeUnzoned()).isEqualTo(unzoned);
+        mvc.perform(get(path, collection, draft.memoryId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.capturedAt").value(expected))
+                .andExpect(jsonPath("$.createdAt").isNotEmpty())
+                .andExpect(jsonPath("$.assets[0].capturedAt").value(expected))
+                .andExpect(jsonPath("$.captureTimeUnzoned").value(unzoned))
+                .andExpect(jsonPath("$.assets[0].captureTimeUnzoned").value(unzoned))
+                .andExpect(jsonPath("$.assets[0].cameraMake").value("ABC"))
+                .andExpect(jsonPath("$.assets[0].cameraModel").value("123"))
+                .andExpect(jsonPath("$.assets[0].width").value(800))
+                .andExpect(jsonPath("$.assets[0].height").value(600));
+        mvc.perform(
+                        get(path, collection, draft.memoryId())
+                                .with(
+                                        org.springframework.security.test.web.servlet.request
+                                                .SecurityMockMvcRequestPostProcessors.user(
+                                                        "outsider@example.test")
+                                                .roles("MEMBER")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.capturedAt").doesNotExist())
+                .andExpect(jsonPath("$.assets").doesNotExist());
+    }
+
     private long create(String title) {
         return memories.create(1L, 0L, title, null, USER).id();
     }
@@ -226,7 +295,7 @@ class BatchUploadTest {
     }
 
     private void assertVisible(Long... ids) {
-        assertThat(repository.findAllByCollectionIdAndDeletedAtIsNullOrderByCreatedAtDesc(1L))
+        assertThat(repository.findActiveByCollectionOrderByMemoryDate(1L))
                 .extracting(Memory::getId)
                 .containsExactlyInAnyOrder(ids);
         assertThat(memories.previews(1L, null, null, null, 10, USER).totalItems())

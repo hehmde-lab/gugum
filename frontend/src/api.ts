@@ -67,6 +67,13 @@ export type Asset = {
   filename: string;
   contentType: string;
   sizeBytes: number;
+  capturedAt?: string | null;
+  captureTimeUnzoned?: boolean | null;
+  width?: number | null;
+  height?: number | null;
+  durationMs?: number | null;
+  cameraMake?: string | null;
+  cameraModel?: string | null;
   status: 'PENDING_UPLOAD' | 'READY';
   viewUrl: string | null;
   downloadUrl: string | null;
@@ -83,6 +90,8 @@ export type Memory = {
   description: string | null;
   createdByEmail: string;
   createdAt: string;
+  capturedAt?: string | null;
+  captureTimeUnzoned?: boolean | null;
   assets: Asset[];
 };
 

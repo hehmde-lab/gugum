@@ -125,6 +125,7 @@ export function MemoryViewer(props: ViewerProps) {
             <div className="memory-viewer-details" hidden={immersive}>
               <MemoryDetails
                 memory={memory}
+                activeAsset={activeAsset}
                 albumName={props.albumName}
                 canEdit={props.canEdit}
                 onUpdate={props.onUpdate}

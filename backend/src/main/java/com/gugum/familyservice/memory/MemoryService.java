@@ -153,9 +153,7 @@ public class MemoryService {
 
     public List<MemoryResponse> list(Long collectionId, RequestActor actor) {
         collectionAccess.requireView(collectionId, actor);
-        return memoryRepository
-                .findAllByCollectionIdAndDeletedAtIsNullOrderByCreatedAtDesc(collectionId)
-                .stream()
+        return memoryRepository.findActiveByCollectionOrderByMemoryDate(collectionId).stream()
                 .map(
                         memory ->
                                 toBrowseResponse(
@@ -196,6 +194,8 @@ public class MemoryService {
                                         memory.getDescription(),
                                         memory.getCreatedByEmail(),
                                         memory.getCreatedAt(),
+                                        memory.getCapturedAt(),
+                                        memory.getCaptureTimeUnzoned(),
                                         previewAsset(previews.get(memory.getMemoryId()))))
                 .toList();
     }
@@ -272,6 +272,8 @@ public class MemoryService {
                                                         item.getDescription(),
                                                         item.getCreatedByEmail(),
                                                         item.getCreatedAt(),
+                                                        item.getCapturedAt(),
+                                                        item.getCaptureTimeUnzoned(),
                                                         previewAsset(item)),
                                                 item.getAssetId()))
                         .toList();
@@ -404,7 +406,7 @@ public class MemoryService {
             RequestActor actor)
             throws IOException {
         collectionAccess.requireContribute(collectionId, actor);
-        requireUploadTarget(collectionId, memoryId);
+        Memory memory = requireUploadTarget(collectionId, memoryId);
         if (!uploadSlots.tryAcquire()) throw new UploadCapacityException();
         try {
             MemoryAsset asset =
@@ -427,6 +429,11 @@ public class MemoryService {
                 if (bounded.remaining != 0 || input.read() != -1) {
                     throw new InvalidAssetStateException(
                             "Upload body does not match the expected size");
+                }
+                CaptureMetadata metadata = bounded.sample.extract();
+                if (metadata != null) {
+                    asset.setMetadata(metadata);
+                    if (asset.isInitialDraft()) memory.setCaptureTime(metadata);
                 }
                 asset.setObjectKey(finalKey);
                 asset.markReady(contentLength, asset.getContentType());
@@ -462,12 +469,14 @@ public class MemoryService {
 
     private static final class BoundedUploadStream extends FilterInputStream {
         private long remaining;
+        private final UploadSample sample;
         private final long deadline =
                 System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(30);
 
         private BoundedUploadStream(InputStream input, long size) {
             super(input);
             this.remaining = size;
+            this.sample = new UploadSample(size);
         }
 
         @Override
@@ -475,7 +484,10 @@ public class MemoryService {
             checkDeadline();
             if (remaining == 0) return -1;
             int value = in.read();
-            if (value != -1) remaining--;
+            if (value != -1) {
+                sample.accept((byte) value);
+                remaining--;
+            }
             return value;
         }
 
@@ -485,7 +497,10 @@ public class MemoryService {
             if (length == 0) return 0;
             if (remaining == 0) return -1;
             int count = in.read(bytes, offset, (int) Math.min(remaining, length));
-            if (count > 0) remaining -= count;
+            if (count > 0) {
+                sample.accept(bytes, offset, count);
+                remaining -= count;
+            }
             return count;
         }
 
@@ -675,6 +690,8 @@ public class MemoryService {
                 memory.getDescription(),
                 memory.getCreatedByEmail(),
                 memory.getCreatedAt(),
+                memory.getCapturedAt(),
+                memory.getCaptureTimeUnzoned(),
                 assets.stream()
                         .map(
                                 asset ->
@@ -694,6 +711,8 @@ public class MemoryService {
                 memory.getDescription(),
                 memory.getCreatedByEmail(),
                 memory.getCreatedAt(),
+                memory.getCapturedAt(),
+                memory.getCaptureTimeUnzoned(),
                 assets.stream().map(this::toBrowseAssetResponse).toList());
     }
 
@@ -721,7 +740,8 @@ public class MemoryService {
                 previewUrl,
                 previewStatus,
                 issuedAt.plusSeconds(urlExpirySeconds),
-                previewUrl == null ? null : issuedAt.plusSeconds(urlExpirySeconds));
+                previewUrl == null ? null : issuedAt.plusSeconds(urlExpirySeconds),
+                asset.getMetadata());
     }
 
     private MemoryAssetResponse toBrowseAssetResponse(MemoryAsset asset) {
@@ -746,7 +766,8 @@ public class MemoryService {
                 previewUrl,
                 previewStatus,
                 null,
-                previewUrl == null ? null : Instant.now().plusSeconds(urlExpirySeconds));
+                previewUrl == null ? null : Instant.now().plusSeconds(urlExpirySeconds),
+                asset.getMetadata());
     }
 
     private List<MemoryAssetResponse> previewAsset(
@@ -772,7 +793,8 @@ public class MemoryService {
                         previewUrl,
                         status,
                         null,
-                        previewUrl == null ? null : Instant.now().plusSeconds(urlExpirySeconds)));
+                        previewUrl == null ? null : Instant.now().plusSeconds(urlExpirySeconds),
+                        null));
     }
 
     private List<MemoryAssetResponse> previewAsset(MemoryRepository.MemoryPreviewProjection asset) {
@@ -797,7 +819,8 @@ public class MemoryService {
                         previewUrl,
                         status,
                         null,
-                        previewUrl == null ? null : Instant.now().plusSeconds(urlExpirySeconds)));
+                        previewUrl == null ? null : Instant.now().plusSeconds(urlExpirySeconds),
+                        null));
     }
 
     private Map<Long, List<Long>> externalAlbumIds(List<Long> memoryIds) {
@@ -824,6 +847,8 @@ public class MemoryService {
                 memory.getDescription(),
                 memory.getCreatedByEmail(),
                 memory.getCreatedAt(),
+                memory.getCapturedAt(),
+                memory.getCaptureTimeUnzoned(),
                 memory.getDeletedByEmail(),
                 memory.getDeletedAt(),
                 memory.getPurgeAt(),
@@ -841,8 +866,8 @@ public class MemoryService {
         return memory;
     }
 
-    private void requireUploadTarget(Long collectionId, Long memoryId) {
-        memoryRepository
+    private Memory requireUploadTarget(Long collectionId, Long memoryId) {
+        return memoryRepository
                 .findUploadTargetByIdAndDeletedAtIsNull(memoryId)
                 .filter(memory -> collectionId.equals(memory.getCollectionId()))
                 .orElseThrow(MemoryNotFoundException::new);
@@ -909,7 +934,7 @@ public class MemoryService {
             Instant createdAt, long memoryId, Instant assetCreatedAt, String assetId) {
         static PreviewCursor from(MemoryRepository.MemoryPreviewProjection item) {
             return new PreviewCursor(
-                    item.getCreatedAt(),
+                    item.getCapturedAt() == null ? item.getCreatedAt() : item.getCapturedAt(),
                     item.getMemoryId(),
                     item.getAssetCreatedAt(),
                     item.getAssetId() == null ? "" : item.getAssetId());

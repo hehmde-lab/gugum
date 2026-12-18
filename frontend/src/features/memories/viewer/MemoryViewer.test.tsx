@@ -48,6 +48,48 @@ function viewerProps(): ViewerProps {
 }
 afterEach(cleanup);
 
+it('retains the camera clock when there is no time zone', () => {
+  const photo = {
+    ...first.assets[0],
+    capturedAt: '2020-12-31T23:30:00Z',
+    captureTimeUnzoned: true,
+  };
+  render(<MemoryViewer {...viewerProps()} memory={{ ...first, assets: [photo] }} />);
+  const time = screen.getByText(/^Створено/).querySelector('time');
+  expect(time?.dateTime).toBe('2020-12-31T23:30:00');
+  expect(time?.textContent).toMatch(/2020.*23:30/);
+});
+
+it('shows both dates and only the selected file’s metadata', () => {
+  const capturedAt = '2014-07-01T12:00:00Z';
+  const photo = {
+    ...first.assets[0],
+    capturedAt,
+    width: 4000,
+    height: 3000,
+    cameraMake: 'Canon',
+    cameraModel: 'Canon EOS',
+  };
+  const video = {
+    ...first.assets[0],
+    id: 'b',
+    filename: 'sea.mp4',
+    contentType: 'video/mp4',
+    capturedAt: null,
+    durationMs: 3723000,
+  };
+  const props = { ...viewerProps(), memory: { ...first, capturedAt, assets: [photo, video] } };
+  const { rerender } = render(<MemoryViewer {...props} selectedAssetId={photo.id} />);
+  expect(screen.getByText(/^Створено/).querySelector('time')?.dateTime).toBe(capturedAt);
+  expect(screen.getByText(/^Додано/).querySelector('time')?.dateTime).toBe(first.createdAt);
+  expect(screen.getByText('4000 × 3000 пікс. · Canon EOS')).toBeTruthy();
+  rerender(<MemoryViewer {...props} selectedAssetId={video.id} />);
+  expect(screen.queryByText(/^Створено/)).toBeNull();
+  expect(screen.queryByText(/Canon/)).toBeNull();
+  expect(screen.getByText('Тривалість 1:02:03')).toBeTruthy();
+  expect(screen.getByText(/^Додано/).querySelector('time')?.dateTime).toBe(first.createdAt);
+});
+
 it('keeps album position and media while switching between full display and the card', async () => {
   const user = userEvent.setup();
   const props = viewerProps();

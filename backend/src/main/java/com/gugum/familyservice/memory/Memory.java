@@ -45,6 +45,10 @@ public class Memory extends org.springframework.data.domain.AbstractAggregateRoo
     @Column(nullable = false)
     private Instant createdAt;
 
+    private Instant capturedAt;
+
+    private boolean captureTimeUnzoned;
+
     private Instant deletedAt;
 
     private String deletedByEmail;
@@ -105,6 +109,19 @@ public class Memory extends org.springframework.data.domain.AbstractAggregateRoo
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Instant getCapturedAt() {
+        return capturedAt;
+    }
+
+    public boolean getCaptureTimeUnzoned() {
+        return captureTimeUnzoned;
+    }
+
+    void setCaptureTime(CaptureMetadata metadata) {
+        capturedAt = metadata.capturedAt();
+        captureTimeUnzoned = metadata.captureTimeUnzoned();
     }
 
     public Instant getDeletedAt() {

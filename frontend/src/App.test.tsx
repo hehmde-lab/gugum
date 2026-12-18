@@ -86,6 +86,35 @@ async function openFirst() {
   return user;
 }
 
+it('dates both feeds and the grid slider by capture time with an addition fallback', async () => {
+  const capturedAt = '2020-12-31T23:30:00Z';
+  const memories = [
+    { ...first, capturedAt, captureTimeUnzoned: true },
+    { ...second, capturedAt: null },
+  ];
+  vi.mocked(api.listLatestMemories).mockResolvedValue(memories);
+  vi.mocked(api.listMemoryPreviews).mockResolvedValue({
+    items: memories.map((memory) => ({ memory, assetId: null })),
+    nextCursor: null,
+    hasMore: false,
+    totalItems: 2,
+  });
+  render(<App />);
+  const checkDates = async () => {
+    const cards = await screen.findAllByRole('article');
+    expect(cards.map((card) => card.querySelector('time')?.dateTime)).toEqual([
+      '2020-12-31T23:30:00',
+      second.createdAt,
+    ]);
+    expect(cards[0].querySelector('time')?.textContent).toContain('2020');
+    expect(cards[0].dataset.memoryCreatedAt).toBe(capturedAt);
+    expect(cards[0].dataset.memoryUnzoned).toBe('true');
+  };
+  await checkDates();
+  await userEvent.click(screen.getByRole('tab', { name: 'Усі спогади' }));
+  await checkDates();
+});
+
 it('saves contributor edits on blur, changes memory and closes on Escape', async () => {
   const user = await openFirst();
   const input = await screen.findByRole('textbox', { name: 'Назва спогаду' });

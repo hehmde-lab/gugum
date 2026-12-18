@@ -101,7 +101,12 @@ export function MemoryGrid({
       grid.querySelectorAll<HTMLElement>('[data-memory-created-at]'),
     ).find((memory) => memory.getBoundingClientRect().bottom > gridTop + 4);
     if (visibleMemory?.dataset.memoryCreatedAt)
-      setVisiblePeriod(formatMonthYear(visibleMemory.dataset.memoryCreatedAt));
+      setVisiblePeriod(
+        formatMonthYear(
+          visibleMemory.dataset.memoryCreatedAt,
+          visibleMemory.dataset.memoryUnzoned === 'true',
+        ),
+      );
   };
 
   const updateSliderMetrics = () => {

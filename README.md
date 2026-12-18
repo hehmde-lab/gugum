@@ -97,7 +97,7 @@ flowchart LR
 | [Frontend](frontend/) | React 18, TypeScript and Vite. [Nginx](frontend/nginx.conf) serves the production bundle on port 8080 as UID 101. The shared gateway handles API and media traffic. |
 | [Backend](backend/) | Java 21, Spring Boot 3.4 and Spring Security. The [runtime image](backend/Dockerfile) runs as UID and GID 10001. FFmpeg writes previews under `/tmp`. Port 8080 serves the API and health probes. |
 | [People and animals](docs/face-recognition.md) | The [Python worker](face-recognition/) runs on Home Platform at 03:00 UTC. Atlas can also start a pass manually. The worker groups people and animals across ready photos within each collection. Anyone with view access can name groups and correct matches. Compose runs the API and media services only. |
-| [Migrations](backend/src/main/resources/db/migration/) | Flyway manages the schema and Hibernate validates it. Compose uses `family_service` on PostgreSQL 16. The platform chart derives the database name `gugum` from the app name. |
+| [Migrations](backend/src/main/resources/db/) | Flyway runs shared migrations from `migration/` and PostgreSQL-specific migrations from `vendor/postgresql/`. Hibernate validates the schema. Compose uses `family_service` on PostgreSQL 16. The platform chart derives the database name `gugum` from the app name. |
 | [Deployment values](platform-values.yaml) | Component images, resources, probes, runtime configuration, storage requests and gateway registration. |
 
 ### Accounts and collection access
@@ -124,6 +124,12 @@ A collection contains albums and memories. Each new memory needs an album ID. Th
 3. After commit, FFmpeg workers generate private 480 px and 1280 px WebP previews or video posters. Browsing uses small previews. Opening a memory requests an original. Missing previews do not prevent access to originals.
 4. After checking access, the backend signs reads for the matching configured host. Links last 15 minutes by default. The gateway removes only `/signed-media/gugum` before Silo validates the signature. ZIP downloads stream through the backend.
 5. Deleting a memory hides it for seven days and retains its memberships. Contributors can restore it before expiry or permanently remove it. Hourly cleanup purges expired memories. Permanent deletion removes known objects before their metadata.
+
+During upload the backend samples up to 512 KiB from each end of the stream. It reads the capture time and camera make and model from JPEG EXIF, and creation time and duration from MP4 or MOV headers. It also reads dimensions for these formats, PNG and GIF. Missing or unreadable fields do not block the upload. The database omits GPS coordinates and device serial numbers. The original file retains its embedded metadata.
+
+The memory API keeps `createdAt` as the addition time. Each memory created through the combined upload endpoint gets its optional `capturedAt` from its initial file. Later attachments retain their own metadata without changing the memory's position. The migration leaves existing files untouched and uses their addition dates for browsing.
+
+When EXIF includes an offset, the backend uses it to determine the capture instant. When the offset is missing, it treats the camera time as UTC for ordering and marks it with `captureTimeUnzoned`. The browser then displays the original clock time without converting it to the viewer's time zone.
 
 The browser uploads up to two files at a time and retries transient failures with a short delay. Before resuming a batch or retrying an HTTP 403, the platform client confirms the same account, contribution rights and a matching CSRF token. It retries a forbidden operation only once.
 

@@ -57,12 +57,12 @@ class FacePreviewFeed {
                 db.query(
                         """
 select m.id,m.title,m.content,m.created_by_email,m.created_at,a.id,a.original_filename,
-    a.content_type,coalesce(a.uploaded_size_bytes,a.expected_size_bytes),a.preview_small_object_key
+    a.content_type,coalesce(a.uploaded_size_bytes,a.expected_size_bytes),a.preview_small_object_key,m.captured_at,m.capture_time_unzoned
 from memory_assets a join memories m on m.id=a.memory_id
 where a.id in (
 """
                                 + matches
-                                + ") order by m.created_at desc,m.id desc,a.created_at,a.id limit ?"
+                                + ") order by coalesce(m.captured_at,m.created_at) desc,m.id desc,a.created_at,a.id limit ?"
                                 + " offset ?",
                         (r, n) -> {
                             long memory = r.getLong(1);
@@ -78,7 +78,8 @@ where a.id in (
                                             storage.createViewUrl(r.getString(10)),
                                             PreviewStatus.READY,
                                             null,
-                                            Instant.now().plusSeconds(expiry));
+                                            Instant.now().plusSeconds(expiry),
+                                            null);
                             return new MemoryPreviewItemResponse(
                                     new MemoryResponse(
                                             memory,
@@ -88,6 +89,10 @@ where a.id in (
                                             r.getString(3),
                                             r.getString(4),
                                             r.getTimestamp(5).toInstant(),
+                                            r.getTimestamp(11) == null
+                                                    ? null
+                                                    : r.getTimestamp(11).toInstant(),
+                                            r.getBoolean(12),
                                             List.of(asset)),
                                     asset.id());
                         },

@@ -1,6 +1,7 @@
 package com.gugum.familyservice.memory;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -43,6 +44,16 @@ public class MemoryAsset {
 
     @Column(nullable = false)
     private Instant createdAt;
+
+    @Embedded private CaptureMetadata metadata;
+
+    CaptureMetadata getMetadata() {
+        return metadata;
+    }
+
+    void setMetadata(CaptureMetadata metadata) {
+        this.metadata = metadata;
+    }
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)

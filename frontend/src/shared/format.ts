@@ -1,9 +1,16 @@
-export const formatDate = (value: string) =>
-  new Intl.DateTimeFormat('uk-UA', { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(value),
-  );
-export const formatMonthYear = (value: string) =>
-  new Intl.DateTimeFormat('uk-UA', { month: 'long', year: 'numeric' }).format(new Date(value));
+function dateFormatter(options: Intl.DateTimeFormatOptions) {
+  const local = new Intl.DateTimeFormat('uk-UA', options);
+  const wallClock = new Intl.DateTimeFormat('uk-UA', { ...options, timeZone: 'UTC' });
+  return (value: string, unzoned = false) => (unzoned ? wallClock : local).format(new Date(value));
+}
+
+export const formatDate = dateFormatter({ dateStyle: 'medium', timeStyle: 'short' });
+export const formatMonthYear = dateFormatter({ month: 'long', year: 'numeric' });
+export const formatCardDate = dateFormatter({ day: 'numeric', month: 'short', year: 'numeric' });
+
+// UTC is only a storage convention for camera times without a recorded offset.
+export const captureDateTime = (value: string, unzoned: boolean) =>
+  unzoned ? value.replace(/Z$/, '') : value;
 
 const sizeUnits = ['Б', 'КБ', 'МБ', 'ГБ'];
 const sizeNumber = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 1 });

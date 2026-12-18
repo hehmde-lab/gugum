@@ -277,6 +277,8 @@ record MemoryResponse(
         String description,
         String createdByEmail,
         Instant createdAt,
+        Instant capturedAt,
+        boolean captureTimeUnzoned,
         List<MemoryAssetResponse> assets) {}
 
 record DeletedMemoryResponse(
@@ -286,6 +288,8 @@ record DeletedMemoryResponse(
         String description,
         String createdByEmail,
         Instant createdAt,
+        Instant capturedAt,
+        boolean captureTimeUnzoned,
         String deletedByEmail,
         Instant deletedAt,
         Instant purgeAt,
@@ -302,7 +306,8 @@ record MemoryAssetResponse(
         String previewUrl,
         PreviewStatus previewStatus,
         Instant viewUrlExpiresAt,
-        Instant previewUrlExpiresAt) {}
+        Instant previewUrlExpiresAt,
+        @com.fasterxml.jackson.annotation.JsonUnwrapped CaptureMetadata metadata) {}
 
 record MemoryPreviewItemResponse(MemoryResponse memory, String assetId) {}
 

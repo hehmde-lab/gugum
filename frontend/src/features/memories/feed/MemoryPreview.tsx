@@ -1,4 +1,5 @@
 import { useAccountName } from '../../../shared/accountNames';
+import { captureDateTime, formatCardDate } from '../../../shared/format';
 import { useEffect, useRef, useState } from 'react';
 import { Asset, Memory } from '../../../api';
 import { MemoryTouchDrag } from '../albums/useAlbumDrop';
@@ -10,12 +11,6 @@ import { previewAsset, browseUrl, previewPlaceholder } from '../previews';
 const transparentDragImage = new Image(1, 1);
 transparentDragImage.src =
   'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-
-const cardDate = new Intl.DateTimeFormat('uk-UA', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-});
 
 export function MemoryPreview({
   memory,
@@ -47,8 +42,12 @@ export function MemoryPreview({
   const displayedAsset = asset ?? previewAsset(memory);
   const accountName = useAccountName();
   const creator = accountName(memory.createdByEmail);
+  const memoryDate = memory.capturedAt ?? memory.createdAt;
+  const unzoned = Boolean(memory.capturedAt && memory.captureTimeUnzoned);
   const date = (
-    <time dateTime={memory.createdAt}>{cardDate.format(new Date(memory.createdAt))}</time>
+    <time dateTime={captureDateTime(memoryDate, unzoned)}>
+      {formatCardDate(memoryDate, unzoned)}
+    </time>
   );
   const readyForPreview = displayedAsset?.status === 'READY' && browseUrl(displayedAsset);
   const readyToDownload = displayedAsset?.status === 'READY';
@@ -138,7 +137,8 @@ export function MemoryPreview({
     <article
       ref={cardRef}
       className={`memory-preview-card${draggable ? ' draggable-memory' : ''}${isSending ? ' memory-is-sending' : ''}${latest ? ' memory-update' : ''}`}
-      data-memory-created-at={memory.createdAt}
+      data-memory-created-at={memoryDate}
+      data-memory-unzoned={unzoned || undefined}
       draggable={useNativeDrag}
       onContextMenu={(event) => {
         if (draggable) event.preventDefault();

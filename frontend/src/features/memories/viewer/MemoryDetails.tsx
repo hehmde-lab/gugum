@@ -1,16 +1,20 @@
 import { useAccountName } from '../../../shared/accountNames';
 import { useState } from 'react';
-import { Memory } from '../../../api';
-import { formatDate } from '../../../shared/format';
+import { Asset, Memory } from '../../../api';
+import { captureDateTime, formatDate } from '../../../shared/format';
 
 type DetailsProps = {
   memory: Memory;
+  activeAsset?: Asset;
   canEdit: boolean;
   albumName?: string;
   onUpdate: (title: string, description: string) => Promise<void>;
 };
-export function MemoryDetails({ memory, canEdit, albumName, onUpdate }: DetailsProps) {
+export function MemoryDetails({ memory, activeAsset, canEdit, albumName, onUpdate }: DetailsProps) {
   const accountName = useAccountName();
+  const { capturedAt, captureTimeUnzoned } = activeAsset ?? memory;
+  const unzoned = Boolean(captureTimeUnzoned);
+  const mediaDetails = activeAsset && formatMediaDetails(activeAsset);
   // Edits belong to this memory. Fresh detail responses may replace only untouched fields.
   const [draftTitle, setTitle] = useState<string>();
   const [draftDescription, setDescription] = useState<string>();
@@ -55,10 +59,19 @@ export function MemoryDetails({ memory, canEdit, albumName, onUpdate }: DetailsP
         ) : (
           <h2>{memory.title}</h2>
         )}
+        {capturedAt && (
+          <p>
+            Створено{' '}
+            <time dateTime={captureDateTime(capturedAt, unzoned)}>
+              {formatDate(capturedAt, unzoned)}
+            </time>
+          </p>
+        )}
         <p>
-          {accountName(memory.createdByEmail)} ·{' '}
-          <time dateTime={memory.createdAt}>{formatDate(memory.createdAt)}</time>
+          Додано <time dateTime={memory.createdAt}>{formatDate(memory.createdAt)}</time> ·{' '}
+          {accountName(memory.createdByEmail)}
         </p>
+        {mediaDetails && <p>{mediaDetails}</p>}
         {albumName && <p>{albumName}</p>}
       </div>
       {(canEdit || memory.description) && (
@@ -86,4 +99,31 @@ export function MemoryDetails({ memory, canEdit, albumName, onUpdate }: DetailsP
       )}
     </div>
   );
+}
+
+function formatMediaDetails({ width, height, durationMs, cameraMake, cameraModel }: Asset) {
+  const make = cameraMake?.trim();
+  const model = cameraModel?.trim();
+  const camera =
+    make && model && model.toLowerCase().startsWith(make.toLowerCase())
+      ? model
+      : [make, model].filter(Boolean).join(' ');
+  return [
+    width && height && `${width} × ${height} пікс.`,
+    durationMs && `Тривалість ${formatDuration(durationMs)}`,
+    camera,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function formatDuration(milliseconds: number) {
+  if (milliseconds < 1000) return 'менше секунди';
+  const totalSeconds = Math.round(milliseconds / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor(totalSeconds / 60) % 60;
+  const seconds = String(totalSeconds % 60).padStart(2, '0');
+  return hours
+    ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}`
+    : `${minutes}:${seconds}`;
 }

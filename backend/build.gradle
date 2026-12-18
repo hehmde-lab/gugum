@@ -25,6 +25,7 @@ dependencies {
     implementation 'org.flywaydb:flyway-core'
     implementation 'org.flywaydb:flyway-database-postgresql'
     implementation 'io.minio:minio:8.6.0'
+    implementation 'com.drewnoakes:metadata-extractor:2.22.0'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.boot:spring-boot-starter-security'
     testRuntimeOnly 'com.h2database:h2'
