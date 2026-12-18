@@ -1,6 +1,5 @@
 """One offline nightly pass through selected private Gugum photos."""
 
-import base64
 from contextlib import closing
 from datetime import datetime, timezone
 import os
@@ -12,7 +11,7 @@ from botocore.config import Config
 import psycopg
 
 from queue_store import eligible, expire_vectors, pending, publish, rematch
-from recognition import Encoder, MAX_BYTES, Vault
+from recognition import Encoder, MAX_BYTES
 
 
 def storage():
@@ -41,7 +40,7 @@ def read_preview(client, key):
         return body.read(MAX_BYTES + 1)
 
 
-def run(db, vault, cutoff, batch, threads, remaining, suggestions):
+def run(db, cutoff, batch, threads, remaining, suggestions):
     # Session lock auto-releases on disconnect. Each write is separately fenced
     # by the collection generation, source revision and current queue state.
     if not db.execute("select pg_try_advisory_lock(724927102189)").fetchone()[0]:
@@ -72,10 +71,10 @@ def run(db, vault, cutoff, batch, threads, remaining, suggestions):
                 # S3 exceptions may contain keys, URLs or other private data.
                 results = None
                 failures += 1
-            publish(db, job, results, vault)
+            publish(db, job, results)
             scanned += 1
     if suggestions:
-        rematch(db, batch, vault, remaining)
+        rematch(db, batch, remaining)
     print(f"Processed {scanned} photos, {failures} errors")
     return int(failures > 0)
 
@@ -89,7 +88,6 @@ def main():
     threads = int(os.getenv("FACE_SCAN_THREADS", "1"))
     if not 1 <= batch <= 500 or not 1 <= threads <= 2:
         raise ValueError("Invalid limits")
-    vault = Vault(base64.b64decode(os.environ["FACE_EMBEDDING_KEY"], validate=True))
     with psycopg.connect(
         os.environ["POSTGRES_URL"],
         user=os.environ["POSTGRES_USERNAME"],
@@ -100,7 +98,6 @@ def main():
     ) as db:
         return run(
             db,
-            vault,
             cutoff,
             batch,
             threads,

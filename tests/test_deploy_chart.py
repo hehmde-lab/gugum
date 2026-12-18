@@ -105,13 +105,15 @@ class ApplicationChartTest(unittest.TestCase):
             for entry in self.worker["env"]
             if "valueFrom" in entry
         }
-        self.assertEqual(
-            worker_keys,
-            {**secrets, "FACE_EMBEDDING_KEY": {"name": "gugum-face-key", "key": "key"}},
-        )
+        self.assertEqual(worker_keys, secrets)
         self.assertNotIn("envFrom", self.worker)
         self.assertFalse(
-            {"PUBLIC_ORIGIN", "MEDIA_PUBLIC_ENDPOINTS", "BOOTSTRAP_OWNER_SUBJECT"}
+            {
+                "PUBLIC_ORIGIN",
+                "MEDIA_PUBLIC_ENDPOINTS",
+                "BOOTSTRAP_OWNER_SUBJECT",
+                "FACE_EMBEDDING_KEY",
+            }
             & {e["name"] for e in self.worker["env"]}
         )
 

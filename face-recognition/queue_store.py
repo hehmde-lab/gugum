@@ -3,8 +3,15 @@
 from collections import defaultdict
 from uuid import uuid4
 
+import numpy as np
+
 from recognition import MODEL, identify
 from subjects import APPEARANCE, DETECTOR
+
+# Model IDs also distinguish the storage format. Earlier workers wrote
+# encrypted bytes under the unsuffixed IDs and must skip our new rows too.
+FACE_FORMAT = MODEL + "+f32le"
+APPEARANCE_FORMAT = APPEARANCE + "+f32le"
 
 # A collection lock serializes publication with review, revocation and trash.
 # Never hold it during Silo reads, inference or vector comparisons.
@@ -85,7 +92,7 @@ def eligible(db, job, *, lock=False):
     return source == (key, preview)
 
 
-def publish(db, job, results, vault):
+def publish(db, job, results):
     collection, generation, asset = job[:3]
     with db.transaction():
         current = lock_collection(db, collection)
@@ -105,79 +112,75 @@ def publish(db, job, results, vault):
                 (collection,),
             )
         for subject in results or []:
-            face = str(uuid4())
-            encrypted = appearance = None
-            if subject.face is not None:
-                encrypted = vault.seal(collection, asset, face, subject.face)
-            if subject.appearance is not None:
-                appearance = vault.seal(
-                    collection,
-                    asset,
-                    face,
-                    subject.appearance,
-                    APPEARANCE + ":" + subject.category,
-                )
             db.execute(
                 """insert into face_observations
                    (collection_id,id,asset_id,x,y,w,h,model,embedding,category,appearance_model,appearance_embedding)
                    values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                 (
                     collection,
-                    face,
+                    str(uuid4()),
                     asset,
                     *subject.box,
-                    MODEL if encrypted else DETECTOR,
-                    encrypted,
+                    FACE_FORMAT if subject.face is not None else DETECTOR,
+                    encode_vector(subject.face),
                     subject.category,
-                    APPEARANCE if appearance else None,
-                    appearance,
+                    APPEARANCE_FORMAT if subject.appearance is not None else None,
+                    encode_vector(subject.appearance),
                 ),
             )
 
 
-def vectors(
-    vault, collection, asset, face, category, model, data, appearance_model, appearance
-):
-    facial = visual = None
-    if model == MODEL and data is not None:
-        facial = vault.open(collection, asset, face, data)
-    if appearance_model == APPEARANCE and appearance is not None:
-        visual = vault.open(
-            collection, asset, face, appearance, APPEARANCE + ":" + category
-        )
-    return facial, visual
+def encode_vector(vector):
+    return None if vector is None else vector.astype("<f4", copy=False).tobytes()
 
 
-def reference_vectors(db, collection, vault):
+def decode_vector(data, dimensions):
+    if data is None or len(data) != dimensions * 4:
+        return None
+    vector = np.frombuffer(data, dtype="<f4")
+    if not np.isfinite(vector).all() or not np.isclose(np.linalg.norm(vector), 1.0):
+        return None
+    return vector
+
+
+def vectors(model, data, appearance_model, appearance):
+    return (
+        decode_vector(data, 128) if model == FACE_FORMAT else None,
+        decode_vector(appearance, 384)
+        if appearance_model == APPEARANCE_FORMAT
+        else None,
+    )
+
+
+def reference_vectors(db, collection):
     rows = db.execute(
-        """select person_id,asset_id,id,category,model,embedding,appearance_model,appearance_embedding from (
-             select f.person_id,f.asset_id,f.id,f.category,f.model,f.embedding,f.appearance_model,f.appearance_embedding,row_number() over
+        """select person_id,asset_id,category,model,embedding,appearance_model,appearance_embedding from (
+             select f.person_id,f.asset_id,f.category,f.model,f.embedding,f.appearance_model,f.appearance_embedding,row_number() over
                 (partition by f.person_id order by f.created_at desc,f.id) as rank """
         + OBSERVATIONS
         + """ and f.collection_id=%s and f.person_id is not null
             ) refs where rank<=5""",
-        (MODEL, APPEARANCE, collection),
+        (FACE_FORMAT, APPEARANCE_FORMAT, collection),
     )
     grouped = defaultdict(list)
-    for person, asset, face, category, *data in rows:
-        pair = vectors(vault, collection, asset, face, category, *data)
-        grouped[category].append((asset, person, *pair))
+    for person, asset, category, *data in rows:
+        grouped[category].append((asset, person, *vectors(*data)))
     return grouped
 
 
-def rematch(db, batch, vault, remaining):
+def rematch(db, batch, remaining):
     # Freeze the set of collection revisions. Concurrent edits wait for tomorrow.
     collections = db.execute(
         "select distinct c.id,c.face_generation,c.face_revision "
         + OBSERVATIONS
         + """ and f.person_id is null and f.matched_revision<>c.face_revision
               order by c.id""",
-        (MODEL, APPEARANCE),
+        (FACE_FORMAT, APPEARANCE_FORMAT),
     ).fetchall()
     for collection, generation, revision in collections:
         if not remaining():
             break
-        references = reference_vectors(db, collection, vault)
+        references = reference_vectors(db, collection)
         while remaining():
             rows = db.execute(
                 """select f.asset_id,f.id,f.revision,f.category,f.model,f.embedding,
@@ -186,15 +189,13 @@ def rematch(db, batch, vault, remaining):
                 + OBSERVATIONS
                 + """ and f.collection_id=%s and f.person_id is null
                       and f.matched_revision<>%s order by f.id limit %s""",
-                (MODEL, APPEARANCE, collection, revision, batch),
+                (FACE_FORMAT, APPEARANCE_FORMAT, collection, revision, batch),
             ).fetchall()
             if not rows:
                 break
             decisions = []
             for asset, face, version, category, *data, rejected in rows:
-                facial, visual = vectors(
-                    vault, collection, asset, face, category, *data
-                )
+                facial, visual = vectors(*data)
                 examples = [
                     (p, f, a)
                     for source, p, f, a in references[category]

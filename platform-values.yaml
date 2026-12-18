@@ -32,10 +32,6 @@ components:
         FACE_SCAN_BATCH_SIZE: "100"
         # Only the owner can review suggestions or attach a name.
         FACE_SUGGESTIONS_ENABLED: "true"
-    env:
-      - name: FACE_EMBEDDING_KEY
-        valueFrom:
-          secretKeyRef: { name: gugum-face-key, key: key }
     resources:
       requests: { cpu: 500m, memory: 256Mi }
       limits: { cpu: "2", memory: 1Gi }

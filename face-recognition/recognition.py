@@ -4,12 +4,10 @@ from collections import defaultdict
 from dataclasses import dataclass
 from itertools import zip_longest
 import math
-import os
 from pathlib import Path
 
 import cv2
 import numpy as np
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from subjects import Observation, SubjectEncoder
 
 MODEL = "yunet-2023mar-sface-2021dec-v1"
@@ -74,35 +72,6 @@ class Encoder:
             box = (left / width, top / height, w / width, h / height)
             results.append(Observation(box, face=vector / length))
         return results
-
-
-class Vault:
-    """Bind ciphertext to a single observation, collection, asset and model."""
-
-    def __init__(self, key):
-        if len(key) != 32:
-            raise ValueError("Expected a 32-byte key")
-        self.cipher = AESGCM(key)
-
-    @staticmethod
-    def context(collection, asset, face, model):
-        return f"{model}:{collection}:{asset}:{face}".encode()
-
-    def seal(self, collection, asset, face, vector, model=MODEL):
-        nonce = os.urandom(12)
-        return nonce + self.cipher.encrypt(
-            nonce,
-            vector.astype("<f4").tobytes(),
-            self.context(collection, asset, face, model),
-        )
-
-    def open(self, collection, asset, face, ciphertext, model=MODEL):
-        raw = self.cipher.decrypt(
-            ciphertext[:12],
-            ciphertext[12:],
-            self.context(collection, asset, face, model),
-        )
-        return np.frombuffer(raw, dtype="<f4")
 
 
 @dataclass(frozen=True)

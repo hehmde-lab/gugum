@@ -31,7 +31,8 @@ At 03:00 UTC Kubernetes starts one [worker](../face-recognition/worker.py) with 
 - The [queue](../face-recognition/queue_store.py) checks the UTC cutoff, private collection, active memory and selected asset revision. It checks eligibility again around the storage read and at publication. Late work cannot recreate erased observations. Pending previews wait. Processing failures retry on later nights, up to three attempts. The owner can requeue failed photos. No browser needs to stay open.
 - The worker reads a size-limited 1280 px WebP preview from private Silo via S3. [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) detects faces and landmarks on a copy scaled to at most 640 px. [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) extracts a unit vector from each aligned face on the full preview. Small faces may be missed. No crops are stored. The [image build](../face-recognition/Dockerfile) checks the model and licence hashes. Runtime inference is local.
 - [NanoDet](https://github.com/opencv/opencv_zoo/tree/main/models/object_detection_nanodet) detects people and animals even without a visible face. The [subject encoder](../face-recognition/subjects.py) pairs a face with a body only when the association is unambiguous. It uses [DINOv2 Small](https://huggingface.co/facebook/dinov2-small) via ONNX Runtime to describe the appearance of sufficiently large subjects. The worker retains at most 64 observations per photo. See [model notices](../face-recognition/MODEL-NOTICES.md).
-- PostgreSQL stores normalized boxes, categories, names, rejection pairs, revisions and encrypted vectors. Only the worker receives the AES-256-GCM key. Authenticated context binds vectors to the model, collection, asset and observation, plus category for appearance. Names and boxes remain readable to the application database role. After 30 days a successful nightly cleanup removes unconfirmed vectors and suggestions. Unnamed boxes and categories remain searchable until removed. A name added after expiry is searchable but provides no comparison example. Confirmed vectors persist until removal. Legacy face-only unknowns expire completely after 30 days.
+- PostgreSQL stores normalized boxes, categories, names, rejection pairs, revisions and recognition vectors. The worker writes face and appearance vectors as unencrypted little-endian float32 values. Anyone with read access to these columns or an unprotected database export can read the vectors. Restrict database access and protect storage and backup copies separately. The API does not return the vectors.
+- After 30 days a successful nightly cleanup removes unconfirmed vectors and suggestions. Unnamed boxes and categories remain searchable until removed. A name added after expiry is searchable but provides no comparison example. Confirmed vectors persist until removal. Legacy face-only unknowns expire completely after 30 days.
 - The worker compares each unresolved subject with up to five recent confirmed examples per individual from the same collection, category and compatible model, excluding the same photo. For each model it keeps names meeting the [cosine similarity thresholds](../face-recognition/recognition.py) of 0.55 for faces or 0.78 for appearance and less than 0.10 behind the best score. It alternates between the two lists starting with faces, drops duplicates and rejected names, and keeps up to three candidates. Scores remain internal.
 - A strong match requires one unambiguous identity with a lead of at least 0.10 over any runner-up. Face evidence takes priority when comparable. Disagreement, close scores and appearance matches with weak comparable face evidence go to uncertain review. Confidence is evaluated before removing rejections. No model trains on family photos.
 
@@ -45,17 +46,11 @@ Wait for the V17 migration and the rollout of every backend replica before start
 
 The worker receives the same restricted Gugum database and media credentials as the API. The media credential is application-scoped and permits writes, although the worker only reads previews. It receives no gateway, bootstrap or platform administrator settings. Review the workload image and network policies accordingly.
 
-**Prepare the worker key before the first scheduled run.** In the intended cluster and existing `gugum` namespace, provision a separate Secret called `gugum-face-key` containing the field `key`. For a new namespace do this after namespace creation. The field value must be a single line of standard base64 text encoding 32 random bytes. Kubernetes applies its own Secret encoding on top. If the Secret already exists, preserve it. The following Bash example creates a new key once without writing it to disk, command arguments or terminal output.
+**Upgrading from an encrypted worker.** The current worker requires no recognition key or schema change. Deploy the worker image and its matching values together. An older worker still needs its original Secret, so retain any existing key for rollback or recovery of older backups.
 
-```bash
-set -euo pipefail
-kubectl config current-context
-kubectl get namespace gugum
-python3 -c 'import secrets,base64,sys; sys.stdout.buffer.write(base64.b64encode(secrets.token_bytes(32)))' |
-  kubectl -n gugum create secret generic gugum-face-key --from-file=key=/dev/stdin
-```
+The worker uses model IDs ending in `+f32le` for new vectors. It skips older encrypted vectors when making suggestions. The upgrade leaves existing tags, detections, consent and exclusions in place. Previously confirmed names remain searchable. Normal expiry and erasure still apply.
 
-Use the approved secret backup mechanism, separate from database backups. A missing Secret prevents Pod startup. An invalid key stops the worker. A replacement cannot decrypt existing vectors. To rotate without retaining old vectors, stop new scans, wait for active work to finish, have owners erase recognition data in all enabled collections and verify no observations remain before changing the key. Re-enable only by fresh selection. No in-place re-encryption is provided. Never replace a key just to retry a failed job.
+To give an existing name a new reference, label a newly processed photo of that person or pet. To process an older photo again, the owner must explicitly confirm a rescan. **Rescanning removes every tag and detection on the selected photo**, so the owner must review it again.
 
 After deployment, verify the schedule and Job outcome without printing credentials or private data.
 
@@ -64,7 +59,7 @@ kubectl -n gugum get cronjob gugum-face-recognition
 kubectl -n gugum get jobs --sort-by=.metadata.creationTimestamp
 ```
 
-Check that the Job finishes and owner queue counts advance. A failed Job may have committed part of the batch. Fix the cause and let the next run resume. On rollback, stop processing before rolling back application components. Retain the migrations and the existing key. Before reopening an isolated backup restore, reconcile erasures since the backup or erase restored recognition data and reset consent. Live deletion does not recall downloaded files or remove old backup copies.
+Check that the Job finishes and owner queue counts advance. A failed Job may have committed part of the batch. Fix the cause and let the next run resume. On rollback, stop processing before rolling back application components. Retain the migrations. An older worker cannot use the new vectors. Before reopening an isolated backup restore, reconcile erasures since the backup or erase restored recognition data and reset consent. Live deletion does not recall downloaded files or remove old backup copies.
 
 ## API
 

@@ -5,11 +5,11 @@ import unittest
 from unittest.mock import Mock, patch
 
 import numpy as np
-from cryptography.exceptions import InvalidTag
 
-from recognition import Encoder, MAX_BYTES, Vault, Match, identify
+from queue_store import APPEARANCE_FORMAT, FACE_FORMAT, vectors
+from recognition import Encoder, MAX_BYTES, Match, identify
 from subjects import Observation, associate, decode
-from worker import read_preview
+from worker import main, read_preview
 
 
 class RecognitionTest(unittest.TestCase):
@@ -105,17 +105,38 @@ class RecognitionTest(unittest.TestCase):
         for _, (x, y, w, h) in detections:
             self.assertTrue(0 <= x < x + w <= 1 and 0 <= y < y + h <= 1)
 
-    def test_ciphertext_is_bound_to_face_collection_and_asset(self):
-        vault = Vault(os.urandom(32))
-        vector = np.array([0.2, 0.8], dtype=np.float32)
-        blob = vault.seal(1, "a", "f", vector)
-        np.testing.assert_array_equal(vault.open(1, "a", "f", blob), vector)
-        self.assertNotEqual(blob, vault.seal(1, "a", "f", vector))
-        with self.assertRaises(InvalidTag):
-            vault.open(1, "a", "f", blob, "appearance:dog")
-        for context in [(2, "a", "f"), (1, "b", "f"), (1, "a", "g")]:
-            with self.assertRaises(InvalidTag):
-                vault.open(*context, blob)
+    def test_vector_read_checks_each_model_and_ignores_malformed_data(self):
+        face = np.eye(1, 128, dtype="<f4")[0]
+        body = np.eye(1, 384, dtype="<f4")[0]
+        for bad in (
+            b"",
+            b"short",
+            body.tobytes(),
+            bytes(512),
+            np.full(128, np.nan, dtype="<f4").tobytes(),
+        ):
+            facial, visual = vectors(
+                FACE_FORMAT, bad, APPEARANCE_FORMAT, body.tobytes()
+            )
+            self.assertIsNone(facial)
+            np.testing.assert_array_equal(visual, body)
+        facial, visual = vectors(FACE_FORMAT, face.tobytes(), "legacy", body.tobytes())
+        np.testing.assert_array_equal(facial, face)
+        self.assertIsNone(visual)
+
+    @patch.dict(
+        os.environ,
+        {"POSTGRES_URL": "db", "POSTGRES_USERNAME": "app", "POSTGRES_PASSWORD": "test"},
+        clear=True,
+    )
+    def test_worker_starts_with_database_credentials_only(self):
+        with (
+            patch("worker.psycopg.connect") as connect,
+            patch("worker.run", return_value=0) as run,
+        ):
+            self.assertEqual(main(), 0)
+            connect.assert_called_once()
+            run.assert_called_once()
 
     @patch.dict(os.environ, {"SILO_BUCKET": "test"})
     def test_preview_only_and_bounded(self):

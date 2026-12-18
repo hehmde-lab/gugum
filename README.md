@@ -87,7 +87,7 @@ flowchart LR
   Gateway -->|/gugum/api| API[Spring Boot API]
   API -->|Metadata and grants| SQL[(PostgreSQL)]
   API -->|Uploads and previews| S3[Private Silo bucket]
-  Faces[Nightly face-recognition CronJob] -->|Queue and encrypted vectors| SQL
+  Faces[Nightly face-recognition CronJob] -->|Queue and recognition vectors| SQL
   Faces -->|Read medium previews| S3
   Gateway -->|/media signed reads| S3
 ```
@@ -144,7 +144,7 @@ Paths below are relative to `/api` locally or `/gugum/api` through the gateway. 
 
 ## Configuration
 
-See [base settings](backend/src/main/resources/application.properties), [Kubernetes settings](backend/src/main/resources/application-k8s.properties) and [platform settings](backend/src/main/resources/application-platform.properties). Compose selects `k8s`. The backend selects `k8s,platform` in [its config block](platform-values.yaml). The chart supplies the [standard environment variables](https://github.com/hehmde-lab/agent-team/blob/main/docs/organization/platform-contract.md#runtime-interface) only to the backend. The frontend needs none.
+See [base settings](backend/src/main/resources/application.properties), [Kubernetes settings](backend/src/main/resources/application-k8s.properties) and [platform settings](backend/src/main/resources/application-platform.properties). Compose selects `k8s`. The backend selects `k8s,platform` in [its config block](platform-values.yaml). The chart supplies the [standard environment variables](https://github.com/hehmde-lab/agent-team/blob/main/docs/organization/platform-contract.md#runtime-interface) to the backend and the database and media groups to the recognition worker. The frontend needs none.
 
 | Input | Effect |
 | --- | --- |
@@ -179,7 +179,7 @@ The application chart defaults to [platform-icon.png](platform-icon.png) for Aut
 
 Use the application chart with a `gateway.routes` list. Gugum uses the default base path `/gugum`, matching the frontend build. The `/` route serves the frontend at `/gugum`. The more specific `/api` route forwards `/gugum/api/…` to the backend as `/api/…`. Both require `gugum-users` membership. Signed media goes directly to Silo through the separate `/signed-media/gugum` route.
 
-Only frontend and backend receive gateway traffic. Only the backend needs `gateway` in `config.uses`. It reads the public origin and logout URL at runtime and combines the gateway and media settings to issue signed links. Nginx serves the compiled frontend under `/gugum/` without those environment variables. The `components.face-recognition.cronJob` block schedules the worker. Follow the [worker setup and key procedure](docs/face-recognition.md#deployment) before upgrading.
+Only frontend and backend receive gateway traffic. Only the backend needs `gateway` in `config.uses`. It reads the public origin and logout URL at runtime and combines the gateway and media settings to issue signed links. Nginx serves the compiled frontend under `/gugum/` without those environment variables. The `components.face-recognition.cronJob` block schedules the worker. Follow the [worker upgrade procedure](docs/face-recognition.md#deployment) before upgrading.
 
 Use a backend image built with `USER 10001:10001` before enabling the chart's non-root default. The frontend already declares UID 101. Keep each image's UID when deploying or rolling back.
 
