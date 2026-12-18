@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { PeoplePanel } from './people/PeoplePanel';
 import { Memory, Session } from '../../api';
 import { SavedNavigation } from '../../shared/navigation';
@@ -15,7 +15,7 @@ import { TrashDialogs } from './trash/TrashDialogs';
 import { UploadDialog } from './UploadDialog';
 import { CreateDialogs } from './CreateDialogs';
 import { AccessDialogs } from './AccessDialogs';
-import { ActiveDialog } from './dialogs';
+import { useCollectionDialog } from './dialogs';
 import { useAlbums } from './albums/useAlbums';
 import { useMemoryFeed } from './feed/useMemoryFeed';
 import { useBrowseCache } from './useBrowseCache';
@@ -35,7 +35,6 @@ export function Workspace({
   onUnauthorized: () => void;
   onNavigationChange: (navigation: SavedNavigation) => void;
 }) {
-  const [activeDialog, setActiveDialog] = useState<ActiveDialog>();
   const [memoryToDelete, setMemoryToDelete] = useState<Memory>();
   const [memoryAlbumChoice, setMemoryAlbumChoice] = useState<number | 'NEW'>(0);
   const [saving, setSaving] = useState(false);
@@ -54,6 +53,9 @@ export function Workspace({
     setSelectedCollectionId,
     setSelectedAlbumId,
   } = navigation;
+  const { scope, activeDialog, setActiveDialog } = useCollectionDialog(selected);
+  const pendingUpload = useRef<AbortController>();
+  useLayoutEffect(() => () => pendingUpload.current?.abort(), [scope, activeDialog]);
   const { error, setError, handleRequestError, clearCaches, previewItems, albumSummaryPage } =
     cache;
   const feed = useMemoryFeed(
@@ -124,6 +126,14 @@ export function Workspace({
     [albumPage, loadAlbumSummaries, loadMemories, refreshPeople],
   );
 
+  function refreshWorkspace() {
+    if (!selected) return;
+    void loadCollections().catch((reason) =>
+      handleRequestError(reason, 'Не вдалося оновити колекції.'),
+    );
+    revalidateVisibleData(selected.id);
+  }
+
   function requestMemoryDeletion(memory: Memory) {
     setMemoryToDelete(memory);
     setActiveDialog(
@@ -136,13 +146,17 @@ export function Workspace({
   }
 
   async function openUpload() {
-    if (!selected) return;
+    if (!selected?.canContribute) return;
+    pendingUpload.current?.abort();
+    const request = new AbortController();
+    pendingUpload.current = request;
     try {
-      await loadAlbums(selected.id);
+      await loadAlbums(selected.id, request.signal);
+      if (request.signal.aborted) return;
       setMemoryAlbumChoice(selectedAlbumId ?? 0);
       setActiveDialog('MEMORY');
     } catch (reason) {
-      handleRequestError(reason, 'Не вдалося завантажити альбоми.');
+      if (!request.signal.aborted) handleRequestError(reason, 'Не вдалося завантажити альбоми.');
     }
   }
   const albumChanges = {
@@ -161,7 +175,7 @@ export function Workspace({
         session={session}
         platform={platform}
         onLogout={onLogout}
-        onRefresh={() => selected && revalidateVisibleData(selected.id)}
+        onRefresh={refreshWorkspace}
         navigation={navigation}
         setActiveDialog={setActiveDialog}
         error={error}
@@ -198,7 +212,7 @@ export function Workspace({
               feed={feed}
               albumData={albumData}
               selection={selection}
-              revalidateVisibleData={revalidateVisibleData}
+              onRefresh={refreshWorkspace}
               openMemoryViewer={viewer.openMemoryViewer}
               requestMemoryDeletion={requestMemoryDeletion}
             />
@@ -206,6 +220,7 @@ export function Workspace({
         )}
       </CollectionLayout>
       <MembershipDialogs
+        key={`membership-${scope}`}
         {...dialogProps}
         {...albumChanges}
         albums={albums}
@@ -216,6 +231,7 @@ export function Workspace({
         setBulkAlbumOperation={setBulkAlbumOperation}
       />
       <TrashDialogs
+        key={`trash-${scope}`}
         {...dialogProps}
         adjustAlbumCounts={adjustAlbumCounts}
         revalidateVisibleData={revalidateVisibleData}
@@ -238,6 +254,7 @@ export function Workspace({
         requestMemoryDeletion={requestMemoryDeletion}
       />
       <CreateDialogs
+        key={`create-${scope}`}
         {...dialogProps}
         loadCollections={loadCollections}
         setSelectedCollectionId={setSelectedCollectionId}
@@ -247,6 +264,7 @@ export function Workspace({
         albumPage={albumPage}
       />
       <UploadDialog
+        key={`upload-${scope}`}
         {...dialogProps}
         albums={albums}
         loadAlbums={loadAlbums}
@@ -257,6 +275,7 @@ export function Workspace({
         setMemoryAlbumChoice={setMemoryAlbumChoice}
       />
       <AccessDialogs
+        key={`access-${scope}`}
         {...dialogProps}
         users={users}
         platform={platform}
@@ -264,6 +283,7 @@ export function Workspace({
         clearCaches={clearCaches}
       />
       <DeleteDialogs
+        key={`delete-${scope}`}
         {...dialogProps}
         {...albumChanges}
         setSelectedMemoryIds={setSelectedMemoryIds}

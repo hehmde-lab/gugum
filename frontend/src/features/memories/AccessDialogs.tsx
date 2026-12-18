@@ -2,7 +2,9 @@ import { FormEvent, useState } from 'react';
 import { api, Collection, User } from '../../api';
 import { DialogProps } from './dialogs';
 import { Dialog } from '../../shared/Dialog';
+import { formatAccount } from '../../shared/format';
 import { useEligibleUsers } from './useEligibleUsers';
+import { PlatformUserPicker } from './PlatformUserPicker';
 import { accessRules } from './accessRules';
 function permissionLabel(permission: 'VIEW' | 'CONTRIBUTE') {
   return permission === 'CONTRIBUTE' ? 'перегляд і додавання' : 'лише перегляд';
@@ -33,10 +35,8 @@ export function AccessDialogs({
     useState<Collection['accessList'][number]>();
   const [accessEmail, setAccessEmail] = useState('');
   const [accessPermission, setAccessPermission] = useState<'VIEW' | 'CONTRIBUTE'>('VIEW');
-  const { accessSubject, setAccessSubject, eligibleUsers, directoryError } = useEligibleUsers(
-    platform,
-    { session, activeDialog, selected },
-  );
+  const directory = useEligibleUsers(platform, { session, activeDialog, selected });
+  const { accessSubject, setAccessSubject } = directory;
   const [role, setRole] = useState<'OWNER' | 'MEMBER'>('MEMBER');
   const [rolePermission, setRolePermission] = useState<'VIEW' | 'CONTRIBUTE'>('VIEW');
   const { userAccessBlockReason, roleAccessBlockReason } = accessRules({
@@ -114,7 +114,8 @@ export function AccessDialogs({
         <Dialog title="Доступ до колекції" onClose={closeDialog}>
           <div className="dialog-form">
             <p className="muted">
-              Надайте перегляд або можливість додавати спогади. Зміни застосовуються одразу.
+              Перегляд дозволяє завантажувати файли. Право додавання також дозволяє редагувати,
+              відновлювати й видаляти спогади назавжди.
               {!selected.global &&
                 ' Усі, хто має доступ, бачитимуть автоматичні категорії та підтверджені імена на фото.'}
             </p>
@@ -122,15 +123,20 @@ export function AccessDialogs({
               <h3>Поточний доступ</h3>
               <ul>
                 <li>
-                  <strong>{selected.global ? 'Уся сім’я' : selected.createdByEmail}</strong> —{' '}
-                  {selected.global ? 'перегляд і додавання за замовчуванням' : 'власник колекції'}
+                  <strong>
+                    {selected.global ? 'Уся сім’я' : formatAccount(selected.createdByEmail)}
+                  </strong>{' '}
+                  — {selected.global ? 'перегляд і додавання за замовчуванням' : 'власник колекції'}
                 </li>
                 {selected.accessList.map((grant) => (
                   <li className="current-access-grant" key={grant.id}>
                     <span>
                       <strong>
-                        {grant.userEmail ??
-                          (grant.role === 'MEMBER' ? 'Усі учасники' : 'Усі власники')}
+                        {grant.userEmail
+                          ? formatAccount(grant.userEmail)
+                          : grant.role === 'MEMBER'
+                            ? 'Усі учасники'
+                            : 'Усі власники'}
                       </strong>{' '}
                       — {permissionLabel(grant.permission)}
                     </span>
@@ -149,28 +155,7 @@ export function AccessDialogs({
               <h3>Користувач</h3>
               <form onSubmit={grantUser} className="form-stack">
                 {platform ? (
-                  <>
-                    <p className="muted">
-                      {directoryError
-                        ? 'Не вдалося завантажити користувачів платформи.'
-                        : 'Оберіть користувача, який уже увійшов до Gugum.'}
-                    </p>
-                    <label>
-                      Користувач
-                      <select
-                        value={accessSubject}
-                        onChange={(event) => setAccessSubject(event.target.value)}
-                        required
-                      >
-                        <option value="">Оберіть користувача</option>
-                        {eligibleUsers.map((user) => (
-                          <option key={user.subject} value={user.subject}>
-                            {user.name ? `${user.name} · ${user.email}` : user.email}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </>
+                  <PlatformUserPicker {...directory} currentSubject={session.subject} />
                 ) : (
                   <>
                     <label>
@@ -270,8 +255,11 @@ export function AccessDialogs({
             <p>
               Прибрати право <strong>{permissionLabel(accessGrantToDelete.permission)}</strong> для{' '}
               <strong>
-                {accessGrantToDelete.userEmail ??
-                  (accessGrantToDelete.role === 'MEMBER' ? 'усіх учасників' : 'усіх власників')}
+                {accessGrantToDelete.userEmail
+                  ? formatAccount(accessGrantToDelete.userEmail)
+                  : accessGrantToDelete.role === 'MEMBER'
+                    ? 'усіх учасників'
+                    : 'усіх власників'}
               </strong>
               ?
             </p>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Memory } from '../../../api';
-import { formatDate } from '../../../shared/format';
+import { formatAccount, formatDate } from '../../../shared/format';
 
 type DetailsProps = {
   memory: Memory;
@@ -54,7 +54,7 @@ export function MemoryDetails({ memory, canEdit, albumName, onUpdate }: DetailsP
           <h2>{memory.title}</h2>
         )}
         <p>
-          {memory.createdByEmail} ·{' '}
+          {formatAccount(memory.createdByEmail)} ·{' '}
           <time dateTime={memory.createdAt}>{formatDate(memory.createdAt)}</time>
         </p>
         {albumName && <p>{albumName}</p>}

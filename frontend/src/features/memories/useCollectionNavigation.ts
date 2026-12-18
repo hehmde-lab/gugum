@@ -3,6 +3,19 @@ import { api, Collection, Session, User } from '../../api';
 import { MemoryView, MediaTypeFilter, SavedNavigation } from '../../shared/navigation';
 import { usePeople } from './people/usePeople';
 import { BrowseCache, desktopAlbumsPerPage } from './useBrowseCache';
+
+function localizeFamilyCollection(collection: Collection) {
+  if (!collection.global) return collection;
+  return {
+    ...collection,
+    name: collection.name === 'Family memories' ? 'Сімейні спогади' : collection.name,
+    description:
+      collection.description === 'Default collection shared by the family.'
+        ? 'Спільна колекція для всієї сім’ї'
+        : collection.description,
+  };
+}
+
 export function useCollectionNavigation(
   session: Session,
   initialNavigation: SavedNavigation | undefined,
@@ -39,9 +52,12 @@ export function useCollectionNavigation(
     setSelectedAlbumId(undefined);
     setMemoryView('ALL');
   };
+  const collectionRequest = useRef(0);
   const loadCollections = useCallback(async () => {
+    const request = ++collectionRequest.current;
     const next = await api.listCollections(session.accessToken);
-    setCollections(next);
+    if (request !== collectionRequest.current) return;
+    setCollections(next.map(localizeFamilyCollection));
     setSelectedCollectionId((current) =>
       next.some((collection) => collection.id === current) ? current : next[0]?.id,
     );

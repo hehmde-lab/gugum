@@ -1,5 +1,6 @@
 import { ReactNode } from 'react';
 import { Session } from '../../api';
+import { formatAccount } from '../../shared/format';
 import { Navigation } from './useCollectionNavigation';
 import { ActiveDialog } from './dialogs';
 import { LogoutIcon, AccessIcon } from './icons';
@@ -36,7 +37,7 @@ export function CollectionLayout({
             trigger={<img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="Gugum" />}
           >
             <div className="account-summary">
-              {session.email}
+              {formatAccount(session.email)}
               <small>{session.role === 'OWNER' ? 'Власник' : 'Учасник'}</small>
             </div>
             {selected && (

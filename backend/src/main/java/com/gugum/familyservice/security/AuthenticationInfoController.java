@@ -14,17 +14,36 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthenticationInfoController {
     private final Environment environment;
     private final String logoutUrl;
-    public AuthenticationInfoController(Environment environment, @Value("${app.security.logout-url:}") String logoutUrl) {
-        this.environment = environment; this.logoutUrl = logoutUrl;
+
+    public AuthenticationInfoController(
+            Environment environment, @Value("${app.security.logout-url:}") String logoutUrl) {
+        this.environment = environment;
+        this.logoutUrl = logoutUrl;
     }
+
     @GetMapping("/mode")
     public Map<String, String> mode() {
-        return environment.matchesProfiles("platform") ? Map.of("mode", "platform", "logoutUrl", logoutUrl) : Map.of("mode", "local");
+        return environment.matchesProfiles("platform")
+                ? Map.of("mode", "platform", "logoutUrl", logoutUrl)
+                : Map.of("mode", "local");
     }
+
     @GetMapping("/me")
     public Map<String, String> me(@AuthenticationPrincipal AppUserPrincipal user) {
+        if (environment.matchesProfiles("platform")) {
+            return Map.of(
+                    "email",
+                    user.getUsername(),
+                    "role",
+                    user.getRole().name(),
+                    "subject",
+                    user.user().getExternalSubject());
+        }
         return Map.of("email", user.getUsername(), "role", user.getRole().name());
     }
+
     @GetMapping("/csrf")
-    public Map<String, String> csrf(CsrfToken token) { return Map.of("token", token.getToken()); }
+    public Map<String, String> csrf(CsrfToken token) {
+        return Map.of("token", token.getToken());
+    }
 }

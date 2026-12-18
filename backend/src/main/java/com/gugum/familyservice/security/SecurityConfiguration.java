@@ -1,6 +1,7 @@
 package com.gugum.familyservice.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import org.springframework.context.annotation.Bean;
@@ -25,23 +26,51 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfiguration {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationFilter jwtFilter, ObjectMapper objectMapper)
+    SecurityFilterChain securityFilterChain(
+            HttpSecurity http, JwtAuthenticationFilter jwtFilter, ObjectMapper objectMapper)
             throws Exception {
-        return http
-                .csrf(csrf -> csrf.disable())
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint((request, response, exception) -> {
-                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                    response.setContentType("application/json");
-                    boolean sessionInvalid = Boolean.TRUE.equals(request.getAttribute(JwtAuthenticationFilter.INVALID_TOKEN_ATTRIBUTE));
-                    if (sessionInvalid) response.setHeader(JwtAuthenticationFilter.INVALID_TOKEN_HEADER, "true");
-                    objectMapper.writeValue(response.getOutputStream(), Map.of(
-                            "error", sessionInvalid ? "Session is invalid" : "Authentication is required"));
-                }))
-                .authorizeHttpRequests(authorize -> authorize
-                        .requestMatchers("/api/health", "/actuator/health/**", "/api/auth/login", "/api/auth/mode").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/users").hasRole("OWNER")
-                        .anyRequest().authenticated())
+        return http.csrf(csrf -> csrf.disable())
+                .sessionManagement(
+                        session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .exceptionHandling(
+                        exceptions ->
+                                exceptions.authenticationEntryPoint(
+                                        (request, response, exception) -> {
+                                            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                                            response.setContentType("application/json");
+                                            boolean sessionInvalid =
+                                                    Boolean.TRUE.equals(
+                                                            request.getAttribute(
+                                                                    JwtAuthenticationFilter
+                                                                            .INVALID_TOKEN_ATTRIBUTE));
+                                            if (sessionInvalid)
+                                                response.setHeader(
+                                                        JwtAuthenticationFilter
+                                                                .INVALID_TOKEN_HEADER,
+                                                        "true");
+                                            objectMapper.writeValue(
+                                                    response.getOutputStream(),
+                                                    Map.of(
+                                                            "error",
+                                                            sessionInvalid
+                                                                    ? "Session is invalid"
+                                                                    : "Authentication is required"));
+                                        }))
+                .authorizeHttpRequests(
+                        authorize ->
+                                authorize
+                                        .dispatcherTypeMatchers(DispatcherType.ERROR)
+                                        .permitAll()
+                                        .requestMatchers(
+                                                "/api/health",
+                                                "/actuator/health/**",
+                                                "/api/auth/login",
+                                                "/api/auth/mode")
+                                        .permitAll()
+                                        .requestMatchers(HttpMethod.POST, "/api/users")
+                                        .hasRole("OWNER")
+                                        .anyRequest()
+                                        .authenticated())
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
@@ -52,7 +81,8 @@ public class SecurityConfiguration {
     }
 
     @Bean
-    AuthenticationManager authenticationManager(AppUserDetailsService users, PasswordEncoder passwordEncoder) {
+    AuthenticationManager authenticationManager(
+            AppUserDetailsService users, PasswordEncoder passwordEncoder) {
         DaoAuthenticationProvider provider = new DaoAuthenticationProvider();
         provider.setUserDetailsService(users);
         provider.setPasswordEncoder(passwordEncoder);

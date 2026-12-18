@@ -1,7 +1,7 @@
 import { DeletedMemory } from '../../../api';
 import { DeleteIcon, RestoreIcon } from '../icons';
 import { previewAsset, browseUrl } from '../previews';
-import { formatDate } from '../../../shared/format';
+import { formatAccount, formatDate } from '../../../shared/format';
 
 export function DeletedMemoriesBucket({
   memories,
@@ -81,7 +81,7 @@ export function DeletedMemoriesBucket({
               <div className="deleted-memory-details">
                 <h3>{memory.title}</h3>
                 <p>
-                  Видалив(-ла): <strong>{memory.deletedByEmail}</strong>
+                  Видалив(-ла): <strong>{formatAccount(memory.deletedByEmail)}</strong>
                 </p>
                 <p>Переміщено: {formatDate(memory.deletedAt)}</p>
                 <p className="deleted-memory-deadline">Назавжди: {formatDate(memory.purgeAt)}</p>

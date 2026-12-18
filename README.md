@@ -104,10 +104,12 @@ flowchart LR
 
 | Behavior | Local development | Home Platform |
 | --- | --- | --- |
-| Sign-in | Email and BCrypt password. A signed bearer token lasts one hour by default. | Authentik session. The gateway supplies UID, email and groups. |
+| Sign-in | Email and BCrypt password. A signed bearer token lasts one hour by default. | Authentik session. The gateway supplies UID, groups and an optional email address. |
 | Membership | The owner creates members at `/admin` in Vite. A temporary password appears once. | Authentik manages users. Every user needs `gugum-users`. Members of `gugum-admins` and the configured bootstrap UID get `OWNER`. |
 | Sharing | Direct grants use email. | Direct grants use stable subjects. The picker lists enabled accounts after their first successful visit. There is no live directory lookup. |
 | Writes | Bearer token | Exact HTTPS Origin and CSRF cookie/header pair. The client fetches `/api/auth/csrf` and sends `X-XSRF-TOKEN`. |
+
+Gugum identifies platform accounts by their Authentik UID. On the first visit without email, Gugum assigns a stable, non-deliverable label under `@gugum.invalid`. The label stays with the account if an email is added later. The gateway must still supply a valid UID and `gugum-users` membership.
 
 Everyone signed in can view and contribute to **Family memories**. Application owners manage its grants. A private collection belongs to its creator. The creator manages grants to people or roles. `VIEW` allows browsing and downloads. `CONTRIBUTE` also permits creating, editing, organizing, deleting and restoring memories.
 

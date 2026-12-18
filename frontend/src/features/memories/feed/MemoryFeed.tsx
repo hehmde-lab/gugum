@@ -16,7 +16,7 @@ export function MemoryFeed({
   feed,
   albumData,
   selection,
-  revalidateVisibleData,
+  onRefresh,
   openMemoryViewer,
   requestMemoryDeletion,
   onUpload,
@@ -28,7 +28,7 @@ export function MemoryFeed({
   feed: ReturnType<typeof useMemoryFeed>;
   albumData: ReturnType<typeof useAlbums>;
   selection: Selection;
-  revalidateVisibleData: (id: number) => void;
+  onRefresh: () => void;
   openMemoryViewer: (memory: Memory, asset?: Asset) => void;
   requestMemoryDeletion: (memory: Memory) => void;
   onUpload: () => void;
@@ -95,7 +95,7 @@ export function MemoryFeed({
             ? selection.selectCurrentAlbumMemories
             : undefined
         }
-        onRefresh={() => revalidateVisibleData(selected.id)}
+        onRefresh={onRefresh}
         onOpenTrash={onOpenTrash}
         onUpload={onUpload}
         refreshing={loadingPreview}

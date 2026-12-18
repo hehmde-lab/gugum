@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { api, ApiError, Session, User } from '../../api';
+import { formatAccount } from '../../shared/format';
 
 export function Admin({
   session,
@@ -185,7 +186,7 @@ export function Admin({
             <ul className="admin-user-list">
               {users.map((user) => (
                 <li key={user.id}>
-                  <span>{user.email}</span>
+                  <span>{platform ? formatAccount(user.email) : user.email}</span>
                   {!platform && <small>{user.role === 'OWNER' ? 'Власник' : 'Учасник'}</small>}
                 </li>
               ))}

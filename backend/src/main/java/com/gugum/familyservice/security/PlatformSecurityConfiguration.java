@@ -1,13 +1,19 @@
 package com.gugum.familyservice.security;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -79,7 +85,9 @@ public class PlatformSecurityConfiguration {
                                         (req, res, ex) -> res.sendError(401)))
                 .authorizeHttpRequests(
                         auth ->
-                                auth.requestMatchers("/api/health", "/actuator/health/**")
+                                auth.dispatcherTypeMatchers(DispatcherType.ERROR)
+                                        .permitAll()
+                                        .requestMatchers("/api/health", "/actuator/health/**")
                                         .permitAll()
                                         .anyRequest()
                                         .authenticated())
@@ -90,6 +98,7 @@ public class PlatformSecurityConfiguration {
     }
 
     static final class PlatformIdentityFilter extends OncePerRequestFilter {
+        private static final String ALIAS_DOMAIN = "@gugum.invalid";
         private final UserAccountService users;
         private final String origin;
         private final String bootstrapOwner;
@@ -117,13 +126,16 @@ public class PlatformSecurityConfiguration {
                     && ids.get(0).matches("[a-f0-9]{64}")
                     && groups.size() == 1
                     && groups.get(0).length() <= 4096
-                    && emails.size() == 1
-                    && emails.get(0).length() <= 320
-                    && emails.get(0).matches("[^\\s@]+@[^\\s@]+")) {
+                    && validOptionalEmail(emails)) {
                 List<String> memberships = List.of(groups.get(0).split("\\|", -1));
                 if (memberships.contains("gugum-users")) {
                     try {
-                        var user = users.platformPrincipal(emails.get(0), ids.get(0));
+                        String subject = ids.getFirst();
+                        String email =
+                                emails.isEmpty() || emails.getFirst().isEmpty()
+                                        ? memberAlias(subject)
+                                        : emails.getFirst();
+                        var user = users.platformPrincipal(email, subject);
                         if (user.isEnabled()) {
                             UserRole role =
                                     (memberships.contains("gugum-admins")
@@ -144,6 +156,28 @@ public class PlatformSecurityConfiguration {
                 }
             }
             chain.doFilter(request, response);
+        }
+
+        private static boolean validOptionalEmail(List<String> emails) {
+            if (emails.isEmpty()) return true;
+            if (emails.size() != 1) return false;
+            String email = emails.getFirst();
+            return email.isEmpty()
+                    || (email.length() <= 320
+                            && email.matches("[^\\s@,]+@[^\\s@,]+")
+                            && !email.toLowerCase(Locale.ROOT).endsWith(ALIAS_DOMAIN));
+        }
+
+        // The gateway authenticates by subject. The local schema also needs a unique display label.
+        private static String memberAlias(String subject) {
+            try {
+                byte[] digest =
+                        MessageDigest.getInstance("SHA-256")
+                                .digest(subject.getBytes(StandardCharsets.US_ASCII));
+                return "member-" + HexFormat.of().formatHex(digest, 0, 8) + ALIAS_DOMAIN;
+            } catch (NoSuchAlgorithmException ex) {
+                throw new IllegalStateException("SHA-256 unavailable", ex);
+            }
         }
     }
 }

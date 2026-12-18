@@ -304,6 +304,146 @@ it('preserves cached content on a transient refresh failure', async () => {
   expect(screen.getByText('Дані не вдалося оновити')).toBeTruthy();
 });
 
+it('localizes only the seeded family collection and keeps private names unchanged', async () => {
+  const user = userEvent.setup();
+  const family = {
+    ...collection,
+    name: 'Family memories',
+    description: 'Default collection shared by the family.',
+  };
+  vi.mocked(api.listCollections).mockResolvedValue([{ ...family, id: 1, global: true }, family]);
+  render(<App />);
+  await user.click(
+    await screen.findByRole('button', { name: 'Змінити колекцію · Сімейні спогади' }),
+  );
+  expect(
+    screen.getByRole('menuitemradio', { name: /Спільна колекція для всієї сім’ї/ }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole('menuitemradio', { name: /Family memories.*Default collection/ }),
+  ).toBeTruthy();
+});
+
+it('uses a readable platform label, excludes the owner and shares by subject', async () => {
+  const user = userEvent.setup();
+  const owner = { ...session, role: 'MEMBER' as const, subject: 'a'.repeat(64), accessToken: '' };
+  const recipient = {
+    email: 'member-1234567890abcdef@gugum.invalid',
+    subject: 'b'.repeat(64),
+    name: '',
+  };
+  vi.mocked(api.authMode).mockResolvedValue({ mode: 'platform' });
+  vi.spyOn(api, 'currentUser').mockResolvedValue(owner);
+  vi.mocked(api.listCollections).mockResolvedValue([{ ...collection, canManage: true }]);
+  vi.spyOn(api, 'listEligibleUsers').mockResolvedValue([{ ...owner, name: '' }, recipient]);
+  vi.spyOn(api, 'grantUserAccess').mockResolvedValue({
+    id: 12,
+    userEmail: recipient.email,
+    userSubject: recipient.subject,
+    permission: 'VIEW',
+    role: null,
+  });
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: 'Доступ до колекції' }));
+  const picker = await screen.findByRole('combobox', { name: 'Користувач' });
+  expect(within(picker).queryByRole('option', { name: owner.email })).toBeNull();
+  await user.selectOptions(picker, 'Користувач 1234567890abcdef');
+  expect(screen.getByText(/видаляти спогади назавжди/)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Додати користувача' }));
+  expect(api.grantUserAccess).toHaveBeenCalledWith('', collection.id, recipient.subject, 'VIEW');
+});
+
+it('refreshes visible permissions and newly shared collections without a page reload', async () => {
+  const refresh = await openCachedCollection();
+  let finishOlderRequest!: (collections: (typeof collection)[]) => void;
+  vi.mocked(api.listCollections).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishOlderRequest = resolve;
+    }),
+  );
+  await refresh();
+  vi.mocked(api.listCollections).mockResolvedValue([
+    { ...collection, canContribute: false },
+    { ...collection, id: 11, name: 'Дім' },
+  ]);
+  await refresh();
+  await act(async () => finishOlderRequest([collection]));
+  expect(screen.queryByRole('button', { name: 'Додати спогад' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Змінити колекцію · Подорож' }));
+  expect(screen.getByRole('menuitemradio', { name: /Дім/ })).toBeTruthy();
+});
+
+const familyFallback = { ...collection, global: true, id: 1, name: 'Сімейні спогади' };
+
+async function delayCollectionRefresh() {
+  const refresh = await openCachedCollection();
+  let finish!: (collections: (typeof collection)[]) => void;
+  vi.mocked(api.listCollections).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await refresh();
+  return (next: (typeof collection)[]) => act(async () => finish(next));
+}
+
+it.each([
+  ['Додати спогад', 'Назва спогаду'],
+  ['Створити альбом', 'Назва альбому'],
+])('never retargets a private %s draft to the family collection', async (action, label) => {
+  const user = userEvent.setup();
+  const finish = await delayCollectionRefresh();
+  vi.spyOn(api, 'listAlbums').mockResolvedValue([beach]);
+  const open = () => user.click(screen.getByRole('button', { name: action }));
+  await open();
+  await user.type(await screen.findByLabelText(label), 'Приватна назва');
+  if (action === 'Додати спогад') {
+    await user.upload(
+      screen.getByLabelText('Обрати файли'),
+      new File(['a'], 'a.jpg', { type: 'image/jpeg' }),
+    );
+    expect(screen.getByText('Вибрано файлів: 1')).toBeTruthy();
+  }
+  await finish([familyFallback]);
+  expect(screen.getByRole('heading', { name: familyFallback.name })).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await open();
+  expect(await screen.findByLabelText(label)).toHaveProperty('value', '');
+  expect(screen.queryByText('Вибрано файлів: 1')).toBeNull();
+});
+
+it('ignores an upload opener that resolves after losing access to the collection', async () => {
+  const finish = await delayCollectionRefresh();
+  let release!: (albums: (typeof beach)[]) => void;
+  vi.spyOn(api, 'listAlbums').mockReturnValueOnce(
+    new Promise((resolve) => {
+      release = resolve;
+    }),
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Додати спогад' }));
+  await finish([familyFallback]);
+  await act(async () => release([beach]));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('removes deleted content on a delayed downgrade to view-only access', async () => {
+  const finish = await delayCollectionRefresh();
+  vi.spyOn(api, 'listDeletedMemories').mockResolvedValue([
+    {
+      ...first,
+      title: 'Видалений кадр',
+      deletedByEmail: session.email,
+      deletedAt: first.createdAt,
+      purgeAt: first.createdAt,
+    },
+  ]);
+  await userEvent.click(screen.getByRole('button', { name: 'Відкрити видалені спогади' }));
+  await screen.findByText('Видалений кадр');
+  await finish([{ ...collection, canContribute: false }]);
+  expect(screen.queryByText('Видалений кадр')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 it('switches collections by keyboard, applies permissions and keeps creation reachable', async () => {
   const user = userEvent.setup();
   vi.mocked(api.listCollections).mockResolvedValue([

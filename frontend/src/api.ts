@@ -1,6 +1,7 @@
 export type Session = {
   accessToken: string;
   email: string;
+  subject?: string;
   role: 'OWNER' | 'MEMBER';
 };
 
@@ -12,7 +13,7 @@ export type User = {
 };
 
 export type CreatedMember = User & { temporaryPassword?: string };
-export type EligibleUser = { subject: string; email: string; name: string };
+export type EligibleUser = { subject: string; email: string; name: string | null };
 
 export type CollectionAccess = {
   id: number;
