@@ -9,6 +9,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -339,32 +341,21 @@ public class MemoryService {
                         .orElseThrow(MemoryNotFoundException::new);
         Long target = albums.requireInCollection(collectionId, targetAlbumId, actor);
         Long noAlbum = albums.noAlbumId(collectionId);
-        Set<Long> memberships = new LinkedHashSet<>(memory.getAlbumIds());
 
         switch (operation) {
-            case ADD -> {
-                if (target.equals(noAlbum)) {
-                    memberships.clear();
-                    memberships.add(noAlbum);
-                } else {
-                    memberships.remove(noAlbum);
-                    memberships.add(target);
-                }
-            }
-            case MOVE -> {
-                memberships.clear();
-                memberships.add(target);
-            }
+            case ADD -> memory.addAlbum(target, noAlbum);
+            case MOVE -> memory.replaceAlbumIds(Set.of(target));
             case REMOVE_FROM_ALBUM -> {
+                Set<Long> memberships = new LinkedHashSet<>(memory.getAlbumIds());
                 if (target.equals(noAlbum) || !memberships.remove(target)) {
                     throw new InvalidAlbumMembershipException(
                             "Memory is not assigned to this album");
                 }
                 if (memberships.isEmpty()) memberships.add(noAlbum);
+                memory.replaceAlbumIds(memberships);
             }
         }
 
-        memory.replaceAlbumIds(memberships);
         return toBrowseResponse(
                 memoryRepository.save(memory),
                 assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memoryId));
@@ -438,6 +429,7 @@ public class MemoryService {
                 asset.setObjectKey(finalKey);
                 asset.markReady(contentLength, asset.getContentType());
                 assetRepository.save(asset);
+                assetRepository.recordDigest(assetId, bounded.digest.digest());
             } catch (RuntimeException | IOException exception) {
                 try {
                     mediaStorage.delete(finalKey);
@@ -470,6 +462,7 @@ public class MemoryService {
     private static final class BoundedUploadStream extends FilterInputStream {
         private long remaining;
         private final UploadSample sample;
+        private final MessageDigest digest;
         private final long deadline =
                 System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(30);
 
@@ -477,6 +470,11 @@ public class MemoryService {
             super(input);
             this.remaining = size;
             this.sample = new UploadSample(size);
+            try {
+                this.digest = MessageDigest.getInstance("SHA-256");
+            } catch (NoSuchAlgorithmException impossible) {
+                throw new IllegalStateException("SHA-256 unavailable", impossible);
+            }
         }
 
         @Override
@@ -486,6 +484,7 @@ public class MemoryService {
             int value = in.read();
             if (value != -1) {
                 sample.accept((byte) value);
+                digest.update((byte) value);
                 remaining--;
             }
             return value;
@@ -499,6 +498,7 @@ public class MemoryService {
             int count = in.read(bytes, offset, (int) Math.min(remaining, length));
             if (count > 0) {
                 sample.accept(bytes, offset, count);
+                digest.update(bytes, offset, count);
                 remaining -= count;
             }
             return count;
@@ -823,7 +823,7 @@ public class MemoryService {
                         null));
     }
 
-    private Map<Long, List<Long>> externalAlbumIds(List<Long> memoryIds) {
+    Map<Long, List<Long>> externalAlbumIds(List<Long> memoryIds) {
         if (memoryIds.isEmpty()) return Map.of();
         Map<Long, List<Long>> result = new LinkedHashMap<>();
         for (Long memoryId : memoryIds) result.put(memoryId, new ArrayList<>());

@@ -119,7 +119,7 @@ A collection contains albums and memories. Each new memory needs an album ID. Th
 
 ### Media lifecycle
 
-1. For each file the browser submits the memory details, album, filename, MIME type and byte count together. The backend accepts images and videos up to 5 GiB by default. It creates a draft and its first `PENDING_UPLOAD` asset in one transaction. Text-only memories use the ordinary creation endpoint.
+1. After [duplicate review](#exact-duplicate-detection), the browser submits the memory details, album, filename, MIME type and byte count together for each new upload. The backend accepts images and videos up to 5 GiB by default. It creates a draft and its first `PENDING_UPLOAD` asset in one transaction. Text-only memories use the ordinary creation endpoint.
 2. The browser sends an authenticated `PUT` with exactly that `Content-Length`. Chunked transfer encoding is rejected. The backend streams to a new server-generated key and marks the asset `READY`. Three uploads can run per backend instance. HTTP 204 confirms success. If the response is lost, the client checks the asset with `/complete` before resending bytes.
 3. After commit, FFmpeg workers generate private 480 px and 1280 px WebP previews or video posters. Browsing uses small previews. Opening a memory requests an original. Missing previews do not prevent access to originals.
 4. After checking access, the backend signs reads for the matching configured host. Links last 15 minutes by default. The gateway removes only `/signed-media/gugum` before Silo validates the signature. ZIP downloads stream through the backend.
@@ -139,6 +139,14 @@ Pause or resume a batch in the same dialog. The client reuses acknowledged IDs, 
 
 The new draft stays hidden until the file is ready. An existing text memory remains visible while an attachment is pending. Hourly cleanup checks pending records older than 24 hours under lock. Only an unfinished draft created by the combined endpoint with its sole matching pending asset qualifies for draft removal. The separate asset endpoint retains its existing metadata cleanup. Legacy pending records are preserved. This cleanup never deletes stored objects. Durable retries and orphan-object reconciliation are [planned](docs/backlog.md).
 
+### Exact duplicate detection
+
+The browser checks file sizes in batches of up to 100 before creating an album or draft. A web worker computes SHA-256 in chunks for files with a candidate size or a repeated size in the selection. A match requires both the byte length and the digest of the entire original. Editing or re-encoding a file can change the result. The [upload story](docs/user-stories.md#us-duplicates-01--review-repeated-files-before-upload) describes how to handle matches.
+
+The backend computes the authoritative digest as it streams each upload to Silo. PostgreSQL stores it on the ready asset. Lookups require contribution rights and only return active matches in the selected collection. The digest index allows intentional copies. Concurrent uploads can both pass the initial check, so Gugum checks again after upload and keeps both files.
+
+For earlier uploads, a background worker reads up to eight eligible originals sequentially per pass through the application's private storage client. The interval defaults to 30 seconds (`app.media.digest.interval-ms`). An interrupted claim expires after one hour. After three failed reads the worker skips that original. The browser warns about incomplete coverage while active originals lack a digest. Restored memories with missing digests become eligible again.
+
 ## API overview
 
 Paths below are relative to `/api` locally or `/gugum/api` through the gateway. Use [the typed client](frontend/src/api.ts) for payloads. In the table, `C` means `/collections/{collectionId}` and `M` means `C/memories/{memoryId}`.
@@ -152,6 +160,8 @@ Paths below are relative to `/api` locally or `/gugum/api` through the gateway. 
 | `C/albums/{albumId}` | Contributors can [PATCH a named album](frontend/src/features/memories/albums/albumApi.ts) with `name` or `coverAssetId`, or DELETE the album while keeping its memories. |
 | `C/memories` | POST a memory or GET the list |
 | `C/memories/uploads` | POST memory details and first asset metadata together. Returns `memoryId` and `assetId` for upload and completion. |
+| `C/memories/duplicate-candidates`, `C/memories/duplicate-matches` | POST byte sizes to find candidates, then submit size and digest pairs for paged matches. See the [duplicate client](frontend/src/features/memories/duplicates/duplicateApi.ts). |
+| `C/memories/duplicate-link`, `C/memories/duplicate-recheck` | POST to add a matching memory to a named album or to check uploaded asset IDs for concurrent matches. |
 | `C/memories/latest`, `C/memories/selection` | Fetch the latest five or all active IDs, optionally filtered by album |
 | `C/memories/previews` | Browse by cursor, album and media type. Pages default to 36 items, maximum 60. |
 | `M`, `M/album-memberships` | GET details, PATCH details, DELETE to trash, or POST membership changes |

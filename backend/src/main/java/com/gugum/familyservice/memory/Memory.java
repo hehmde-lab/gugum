@@ -107,6 +107,12 @@ public class Memory extends org.springframework.data.domain.AbstractAggregateRoo
         this.albumIds.addAll(albumIds);
     }
 
+    void addAlbum(long target, long noAlbum) {
+        if (target == noAlbum) albumIds.clear();
+        else albumIds.remove(noAlbum);
+        albumIds.add(target);
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }

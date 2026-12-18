@@ -70,12 +70,25 @@ Every collection includes the system album **Спогади без альбом�
 - An album belongs to one collection. Every memory belongs to one or more albums in that collection. Album access always inherits the collection’s access rules. A memory with no named album belongs only to the system no-album album.
 - A user with `CONTRIBUTE` access must select an existing album or create a new album while adding a memory, including a text-only memory or a package of multiple media files.
 - Contributors can add individual files and multiple folders to one batch. They can select folders in succession or drop several together. Gugum includes photos and videos from subfolders and skips unsupported files. If a folder has no supported media, Gugum explains this and keeps earlier selections. An empty batch cannot create an album or memory. Clearing the selection allows a text-only memory.
-- Each media file in the package becomes its own memory in the selected or newly created album. Each individual memory uses the entered memory title. Its original filename appears only in the focused viewer beside the download action.
+- Each file selected for upload after [duplicate review](#us-duplicates-01--review-repeated-files-before-upload) becomes its own memory in the selected or newly created album. Each new memory uses the entered memory title. The upload dialog identifies selected files by name. While browsing, the original filename appears only in the focused viewer beside the download action.
 - The collection view shows an album grid before the memory views. Desktop displays four albums per page with previous/next controls. On mobile, the two-column album grid shows four albums at a time and exposes its compact drag slider only when additional album pages are available. Albums are ordered from the largest number of memories to the smallest. The separate **All albums** action returns to the unfiltered collection view. It is active by default and visibly marks every displayed album as selected.
 - When a named album is open, contributors can use the pencil on its exposed right-hand page to rename it, change its cover or delete the album. Viewers and the system album have no edit button.
 - Choosing a cover returns to the main grid to pick a photo or video from the album. Cancelling keeps the existing cover. If no chosen preview is available, the album uses an available image, a video preview or a neutral placeholder. The cover opens slightly on hover or keyboard focus. A selected album stays open at 45 degrees, revealing up to two more previews inside.
 - Deleting an album requires confirmation. Memories keep their other album memberships. Those left without a named album move to **Спогади без альбому**. Deleting an album does not trash memories or restore deleted ones.
 - No individual album is selected when a collection opens: the active **All albums** action visibly selects every displayed album. Opening an album switches to its filtered **All memories** grid, changes the **All memories** tab label to the album name, and clearly marks the selected album. The **Latest** update list follows that current album selection and returns to every album when **All albums** is active. In **All memories**, every media file is rendered as an individual grid item, including files that belong to an album. Users can return to the unfiltered collection view. Album names are shown in the focused memory viewer only, not on individual memory previews.
+
+## US-DUPLICATES-01 — Review repeated files before upload
+
+As a contributor, I can reuse an existing memory in another album or save a separate copy with its own story.
+
+### Acceptance criteria
+
+- Before creating an album or upload draft, Gugum checks for identical files in the selection and in the chosen collection. Renaming a file still yields a match. Files with different contents remain separate even when their names, dates and sizes coincide. Text-only memories bypass this check.
+- Only contributors can check for duplicates. Pending uploads, deleted memories and other collections stay out of the results.
+- When there are no matches and the check is complete, saving continues automatically. Otherwise the contributor can review matches, see the effect on the upload and go back to change the selection.
+- By default, existing files are skipped and a new file selected several times is uploaded once. Skipping everything creates no empty album or memory. Choosing to keep a copy creates a separate memory with its own original.
+- A contributor can add a matching memory to a named album without uploading it again. The existing title, description, dates, uploader and other named albums stay intact. The action applies to the entire memory, including any additional files. **Спогади без альбому** is never a destination for this action.
+- Gugum warns when older files still need checking. Access failures stop the operation. If two contributors upload the same file at once, the check can report a match after upload. Both memories remain available.
 
 ## US-07 — View a memory in focus
 

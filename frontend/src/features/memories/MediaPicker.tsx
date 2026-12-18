@@ -1,5 +1,5 @@
 import { ChangeEvent, Dispatch, SetStateAction, useState } from 'react';
-import { folderPath, readDroppedMedia } from './droppedMedia';
+import { readDroppedMedia } from './droppedMedia';
 import { MediaUploadIcon } from './icons';
 import { mediaType } from '../../shared/mediaType';
 
@@ -15,11 +15,6 @@ export function isMedia(file: File) {
   return type.startsWith('image/') || type.startsWith('video/');
 }
 
-function folderKey(file: File) {
-  const path = folderPath(file);
-  return path && JSON.stringify([path, file.size, file.lastModified]);
-}
-
 function isFileDrag(transfer: DataTransfer) {
   return !transfer.types?.length || transfer.types.includes('Files');
 }
@@ -30,13 +25,7 @@ function appendMedia(previous: File[] = [], chosen: File[], folder: boolean): Me
     return { files: previous, notice: 'У папці немає підтримуваних фото чи відео.' };
   }
 
-  const existing = new Set(previous.map(folderKey));
-  const additions = media.filter((file) => {
-    const key = folderKey(file);
-    return !key || !existing.has(key);
-  });
-  if (!additions.length) return { files: previous, notice: 'Ці файли вже вибрано.' };
-  return { files: [...previous.filter(isMedia), ...additions] };
+  return { files: [...previous.filter(isMedia), ...media] };
 }
 
 export function MediaPicker({
@@ -120,7 +109,8 @@ export function MediaPicker({
             <>
               <strong>Фото й відео</strong>
               <small>
-                Перетягніть сюди одну або кілька папок. Кожне фото й відео стане окремим спогадом.
+                Перетягніть сюди одну або кілька папок. Перед завантаженням перевіримо файли на
+                повтори.
               </small>
             </>
           )}

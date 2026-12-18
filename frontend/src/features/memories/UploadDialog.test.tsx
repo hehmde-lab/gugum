@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { UploadDialog } from './UploadDialog';
 import { api, ApiError } from '../../api';
+import { duplicateApi, Match } from './duplicates/duplicateApi';
+import * as hashing from './duplicates/hashFiles';
 import * as droppedMedia from './droppedMedia';
 
 afterEach(() => {
@@ -13,6 +15,11 @@ afterEach(() => {
 
 async function openDialog(album: number | 'NEW' = 8) {
   let nextId = 1;
+  vi.spyOn(duplicateApi, 'candidates').mockResolvedValue({ sizes: [], incomplete: false });
+  vi.spyOn(duplicateApi, 'recheck').mockResolvedValue({ matches: [], hasMore: false });
+  vi.spyOn(hashing, 'hashFiles').mockImplementation(async (files) =>
+    files.map((_, i) => i.toString(16).padStart(64, '0')),
+  );
   const request = vi.fn(async (url: string, init: RequestInit) => {
     if (url.endsWith('/memories')) return Response.json({ id: nextId++ });
     if (url.endsWith('/albums')) return Response.json({ id: 9 });
@@ -253,7 +260,7 @@ it('recognizes photos and videos without a browser-provided MIME type', async ()
   ).toEqual(['image/heic', 'video/mp4']);
 });
 
-it('combines successive folders and individual files without re-adding the same folder', async () => {
+it('preserves selections with identical path, size and mtime until their content is checked', async () => {
   const { user, request, folder, files, props } = await openDialog();
   const first = photoIn('Spring');
   const second = photoIn('Summer');
@@ -261,18 +268,18 @@ it('combines successive folders and individual files without re-adding the same 
   await user.upload(folder, first);
   await user.upload(screen.getByLabelText('Додати папку'), second);
   await user.upload(folder, photoIn('Spring'));
-  expect(screen.getByText('Ці файли вже вибрано.')).toBeTruthy();
+  expect(screen.getByText('Вибрано файлів: 3')).toBeTruthy();
   await user.upload(files, loose);
   await user.upload(folder, new File(['text'], 'notes.txt', { type: 'text/plain' }));
   expect(screen.getByRole('alert').textContent).toMatch(/У папці немає/);
-  expect(screen.getByText('Вибрано файлів: 3')).toBeTruthy();
+  expect(screen.getByText('Вибрано файлів: 4')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
   await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
   const uploads = request.mock.calls.filter(([, init]) => init.method === 'PUT');
-  expect(uploads).toHaveLength(3);
+  expect(uploads).toHaveLength(4);
   expect(uploads[0][1].body).toBe(first);
   expect(uploads[1][1].body).toBe(second);
-  expect(uploads[2][1].body).toBe(loose);
+  expect(uploads[3][1].body).toBe(loose);
 });
 
 it('accepts several dropped folders together and merges later folder picks', async () => {
@@ -285,7 +292,7 @@ it('accepts several dropped folders together and merges later folder picks', asy
   };
   fireEvent.drop(picker, { dataTransfer });
   expect(await screen.findByText('Вибрано файлів: 2')).toBeTruthy();
-  await user.upload(folder, [photoIn('A'), photoIn('C')]);
+  await user.upload(folder, [photoIn('C')]);
   expect(screen.getByText('Вибрано файлів: 3')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
   await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
@@ -406,4 +413,156 @@ it('keeps individual-file validation and supports explicitly clearing the select
   await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
   expect(request).toHaveBeenCalledTimes(1);
   expect(JSON.parse(String(request.mock.calls[0][1].body))).toEqual({ title: 'Море', albumId: 8 });
+});
+
+const match: Match = {
+  id: '0',
+  assetId: 'asset1',
+  memoryId: 81,
+  title: 'Літо',
+  albumIds: [7],
+  assetCount: 1,
+  previewUrl: null,
+  createdAt: '2024-05-06',
+  capturedAt: null,
+  captureTimeUnzoned: false,
+};
+
+async function reviewMatch(album: number | 'NEW' = 8, matches: Match[] = [match]) {
+  const dialog = await openDialog(album);
+  vi.mocked(duplicateApi.candidates).mockResolvedValue({ sizes: [5], incomplete: false });
+  vi.spyOn(duplicateApi, 'matches').mockResolvedValue({ matches, hasMore: false });
+  const { user, files } = dialog;
+  await user.upload(files, photoIn('Renamed'));
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогад' }));
+  const choice = await screen.findByLabelText(/Дія для/);
+  return { ...dialog, choice };
+}
+it('skips an existing original by default without creating an album or draft', async () => {
+  const { user, request, props } = await reviewMatch('NEW');
+  expect(screen.getByText('Усі файли вже є в колекції.')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Закрити' }));
+  await waitFor(() => expect(props.setActiveDialog).toHaveBeenCalledWith(undefined));
+  expect(request).not.toHaveBeenCalled();
+});
+it.each([0, 7])(
+  'never offers a link to destination %i when it would remove memberships or repeat one',
+  async (album) => {
+    const { user, request, choice, props } = await reviewMatch(album);
+    expect(screen.queryByRole('option', { name: 'Додати до альбому' })).toBeNull();
+    await user.selectOptions(choice, 'copy');
+    await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
+    await waitFor(() => expect(props.showSavedMemories).toHaveBeenCalledWith(album));
+    expect(request.mock.calls.filter(([, init]) => init.method === 'PUT')).toHaveLength(1);
+    expect(duplicateApi.recheck).not.toHaveBeenCalled();
+  },
+);
+it('links a chosen multi-asset memory only once and only with explicit confirmation', async () => {
+  const link = vi.spyOn(duplicateApi, 'link').mockResolvedValue(undefined);
+  const second = { ...match, memoryId: 82, assetId: 'asset2', assetCount: 2 };
+  const { user, choice, request, props } = await reviewMatch(8, [match, second]);
+  await user.selectOptions(screen.getByLabelText('Наявний спогад'), 'asset2');
+  await user.selectOptions(choice, 'link');
+  const save = screen.getByRole('button', { name: 'Зберегти спогади' });
+  await user.click(save);
+  expect(link).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('checkbox'));
+  await user.click(save);
+  await waitFor(() => expect(props.showSavedMemories).toHaveBeenCalledWith(8));
+  expect(link).toHaveBeenCalledWith(expect.objectContaining({ collectionId: 7 }), second, 8);
+  expect(request).not.toHaveBeenCalled();
+});
+it('keeps one file from a repeated group and preserves independent files', async () => {
+  const { files, user, request, props } = await openDialog();
+  vi.mocked(hashing.hashFiles).mockResolvedValue(['a', 'a', 'b']);
+  await user.upload(files, [photoIn('A'), photoIn('B'), photoIn('C')]);
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
+  await screen.findByRole('option', { name: 'Зберегти один' });
+  expect(request).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
+  await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
+  expect(request.mock.calls.filter(([, init]) => init.method === 'PUT')).toHaveLength(2);
+});
+it('checks again after going back and warns if the index is incomplete', async () => {
+  const { props, request, user } = await reviewMatch();
+  await user.click(screen.getByRole('button', { name: 'Назад' }));
+  vi.mocked(duplicateApi.candidates).mockResolvedValue({ sizes: [], incomplete: true });
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогад' }));
+  await screen.findByText(/охоплює ще не всі/);
+  expect(request).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
+  await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
+});
+it('offers bypass only for recoverable failures and reports simultaneous duplicates', async () => {
+  const { user, files, request } = await openDialog();
+  vi.mocked(duplicateApi.candidates).mockRejectedValue(new TypeError('network'));
+  vi.mocked(duplicateApi.recheck).mockResolvedValue({
+    matches: [{ ...match, id: 'asset' }],
+    hasMore: false,
+  });
+  await user.upload(files, photoIn('A'));
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогад' }));
+  expect(request).not.toHaveBeenCalled();
+  await user.click(await screen.findByRole('button', { name: 'Завантажити без перевірки' }));
+  await screen.findByText(/Обидва спогади збережено/);
+  expect(screen.queryByRole('button', { name: 'Продовжити завантаження' })).toBeNull();
+});
+it('fails closed when duplicate checks are forbidden', async () => {
+  const { props, user, files, request } = await openDialog('NEW');
+  vi.mocked(duplicateApi.candidates).mockRejectedValue(new ApiError(403, 'Заборонено'));
+  await user.upload(files, photoIn('A'));
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогад' }));
+  await waitFor(() => expect(props.handleRequestError).toHaveBeenCalled());
+  expect(request).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Завантажити без перевірки' })).toBeNull();
+});
+
+it.each(['link', 'copy'])(
+  'reviews every outstanding %s after a stale link, with no writes on close',
+  async (secondChoice) => {
+    const { user, files, props, request } = await openDialog();
+    vi.mocked(duplicateApi.candidates).mockResolvedValue({ sizes: [5], incomplete: false });
+    const second = { ...match, id: '1', memoryId: 82, assetId: 'second' };
+    vi.spyOn(duplicateApi, 'matches').mockResolvedValue({
+      matches: [match, second],
+      hasMore: false,
+    });
+    const link = vi.spyOn(duplicateApi, 'link').mockRejectedValueOnce(new ApiError(409, 'Зміни'));
+    await user.upload(files, [photoIn('A'), photoIn('B')]);
+    await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
+    const choices = await screen.findAllByLabelText(/Дія для/);
+    await user.selectOptions(choices[0], 'link');
+    await user.selectOptions(choices[1], secondChoice);
+    await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
+    await waitFor(() => expect(props.handleRequestError).toHaveBeenCalled());
+    await user.click(screen.getByRole('button', { name: 'Продовжити завантаження' }));
+    expect(await screen.findAllByLabelText(/Дія для/)).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Закрити' }));
+    await waitFor(() => expect(props.setActiveDialog).toHaveBeenCalledWith(undefined));
+    expect(link).toHaveBeenCalledTimes(1);
+    expect(request).not.toHaveBeenCalled();
+  },
+);
+
+it('expires an upload whose completion confirmation fails on resume', async () => {
+  const { user, files } = await openDialog();
+  const put = vi.spyOn(api, 'uploadFile').mockRejectedValueOnce(new TypeError('network'));
+  vi.spyOn(api, 'completeUpload')
+    .mockRejectedValueOnce(new ApiError(500, 'Помилка'))
+    .mockRejectedValueOnce(new ApiError(404, 'Немає'));
+  await user.upload(files, photoIn('A'));
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогад' }));
+  await user.click(await screen.findByRole('button', { name: 'Продовжити завантаження' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('Термін завантаження минув');
+  expect(put).toHaveBeenCalledTimes(1);
+});
+
+it('clears bypass when adding files after a failed check', async () => {
+  const { user, files } = await openDialog();
+  vi.mocked(duplicateApi.candidates).mockRejectedValue(new TypeError('network'));
+  await user.upload(files, photoIn('A'));
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогад' }));
+  await screen.findByRole('button', { name: 'Завантажити без перевірки' });
+  await user.upload(files, photoIn('B'));
+  expect(screen.queryByRole('button', { name: 'Завантажити без перевірки' })).toBeNull();
 });

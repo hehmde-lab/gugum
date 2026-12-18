@@ -123,6 +123,30 @@ class PlatformBatchHttpTest {
     }
 
     @Test
+    void duplicateLookupRequiresSameSubjectOriginAndCsrf() throws Exception {
+        try (var http = HttpClient.newHttpClient()) {
+            String token = csrfToken(http);
+            String cookie = "XSRF-TOKEN=" + token;
+            String path = BASE + "duplicate-candidates";
+            for (var invalid :
+                    List.of(
+                            switched(path, cookie, token),
+                            write(path, cookie, "stale"),
+                            write(path, cookie, token)
+                                    .setHeader("Origin", "https://other.example.test"))) {
+                assertThat(createStatus(http, invalid)).isEqualTo(403);
+            }
+            send(
+                    http,
+                    write(path, cookie, token)
+                            .header(EXPECTED_SUBJECT, SUBJECT)
+                            .header("Content-Type", "application/json")
+                            .POST(BodyPublishers.ofString("{\"sizes\":[123]}")),
+                    200);
+        }
+    }
+
+    @Test
     void uploadStillRequiresMatchingCsrfOriginAndAuthorizedIdentity() throws Exception {
         try (var http = HttpClient.newHttpClient()) {
             String token = csrfToken(http);

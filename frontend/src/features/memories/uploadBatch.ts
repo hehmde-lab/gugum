@@ -1,11 +1,17 @@
 import { api, ApiError, MemoryDraft, MemoryUpload, Session } from '../../api';
 
-type UploadItem = {
+import { duplicateApi, Match } from './duplicates/duplicateApi';
+
+export type UploadItem = {
+  copy?: boolean;
+  stale?: boolean;
+  link?: Match;
+  linked?: boolean;
   file: File;
   upload?: MemoryUpload;
   needsVerification?: boolean;
   complete?: boolean;
-  skipped?: 'rejected' | 'expired';
+  skipped?: 'rejected' | 'expired' | 'duplicate';
 };
 
 export type UploadBatch = {
@@ -140,6 +146,49 @@ function uploadRequests(
   };
 }
 
+async function verify(
+  item: UploadItem,
+  session: Session,
+  collectionId: number,
+  request: ReturnType<typeof uploadRequests>,
+) {
+  if (!item.upload) return false;
+  const { memoryId, assetId } = item.upload;
+  item.needsVerification = true;
+  try {
+    await request('Перевірка завантаження', async () => {
+      await api.completeUpload(session, collectionId, memoryId, assetId);
+    });
+    return true;
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 409)) throw error;
+    item.needsVerification = false;
+    return false;
+  }
+}
+
+// Never offer an ambiguous completed PUT as a new duplicate of itself.
+export async function resolveUnconfirmed(
+  batch: UploadBatch,
+  session: Session,
+  collectionId: number,
+  signal: AbortSignal,
+) {
+  if (batch.origin) await checkBatchOwner(batch, session, collectionId);
+  const request = uploadRequests(batch, session, collectionId, signal);
+  for (const item of batch.items) {
+    if (item.needsVerification && !item.complete) {
+      try {
+        if (await verify(item, session, collectionId, request)) item.complete = true;
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 404)) throw error;
+        item.needsVerification = false;
+        item.skipped = 'expired';
+      }
+    }
+  }
+}
+
 export async function uploadBatch(
   batch: UploadBatch,
   session: Session,
@@ -151,11 +200,33 @@ export async function uploadBatch(
   signal.throwIfAborted();
   await checkBatchOwner(batch, session, collectionId);
   signal.throwIfAborted();
-  const pending = batch.items.filter((item) => !item.complete && !item.skipped);
+  const pending = batch.items.filter((item) => !item.complete && !item.skipped && !item.linked);
   let completed = batch.items.filter((item) => item.complete).length;
   let next = 0;
   let failed = false;
   const request = uploadRequests(batch, session, collectionId, signal);
+
+  for (const item of pending) {
+    const match = item.link;
+    if (!match) continue;
+    try {
+      await request('Додавання до альбому', () =>
+        duplicateApi.link({ session, collectionId, signal }, match, draft.albumId),
+      );
+      item.linked = true;
+      item.link = undefined;
+    } catch (error) {
+      if (error instanceof ApiError && [404, 409].includes(error.status)) {
+        item.link = undefined;
+        item.stale = true;
+        throw new ApiError(
+          409,
+          'Спогад або альбом змінився. Повторіть перевірку. Якщо альбом видалено, закрийте вікно й виберіть інший альбом.',
+        );
+      }
+      throw error;
+    }
+  }
 
   async function send(item: UploadItem) {
     const { file } = item;
@@ -166,24 +237,12 @@ export async function uploadBatch(
     }
     if (!item.upload) throw new Error('Не вдалося створити спогад.');
     const { memoryId, assetId } = item.upload;
-    async function verify() {
-      item.needsVerification = true;
-      try {
-        await request('Перевірка завантаження', async () => {
-          await api.completeUpload(session, collectionId, memoryId, assetId);
-        });
-        return true;
-      } catch (error) {
-        if (!(error instanceof ApiError && error.status === 409)) throw error;
-        item.needsVerification = false;
-        return false;
-      }
-    }
-    if (!item.needsVerification || !(await verify())) {
+    const check = () => verify(item, session, collectionId, request);
+    if (!item.needsVerification || !(await check())) {
       await request(
         'Завантаження файлу',
         () => api.uploadFile(session, collectionId, memoryId, assetId, file),
-        verify,
+        check,
       );
     }
     item.complete = true;
@@ -193,6 +252,7 @@ export async function uploadBatch(
   async function worker() {
     while (!failed && next < pending.length && !signal.aborted) {
       const item = pending[next++];
+      if (item.linked) continue;
       try {
         await send(item);
       } catch (error) {
@@ -235,5 +295,5 @@ export async function uploadBatch(
   const rejected = batch.items
     .filter((item) => item.skipped === 'rejected')
     .map((item) => item.file.name);
-  return { expired, rejected, completed };
+  return { expired, rejected, completed, linked: batch.items.filter((item) => item.linked).length };
 }

@@ -238,7 +238,7 @@ async function download(path: string, body: unknown, token: string, filename: st
 
 // A batch can outlive a sign-in in another tab. The server compares this
 // precondition with the independently authenticated gateway identity.
-function uploadHeaders(session: Session): Record<string, string> {
+export function uploadHeaders(session: Session): Record<string, string> {
   if (!platformAuth) return {};
   if (!session.subject) throw new ApiError(403, 'Не вдалося підтвердити обліковий запис.');
   return { 'X-Gugum-Upload-Subject': session.subject };
