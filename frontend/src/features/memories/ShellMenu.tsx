@@ -1,15 +1,51 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  useLayoutEffect,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+
+function positionMenu(panel: HTMLDivElement, anchor: HTMLButtonElement, dismiss: () => void) {
+  const box = anchor.getBoundingClientRect();
+  if (
+    box.bottom < 0 ||
+    box.top > window.innerHeight ||
+    box.right < 0 ||
+    box.left > window.innerWidth
+  ) {
+    dismiss();
+    return;
+  }
+  const margin = 8;
+  const left = Math.max(
+    margin,
+    Math.min(box.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - margin),
+  );
+  const below = box.bottom + margin;
+  const top =
+    below + panel.offsetHeight <= window.innerHeight - margin
+      ? below
+      : Math.max(margin, box.top - panel.offsetHeight - margin);
+  panel.style.left = left + 'px';
+  panel.style.top = top + 'px';
+}
 
 export function ShellMenu({
   className,
   label,
   heading,
+  floating = false,
   trigger,
   children,
 }: {
   className: string;
   label: string;
   heading?: string;
+  floating?: boolean;
   trigger: ReactNode;
   children: ReactNode;
 }) {
@@ -19,6 +55,20 @@ export function ShellMenu({
   const toggle = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const initialFocus = useRef<'first' | 'last' | 'selected'>('selected');
+
+  useLayoutEffect(() => {
+    const panel = menu.current;
+    const anchor = toggle.current;
+    if (!open || !floating || !panel || !anchor) return;
+    const position = () => positionMenu(panel, anchor, () => setOpen(false));
+    position();
+    window.addEventListener('resize', position);
+    window.addEventListener('scroll', position, true);
+    return () => {
+      window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position, true);
+    };
+  }, [open, floating]);
 
   useEffect(() => {
     if (!open) return;
@@ -30,7 +80,8 @@ export function ShellMenu({
       (initialFocus.current === 'selected' && current ? current : edge).focus();
     }
     const dismiss = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      if (!root.current?.contains(event.target as Node) && !panel?.contains(event.target as Node))
+        setOpen(false);
     };
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);
@@ -42,6 +93,11 @@ export function ShellMenu({
   }
 
   function handleKeys(event: KeyboardEvent) {
+    // Let Tab continue from the card, rather than from the portal at the end of the document.
+    if (event.key === 'Tab' && open && floating) {
+      close();
+      return;
+    }
     if (event.key === 'Escape' && open) {
       event.stopPropagation();
       close();
@@ -83,31 +139,37 @@ export function ShellMenu({
     </button>
   );
 
+  const panel = open && (
+    <div
+      ref={menu}
+      role="menu"
+      className={floating ? 'menu-panel floating-menu' : 'menu-panel'}
+      id={menuId}
+      aria-label={label}
+      onClick={(event) => {
+        if ((event.target as Element).closest('button')) close();
+      }}
+    >
+      {children}
+    </div>
+  );
+
   return (
     <div
       ref={root}
       className={`shell-menu ${className}`}
       onKeyDown={handleKeys}
       onBlur={(event) => {
-        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
+        if (
+          event.relatedTarget &&
+          !event.currentTarget.contains(event.relatedTarget) &&
+          !menu.current?.contains(event.relatedTarget)
+        )
           setOpen(false);
       }}
     >
       {heading ? <h1 aria-label={heading}>{button}</h1> : button}
-      {open && (
-        <div
-          ref={menu}
-          role="menu"
-          className="menu-panel"
-          id={menuId}
-          aria-label={label}
-          onClick={(event) => {
-            if ((event.target as Element).closest('button')) close();
-          }}
-        >
-          {children}
-        </div>
-      )}
+      {floating && panel ? createPortal(panel, document.body) : panel}
     </div>
   );
 }

@@ -91,7 +91,6 @@ export function MemoryFeed({
         <CoverPrompt editor={editor} />
       ) : (
         <FeedTabs
-          editor={editor}
           navigation={navigation}
           albumName={albumName}
           count={loading || (error && !items.length) ? undefined : count}

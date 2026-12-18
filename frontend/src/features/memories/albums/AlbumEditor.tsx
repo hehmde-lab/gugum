@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Dialog } from '../../../shared/Dialog';
 import { ShellIcon, ShellMenu } from '../ShellMenu';
 import { DeleteIcon } from '../icons';
@@ -6,28 +6,40 @@ import type { AlbumEditor } from './useAlbumEditor';
 import './editor.css';
 
 export function AlbumEditMenu({ editor }: { editor: AlbumEditor }) {
-  if (!editor.editable) return null;
+  const page = useRef<HTMLDivElement>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (wasEditing.current && !editor.mode) page.current?.querySelector('button')?.focus();
+    wasEditing.current = !!editor.mode;
+  }, [editor.mode]);
   return (
-    <ShellMenu className="album-menu" label="Редагувати альбом" trigger={<ShellIcon name="edit" />}>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => editor.open('cover')}>
-        <ShellIcon name="IMAGE" />
-        Змінити обкладинку
-      </button>
-      <button type="button" role="menuitem" tabIndex={-1} onClick={() => editor.open('rename')}>
-        <ShellIcon name="edit" />
-        Змінити назву
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        className="danger-link"
-        tabIndex={-1}
-        onClick={() => editor.open('delete')}
+    <div className="album-page-editor" ref={page}>
+      <ShellMenu
+        floating
+        className="album-menu"
+        label="Редагувати альбом"
+        trigger={<ShellIcon name="edit" />}
       >
-        <DeleteIcon />
-        Видалити альбом
-      </button>
-    </ShellMenu>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => editor.open('cover')}>
+          <ShellIcon name="IMAGE" />
+          Змінити обкладинку
+        </button>
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => editor.open('rename')}>
+          <ShellIcon name="edit" />
+          Змінити назву
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          className="danger-link"
+          tabIndex={-1}
+          onClick={() => editor.open('delete')}
+        >
+          <DeleteIcon />
+          Видалити альбом
+        </button>
+      </ShellMenu>
+    </div>
   );
 }
 

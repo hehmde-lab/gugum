@@ -107,18 +107,24 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: clamp(14px, 2.4cqw, 28px);
 }
-.album-card {
+.album-item {
+  --album-ratio: 1.5;
+  position: relative;
+  min-width: 0;
   --linen: #a55236;
+}
+.album-card {
+  width: 100%;
   min-width: 0;
   text-align: start;
 }
-.album-card:nth-child(4n + 2) {
+.album-item:nth-child(4n + 2) {
   --linen: #69704e;
 }
-.album-card:nth-child(4n + 3) {
+.album-item:nth-child(4n + 3) {
   --linen: #466366;
 }
-.album-card:nth-child(4n + 4) {
+.album-item:nth-child(4n + 4) {
   --linen: #97643c;
 }
 .album-card.no-album-card {
@@ -127,7 +133,7 @@
 .album-cover {
   position: relative;
   display: block;
-  aspect-ratio: 1.5;
+  aspect-ratio: var(--album-ratio);
   border-radius: 5px 10px 10px 5px;
   perspective: 1500px;
   perspective-origin: 0 50%;
@@ -225,7 +231,8 @@
 .album-card:focus-visible .album-lid {
   transform: rotateY(-18deg);
 }
-.album-card:is(.selected-album, .receiving-drop, .touch-receiving-drop) .album-lid {
+.album-item.touch-receiving-drop .album-lid,
+.album-card:is(.selected-album, .receiving-drop) .album-lid {
   transform: rotateY(-45deg);
   box-shadow:
     inset 0 0 0 1px #25150840,
@@ -263,7 +270,8 @@
 .album-letter-slot {
   display: none;
 }
-.album-card:is(.receiving-drop, .touch-receiving-drop) .album-letter-slot {
+.album-item.touch-receiving-drop .album-letter-slot,
+.album-card.receiving-drop .album-letter-slot {
   display: flex;
   position: absolute;
   inset: 0;
@@ -302,8 +310,8 @@
     padding: 10px 4px 4px;
     margin: -10px -4px -4px;
   }
-  .album-cover {
-    aspect-ratio: 1.8;
+  .album-item {
+    --album-ratio: 1.8;
   }
   .album-lid {
     padding-block: 6%;

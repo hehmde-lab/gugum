@@ -194,6 +194,7 @@ export function Workspace({
           <>
             <div hidden={editor.mode === 'cover'}>
               <AlbumBrowser
+                editor={editor}
                 key={selected.id + ':' + cache.accessRevision}
                 navigation={navigation}
                 total={feed.previewTotalItems}

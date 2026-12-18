@@ -1181,7 +1181,7 @@ it.each(['rename', 'delete'])('reloads mobile pages in server order after %s', a
   await screen.findByText('Альбом И');
   expect(
     within(grid)
-      .getAllByRole('button')
+      .getAllByRole('button', { name: /^Альбом / })
       .map((b) => b.title),
   ).toEqual(all.map((a) => a.name));
 });
@@ -1199,3 +1199,37 @@ it('explains why a text-only album has no available cover', async () => {
   await user.click(screen.getByRole('button', { name: 'Скасувати' }));
   expect(writes).not.toHaveBeenCalled();
 });
+
+it.each([false, true])(
+  'opens the edit menu from the selected album page and restores focus (mobile %s)',
+  async (mobile) => {
+    const { user } = await openAlbumMenu(mobile);
+    const trigger = screen.getByRole('button', { name: 'Редагувати альбом' });
+    const card = screen.getByRole('button', { name: /Пляж/ });
+    expect(trigger.closest('.album-page-editor')).toBeTruthy();
+    expect(trigger.closest('[data-album-id]')).toBe(card.closest('[data-album-id]'));
+    expect(card.contains(trigger)).toBe(false);
+    const menu = screen.getByRole('menu', { name: 'Редагувати альбом' });
+    expect(menu.closest('.albums-grid')).toBeNull();
+    expect(document.activeElement).toBe(
+      within(menu).getByRole('menuitem', { name: 'Змінити обкладинку' }),
+    );
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(trigger);
+    await user.keyboard('{Enter}');
+    // Tab resumes from the pencil after the portaled menu has unmounted.
+    const first = screen.getByRole('menuitem', { name: 'Змінити обкладинку' });
+    expect(fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })).toBe(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(card);
+    await user.tab();
+    await user.keyboard('{ArrowUp}{Enter}');
+    await screen.findByRole('dialog', { name: 'Видалити альбом?' });
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(trigger);
+    await user.click(screen.getByRole('button', { name: 'Усі альбоми' }));
+    expect(screen.queryByRole('button', { name: 'Редагувати альбом' })).toBeNull();
+  },
+);

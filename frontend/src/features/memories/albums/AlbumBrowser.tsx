@@ -1,3 +1,4 @@
+import type { AlbumEditor } from './useAlbumEditor';
 import { useRef, useState } from 'react';
 import { Navigation } from '../useCollectionNavigation';
 import { PeoplePanel } from '../people/PeoplePanel';
@@ -9,6 +10,7 @@ import { MobileAlbumSlider } from './MobileAlbumSlider';
 import { AlbumCard } from './AlbumCard';
 
 export function AlbumBrowser({
+  editor,
   selected,
   navigation,
   total,
@@ -17,6 +19,7 @@ export function AlbumBrowser({
   albumSummaryPage,
   setActiveDialog,
 }: {
+  editor: AlbumEditor;
   selected: Collection;
   navigation: Navigation;
   total: number;
@@ -93,6 +96,7 @@ export function AlbumBrowser({
       <div hidden={viewingPeople}>
         {isMobile ? (
           <MobileAlbumSlider
+            editor={editor}
             key={selectedCollectionId}
             albums={mobileAlbumItems}
             selectedAlbumId={selectedAlbumId}
@@ -112,6 +116,7 @@ export function AlbumBrowser({
           <div className="albums-grid">
             {visibleAlbums.map((album) => (
               <AlbumCard
+                editor={editor}
                 key={album.id}
                 album={album}
                 selected={album.id === selectedAlbumId}

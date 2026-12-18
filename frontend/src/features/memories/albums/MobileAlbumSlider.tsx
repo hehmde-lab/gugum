@@ -1,9 +1,11 @@
+import type { AlbumEditor } from './useAlbumEditor';
 import { useEffect, useRef, useState } from 'react';
 import { AlbumSummary } from '../../../api';
 import { desktopAlbumsPerPage } from '../useBrowseCache';
 import { AlbumCard } from './AlbumCard';
 
 export function MobileAlbumSlider({
+  editor,
   albums,
   selectedAlbumId,
   allSelected,
@@ -14,6 +16,7 @@ export function MobileAlbumSlider({
   onRetry,
   onOpen,
 }: {
+  editor: AlbumEditor;
   albums: AlbumSummary[];
   selectedAlbumId?: number;
   allSelected: boolean;
@@ -123,6 +126,7 @@ export function MobileAlbumSlider({
       >
         {albums.map((album) => (
           <AlbumCard
+            editor={editor}
             key={album.id}
             album={album}
             selected={album.id === selectedAlbumId}

@@ -1,5 +1,3 @@
-import { AlbumEditMenu } from '../albums/AlbumEditor';
-import type { AlbumEditor } from '../albums/useAlbumEditor';
 import type { KeyboardEvent } from 'react';
 import type { MediaTypeFilter } from '../../../shared/navigation';
 import type { Navigation } from '../useCollectionNavigation';
@@ -57,7 +55,6 @@ function MediaFilter({
 
 export function FeedTabs({
   navigation,
-  editor,
   albumName,
   count,
   canContribute,
@@ -68,7 +65,6 @@ export function FeedTabs({
   refreshing,
 }: {
   navigation: Navigation;
-  editor: AlbumEditor;
   albumName?: string;
   count?: number;
   canContribute: boolean;
@@ -113,7 +109,6 @@ export function FeedTabs({
           );
         })}
       </div>
-      <AlbumEditMenu editor={editor} />
       {memoryView === 'ALL' && (
         <MediaFilter
           value={mediaTypeFilter}
