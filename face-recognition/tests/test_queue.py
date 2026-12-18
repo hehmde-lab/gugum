@@ -1,5 +1,6 @@
 """Run inside the worker image against a disposable PostgreSQL instance."""
 
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import unittest
@@ -276,6 +277,36 @@ class QueueTest(unittest.TestCase):
             read.assert_called_once()
             self.assertEqual(read.call_args.args[1], "a.preview-1280.webp")
             encoder.return_value.encode.assert_called_once()
+
+    def test_manual_runs_include_new_work_but_share_the_nightly_retry_limit(self):
+        self.db.execute("""
+            update face_scans set queued_at='2026-12-17 12:00+00';
+            update face_scans set last_attempt_at='2026-12-17 12:30+00'
+                where asset_id='a';
+            update face_scans set queued_at='2026-12-17 13:00+00'
+                where asset_id='c';
+        """)
+        for day, hour, expected in [
+            (17, 13, ["b"]),
+            (18, 2, ["b", "c"]),
+            (18, 3, ["a", "b", "c"]),
+        ]:
+            with self.subTest(day=day, hour=hour):
+                start = datetime(2026, 12, day, hour, tzinfo=timezone.utc)
+                self.assertEqual(
+                    [row[2] for row in pending(self.db, start, 10)], expected
+                )
+
+    def test_concurrent_worker_skips_the_queue(self):
+        with psycopg.connect(os.environ["TEST_FACE_DSN"]) as other:
+            other.execute("select pg_advisory_lock(724927102189)")
+            with (
+                patch("worker.pending") as queue,
+                patch("worker.expire_vectors") as expire,
+            ):
+                self.assertEqual(run(self.db, self.cutoff, 1, 1, lambda: True, True), 0)
+                queue.assert_not_called()
+                expire.assert_not_called()
 
     def test_bounded_retry_once_per_cutoff(self):
         with (

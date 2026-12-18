@@ -19,6 +19,7 @@ components:
       limits: { cpu: 100m, memory: 128Mi }
   face-recognition:
     cronJob:
+      allowManualRun: true
       schedule: "0 3 * * *"
       timeZone: Etc/UTC
       concurrencyPolicy: Forbid

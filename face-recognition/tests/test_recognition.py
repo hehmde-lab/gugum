@@ -134,9 +134,14 @@ class RecognitionTest(unittest.TestCase):
             patch("worker.psycopg.connect") as connect,
             patch("worker.run", return_value=0) as run,
         ):
+            db = connect.return_value.__enter__.return_value
+            started_at = object()
+            db.execute.return_value.fetchone.return_value = (started_at,)
             self.assertEqual(main(), 0)
             connect.assert_called_once()
+            db.execute.assert_called_once_with("select now()")
             run.assert_called_once()
+            self.assertIs(run.call_args.args[1], started_at)
 
     @patch.dict(os.environ, {"SILO_BUCKET": "test"})
     def test_preview_only_and_bounded(self):

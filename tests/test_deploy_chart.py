@@ -21,7 +21,8 @@ class ApplicationChartTest(unittest.TestCase):
             "face-recognition": "sha256:" + "c" * 64,
         }
         values = ROOT / "platform-values.yaml"
-        backend = yaml.safe_load(values.read_text())["components"]["backend"]
+        cls.components = yaml.safe_load(values.read_text())["components"]
+        backend = cls.components["backend"]
         # Keep all application requirements except the protected cluster lookup.
         uses = backend["config"]["uses"].copy()
         uses.remove("bootstrap")
@@ -116,6 +117,19 @@ class ApplicationChartTest(unittest.TestCase):
             }
             & {e["name"] for e in self.worker["env"]}
         )
+
+    def test_worker_opts_in_but_offline_render_grants_no_manual_runs(self):
+        cron = self.components["face-recognition"]["cronJob"]
+        self.assertIs(cron["allowManualRun"], True)
+        self.assertNotIn(
+            "home-platform.hehmde.dev/manual-run",
+            self.cron["metadata"].get("annotations", {}),
+        )
+        for obj in self.resources:
+            if obj["kind"] in ("Role", "ClusterRole"):
+                for rule in obj["rules"]:
+                    if "jobs" in rule["resources"]:
+                        self.assertNotIn("create", rule["verbs"])
 
     def test_one_shot_worker_has_no_service_or_probes(self):
         spec = self.cron["spec"]

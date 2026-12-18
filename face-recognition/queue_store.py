@@ -1,6 +1,7 @@
 """PostgreSQL queue shared with the Gugum backend. Connections use autocommit."""
 
 from collections import defaultdict
+from datetime import timedelta, timezone
 from uuid import uuid4
 
 import numpy as np
@@ -58,7 +59,14 @@ def expire_vectors(db):
     """)
 
 
-def pending(db, cutoff, batch):
+def pending(db, started_at, batch):
+    # Manual runs pick up fresh selections without spending another retry
+    # before the next scheduled pass. Both limits stay fixed across batches.
+    retry_before = started_at.astimezone(timezone.utc).replace(
+        hour=3, minute=0, second=0, microsecond=0
+    )
+    if retry_before > started_at:
+        retry_before -= timedelta(days=1)
     return db.execute(
         """select c.id, c.face_generation, s.asset_id, s.revision,
                   a.preview_medium_object_key, a.preview_status """
@@ -67,7 +75,7 @@ def pending(db, cutoff, batch):
           and (s.last_attempt_at is null or s.last_attempt_at < %s)
           and a.preview_status in ('READY','FAILED')
           order by s.queued_at,s.asset_id limit %s""",
-        (cutoff, cutoff, batch),
+        (started_at, retry_before, batch),
     ).fetchall()
 
 

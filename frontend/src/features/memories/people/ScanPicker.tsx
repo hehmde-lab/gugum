@@ -51,7 +51,7 @@ export function ScanPicker({
     }
     void save(
       () => api.queue(data.generation, !enabled, selected),
-      () => done('У черзі на 03:00 UTC · ' + selected.length + ' фото'),
+      () => done('У черзі на перевірку · ' + selected.length + ' фото'),
     );
   }
   return (
@@ -99,6 +99,7 @@ export function ScanPicker({
         <>
           <p>
             <strong>{collectionName}</strong> · Перевірка на домашньому сервері щодня о 03:00 UTC.
+            Адміністратор може запустити перевірку раніше.
           </p>
           <p>
             Gugum шукатиме людей і тварин та порівнюватиме їхню зовнішність і обличчя людей із

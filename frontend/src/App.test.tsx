@@ -603,6 +603,7 @@ it('queues only explicitly selected photos and retains selection after a conflic
   });
   await user.click(await screen.findByRole('button', { name: 'Вибрати фото' }));
   const submit = await screen.findByRole('button', { name: /Увімкнути й додати/ });
+  expect(screen.getByText(/Адміністратор може запустити перевірку раніше/)).toBeTruthy();
   expect(submit).toHaveProperty('disabled', true);
   await user.click(screen.getByRole('button', { name: /Фото 1 Вибрати/ }));
   expect(submit).toHaveProperty('disabled', true);
@@ -629,7 +630,7 @@ it('queues only explicitly selected photos and retains selection after a conflic
     },
   ]);
   await user.click(submit);
-  expect(await screen.findByText('У черзі на 03:00 UTC · 1 фото')).toBeTruthy();
+  expect(await screen.findByText('У черзі на перевірку · 1 фото')).toBeTruthy();
 });
 
 function matchDetails(suggestion: typeof grandma | null) {
@@ -874,7 +875,7 @@ it('requires separate confirmation before clearing existing labels to rescan', a
   await user.click(screen.getByRole('button', { name: /Переглянути зміни/ }));
   expect(writes).toHaveLength(0);
   await user.click(screen.getByRole('button', { name: 'Видалити позначки й повторити перевірку' }));
-  await screen.findByText('У черзі на 03:00 UTC · 1 фото');
+  await screen.findByText('У черзі на перевірку · 1 фото');
   expect(writes).toEqual([
     {
       generation: 4,
@@ -932,7 +933,7 @@ it('resets consent when previously excluded photos are added to the selection', 
   expect(writes).toHaveLength(0);
   await user.click(consent);
   await user.click(submit);
-  await screen.findByText('У черзі на 03:00 UTC · 2 фото');
+  await screen.findByText('У черзі на перевірку · 2 фото');
   expect(writes).toEqual([
     expect.objectContaining({
       assets: [

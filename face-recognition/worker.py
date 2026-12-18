@@ -1,7 +1,6 @@
-"""One offline nightly pass through selected private Gugum photos."""
+"""One scheduled or manually started pass through selected private Gugum photos."""
 
 from contextlib import closing
-from datetime import datetime, timezone
 import os
 import sys
 import time
@@ -44,6 +43,7 @@ def run(db, cutoff, batch, threads, remaining, suggestions):
     # Session lock auto-releases on disconnect. Each write is separately fenced
     # by the collection generation, source revision and current queue state.
     if not db.execute("select pg_try_advisory_lock(724927102189)").fetchone()[0]:
+        print("Photo scan skipped because another worker is active")
         return 0
     expire_vectors(db)
     encoder = client = None
@@ -81,9 +81,6 @@ def run(db, cutoff, batch, threads, remaining, suggestions):
 
 def main():
     end = time.monotonic() + 3300
-    cutoff = datetime.now(timezone.utc).replace(
-        hour=3, minute=0, second=0, microsecond=0
-    )
     batch = int(os.getenv("FACE_SCAN_BATCH_SIZE", "100"))
     threads = int(os.getenv("FACE_SCAN_THREADS", "1"))
     if not 1 <= batch <= 500 or not 1 <= threads <= 2:
@@ -98,7 +95,7 @@ def main():
     ) as db:
         return run(
             db,
-            cutoff,
+            db.execute("select now()").fetchone()[0],
             batch,
             threads,
             lambda: time.monotonic() < end,
