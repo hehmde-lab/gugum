@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { UploadDialog } from './UploadDialog';
+import { api, ApiError } from '../../api';
 import * as droppedMedia from './droppedMedia';
 
 afterEach(() => {
@@ -15,7 +16,8 @@ async function openDialog(album: number | 'NEW' = 8) {
   const request = vi.fn(async (url: string, init: RequestInit) => {
     if (url.endsWith('/memories')) return Response.json({ id: nextId++ });
     if (url.endsWith('/albums')) return Response.json({ id: 9 });
-    if (url.endsWith('/assets')) return Response.json({ assetId: 'asset' });
+    if (url.endsWith('/memories/uploads'))
+      return Response.json({ memoryId: nextId++, assetId: 'asset' }, { status: 201 });
     if (init.method === 'PUT' || url.endsWith('/complete'))
       return new Response(null, { status: 204 });
     throw new Error(`Unexpected request: ${url}`);
@@ -41,7 +43,7 @@ async function openDialog(album: number | 'NEW' = 8) {
     albums: [{ ...metadata, id: 8, name: 'Пляж', noAlbum: false }],
     memoryAlbumChoice: album,
     setMemoryAlbumChoice: vi.fn(),
-    setSelectedAlbumId: vi.fn(),
+    showSavedMemories: vi.fn(),
     loadAlbums: vi.fn(),
     loadMemories: vi.fn(),
     revalidateVisibleData: vi.fn(),
@@ -66,6 +68,142 @@ function photoIn(folder: string) {
   Object.defineProperty(file, 'webkitRelativePath', { value: `${folder}/1.jpg` });
   return file;
 }
+
+it('resumes only unconfirmed work after a partial batch and waits for in-flight uploads', async () => {
+  const { user, request, files, props } = await openDialog('NEW');
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const put = vi
+    .spyOn(api, 'uploadFile')
+    .mockRejectedValueOnce(new ApiError(503, 'Тимчасова помилка'))
+    .mockReturnValueOnce(pending);
+  await user.upload(files, [photoIn('A'), photoIn('B'), photoIn('C')]);
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
+  expect(props.setSaving).not.toHaveBeenCalledWith(false);
+  expect(put).toHaveBeenCalledTimes(2);
+  await act(async () => finish());
+  expect(props.showSavedMemories).toHaveBeenCalledWith(9);
+  await user.click(await screen.findByRole('button', { name: 'Продовжити завантаження' }));
+  await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
+  expect(request.mock.calls.filter(([url]) => url.endsWith('/albums'))).toHaveLength(1);
+  expect(request.mock.calls.filter(([url]) => url.endsWith('/memories/uploads'))).toHaveLength(3);
+  expect(
+    request.mock.calls.some(([url]) => url.endsWith('/memories') || url.endsWith('/assets')),
+  ).toBe(false);
+  expect(put.mock.calls.map(([, , id]) => id)).toEqual([1, 2, 1, 3]);
+});
+
+it('retries only completion after a lost acknowledgement, even when refreshing albums fails', async () => {
+  const { user, request, files, props } = await openDialog();
+  const complete = vi.spyOn(api, 'completeUpload').mockRejectedValueOnce(new TypeError('fetch'));
+  props.loadAlbums.mockRejectedValue(new ApiError(503, 'Тимчасова помилка'));
+  await user.upload(files, photoIn('A'));
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогад' }));
+  await user.click(await screen.findByRole('button', { name: 'Продовжити завантаження' }));
+  await waitFor(() => expect(props.setActiveDialog).toHaveBeenCalledWith(undefined));
+  expect(complete).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls.filter(([url]) => url.endsWith('/memories/uploads'))).toHaveLength(1);
+  expect(request.mock.calls.filter(([, init]) => init.method === 'PUT')).toHaveLength(1);
+  expect(props.revalidateVisibleData).toHaveBeenCalledWith(7);
+});
+
+it('reuses a saved album on text-only retry', async () => {
+  const { user, request, props } = await openDialog('NEW');
+  vi.spyOn(api, 'createMemory').mockRejectedValueOnce(new ApiError(503, 'Помилка'));
+  const submit = screen.getByRole('button', { name: 'Зберегти спогад' });
+  await user.click(submit);
+  await waitFor(() => expect(props.handleRequestError).toHaveBeenCalled());
+  await user.click(submit);
+  await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
+  expect(request.mock.calls.filter(([url]) => url.endsWith('/albums'))).toHaveLength(1);
+});
+
+it('reports rejected media by filename while completing valid files', async () => {
+  const { user, files, props } = await openDialog();
+  const put = vi.spyOn(api, 'uploadFile').mockRejectedValueOnce(new ApiError(413, 'Розмір'));
+  await user.upload(files, [
+    new File(['a'], 'big.mp4', { type: 'video/mp4' }),
+    photoIn('B'),
+    photoIn('C'),
+  ]);
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
+  await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
+  expect(put).toHaveBeenCalledTimes(3);
+  expect(props.showSavedMemories).toHaveBeenCalledWith(8);
+  expect(screen.getByRole('alert').textContent).toContain('big.mp4');
+  expect(screen.queryByRole('button', { name: 'Продовжити завантаження' })).toBeNull();
+});
+
+it.each([404, 405])(
+  'allows retry on %i without falling back to separate memory creation',
+  async (status) => {
+    const { user, request, files, props } = await openDialog();
+    request.mockResolvedValueOnce(new Response(null, { status }));
+    await user.upload(files, photoIn('A'));
+    await user.click(screen.getByRole('button', { name: 'Зберегти спогад' }));
+    await waitFor(() => expect(props.handleRequestError).toHaveBeenCalled());
+    expect(request.mock.calls.map(([url]) => url)).toEqual(['/api/collections/7/memories/uploads']);
+    expect(props.handleRequestError.mock.calls[0][0].message).toMatch(/тимчасово/);
+    await user.click(screen.getByRole('button', { name: 'Продовжити завантаження' }));
+    await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
+    expect(request.mock.calls.filter(([, init]) => init.method === 'PUT')).toHaveLength(1);
+  },
+);
+
+it.each([400, 409])('skips rejected metadata (%i) and uploads the rest', async (status) => {
+  const { user, request, files, props } = await openDialog();
+  request.mockResolvedValueOnce(new Response(null, { status }));
+  await user.upload(files, [
+    new File(['a'], 'bad.jpg', { type: 'image/jpeg' }),
+    photoIn('B'),
+    photoIn('C'),
+  ]);
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
+  await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
+  expect(screen.getByRole('alert').textContent).toContain('bad.jpg');
+  expect(request.mock.calls.filter(([url]) => url.endsWith('/memories/uploads'))).toHaveLength(3);
+  expect(request.mock.calls.filter(([, init]) => init.method === 'PUT')).toHaveLength(2);
+});
+
+it.each(['uploadFile', 'completeUpload'] as const)(
+  'asks to reselect an expired file at %s without recreating its memory',
+  async (method) => {
+    const { user, request, files } = await openDialog();
+    vi.spyOn(api, method).mockRejectedValueOnce(new ApiError(404, 'Немає'));
+    await user.upload(files, photoIn('A'));
+    await user.click(screen.getByRole('button', { name: 'Зберегти спогад' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Закрийте.*виберіть.*1.jpg/);
+    expect(screen.queryByRole('button', { name: 'Продовжити завантаження' })).toBeNull();
+    expect(request.mock.calls.filter(([url]) => url.endsWith('/memories/uploads'))).toHaveLength(1);
+  },
+);
+
+it('rejects empty loose files before creating any part of a batch', async () => {
+  const { user, request, files, props } = await openDialog('NEW');
+  await user.upload(files, [photoIn('A'), new File([], 'empty.jpg', { type: 'image/jpeg' })]);
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
+  expect(request).not.toHaveBeenCalled();
+  expect(props.setError).toHaveBeenCalledWith(expect.stringContaining('empty.jpg'));
+});
+
+it('recognizes photos and videos without a browser-provided MIME type', async () => {
+  const { user, request, folder, props } = await openDialog();
+  await user.upload(folder, [new File(['a'], 'a.HEIC'), new File(['b'], 'b.mp4')]);
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
+  await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
+  expect(
+    request.mock.calls
+      .filter(([url]) => url.endsWith('/memories/uploads'))
+      .map(([, init]) => JSON.parse(String(init.body)).contentType),
+  ).toEqual(['image/heic', 'video/mp4']);
+  expect(
+    request.mock.calls
+      .filter(([, init]) => init.method === 'PUT')
+      .map(([, init]) => new Headers(init.headers).get('Content-Type')),
+  ).toEqual(['image/heic', 'video/mp4']);
+});
 
 it('combines successive folders and individual files without re-adding the same folder', async () => {
   const { user, request, folder, files, props } = await openDialog();
@@ -103,7 +241,7 @@ it('accepts several dropped folders together and merges later folder picks', asy
   expect(screen.getByText('Вибрано файлів: 3')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
   await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
-  expect(request.mock.calls.filter(([url]) => url.endsWith('/memories'))).toHaveLength(3);
+  expect(request.mock.calls.filter(([url]) => url.endsWith('/memories/uploads'))).toHaveLength(3);
 });
 
 it('prevents accidental text memories on a failed drop and keeps previous valid files', async () => {
@@ -172,15 +310,13 @@ it('creates a separate memory per supported folder file, including duplicate nam
   await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
   const calls = request.mock.calls;
   expect(calls.filter(([url]) => url.endsWith('/albums'))).toHaveLength(1);
-  const memories = calls.filter(([url]) => url.endsWith('/collections/7/memories'));
+  const memories = calls.filter(([url]) => url.endsWith('/collections/7/memories/uploads'));
   expect(memories).toHaveLength(3);
-  for (const [, init] of memories) {
-    expect(JSON.parse(String(init.body))).toEqual({ title: 'Море', albumId: 9 });
-  }
   for (const [index, file] of [photo, nested, video].entries()) {
     const path = `/collections/7/memories/${index + 1}/assets`;
-    const metadata = calls.find(([url]) => url.endsWith(path));
-    expect(JSON.parse(String(metadata?.[1].body))).toEqual({
+    expect(JSON.parse(String(memories[index][1].body))).toEqual({
+      title: 'Море',
+      albumId: 9,
       filename: file.name,
       contentType: file.type,
       sizeBytes: file.size,

@@ -18,12 +18,17 @@ export function ShellMenu({
   const root = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const initialFocus = useRef<'first' | 'last' | 'selected'>('selected');
 
   useEffect(() => {
     if (!open) return;
     const panel = menu.current;
-    const current = panel?.querySelector<HTMLButtonElement>('[aria-checked="true"]');
-    (current ?? panel?.querySelector('button:enabled'))?.focus();
+    const items = panel?.querySelectorAll<HTMLButtonElement>('button:enabled');
+    if (items?.length) {
+      const current = panel?.querySelector<HTMLButtonElement>('[aria-checked="true"]');
+      const edge = initialFocus.current === 'last' ? items[items.length - 1] : items[0];
+      (initialFocus.current === 'selected' && current ? current : edge).focus();
+    }
     const dismiss = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -45,6 +50,7 @@ export function ShellMenu({
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     if (!menu.current) {
+      initialFocus.current = event.key === 'ArrowUp' || event.key === 'End' ? 'last' : 'first';
       setOpen(true);
       return;
     }
@@ -68,7 +74,10 @@ export function ShellMenu({
       aria-haspopup="menu"
       aria-controls={open ? menuId : undefined}
       aria-expanded={open}
-      onClick={() => setOpen(!open)}
+      onClick={() => {
+        initialFocus.current = 'selected';
+        setOpen(!open);
+      }}
     >
       {trigger}
     </button>

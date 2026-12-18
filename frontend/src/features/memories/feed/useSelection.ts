@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { api, Memory, Asset } from '../../../api';
+import { api, ApiError, Memory, Asset } from '../../../api';
 import { Navigation } from '../useCollectionNavigation';
 import { BrowseCache } from '../useBrowseCache';
 import { useAlbums } from '../albums/useAlbums';
@@ -41,15 +41,16 @@ export function useSelection(
   useEffect(() => {
     if (error && !previewItems.length) clearSelection();
   }, [clearSelection, error, previewItems.length]);
-  const selectedDownloadCount = new Set(
-    previewItems
-      .filter(
-        (item) =>
-          selectedMemoryIds.has(item.memory.id) &&
-          item.memory.assets.some((asset) => asset.status === 'READY'),
-      )
-      .map((item) => item.memory.id),
-  ).size;
+  const unshown = new Set(selectedMemoryIds);
+  let hasReadyFile = false;
+  for (const { memory } of previewItems) {
+    if (!selectedMemoryIds.has(memory.id)) continue;
+    unshown.delete(memory.id);
+    if (memory.assets.some((asset) => asset.status === 'READY')) hasReadyFile = true;
+  }
+  // Whole-album selection includes memories outside the current page or filter.
+  const hasUnshownMemories = unshown.size > 0;
+  const canDownloadSelection = hasReadyFile || hasUnshownMemories;
   function toggleMemorySelection(memoryId: number, asset?: Asset) {
     pending.current?.abort();
     if (asset && !selectedMemoryIds.has(memoryId)) selectedAssets.current.set(memoryId, asset.id);
@@ -102,10 +103,16 @@ export function useSelection(
     }
   }
   function downloadSelectedMemories() {
-    if (!selected || selectedDownloadCount === 0) return;
+    if (!selected || !canDownloadSelection) return;
     void api
       .downloadArchive(session.accessToken, selected.id, [...selectedMemoryIds])
-      .catch((reason) => handleRequestError(reason, 'Не вдалося завантажити вибрані спогади.'));
+      .catch((reason) => {
+        if (reason instanceof ApiError && reason.status === 409) {
+          setError('У вибраних спогадах немає файлів для завантаження.');
+          return;
+        }
+        handleRequestError(reason, 'Не вдалося завантажити вибрані спогади.');
+      });
   }
   function downloadMemoryAsset(memory: Memory, asset: Asset) {
     if (!selected || asset.status !== 'READY') return;
@@ -132,7 +139,8 @@ export function useSelection(
     clearSelection,
     getSelectedAssetId: (id: number) => selectedAssets.current.get(id),
     setSelectedMemoryIds,
-    selectedDownloadCount,
+    canDownloadSelection,
+    hasUnshownMemories,
     toggleMemorySelection,
     selectCurrentAlbumMemories,
     requestSelectedMemoriesDeletion,

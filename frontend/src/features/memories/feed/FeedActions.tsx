@@ -42,11 +42,13 @@ function Action({
 export function FeedActions({
   selection,
   album,
+  filtered,
   canContribute,
   onOpen,
 }: {
   selection: Selection;
   album?: string;
+  filtered: boolean;
   canContribute: boolean;
   onOpen?: () => void;
 }) {
@@ -57,8 +59,12 @@ export function FeedActions({
       <span aria-live="polite">Вибрано {count}</span>
       {album !== undefined && (
         <Action
-          label="Вибрати всі"
-          title={`Вибрати всі спогади в альбомі ${album}`.trim()}
+          label={filtered ? 'Весь альбом' : 'Вибрати всі'}
+          title={
+            filtered
+              ? 'Вибрати весь альбом незалежно від фільтра'
+              : `Вибрати всі спогади в альбомі ${album}`.trim()
+          }
           onClick={selection.selectCurrentAlbumMemories}
         >
           <SelectAllIcon />
@@ -77,7 +83,7 @@ export function FeedActions({
           label="Завантажити"
           title="Завантажити файли з вибраних спогадів"
           onClick={selection.downloadSelectedMemories}
-          disabled={!selection.selectedDownloadCount}
+          disabled={!selection.canDownloadSelection}
         >
           <DownloadIcon />
         </Action>

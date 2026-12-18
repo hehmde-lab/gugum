@@ -14,6 +14,7 @@ import java.util.UUID;
 public class MemoryAsset {
 
     static final String MANAGED_PENDING_SUFFIX = ".managed-pending";
+    static final String INITIAL_PENDING_SUFFIX = ".initial-pending";
 
     @Id
     @Column(length = 36)
@@ -53,19 +54,42 @@ public class MemoryAsset {
     @Column(length = 512)
     private String previewMediumObjectKey;
 
-    protected MemoryAsset() {
+    protected MemoryAsset() {}
+
+    public MemoryAsset(
+            Long memoryId, String originalFilename, String contentType, long expectedSizeBytes) {
+        this(memoryId, originalFilename, contentType, expectedSizeBytes, MANAGED_PENDING_SUFFIX);
     }
 
-    public MemoryAsset(Long memoryId, String originalFilename, String contentType, long expectedSizeBytes) {
+    static MemoryAsset initialUpload(
+            Long memoryId, String filename, String contentType, long sizeBytes) {
+        return new MemoryAsset(memoryId, filename, contentType, sizeBytes, INITIAL_PENDING_SUFFIX);
+    }
+
+    private MemoryAsset(
+            Long memoryId,
+            String originalFilename,
+            String contentType,
+            long expectedSizeBytes,
+            String suffix) {
         this.id = UUID.randomUUID().toString();
         this.memoryId = memoryId;
-        this.objectKey = "families/single/memories/" + memoryId + "/" + id + MANAGED_PENDING_SUFFIX;
+        this.objectKey = objectKeyPrefix() + suffix;
         this.originalFilename = originalFilename;
         this.contentType = contentType;
         this.expectedSizeBytes = expectedSizeBytes;
         this.status = MemoryAssetStatus.PENDING_UPLOAD;
         this.previewStatus = PreviewStatus.NOT_REQUESTED;
         this.createdAt = Instant.now();
+    }
+
+    private String objectKeyPrefix() {
+        return "families/single/memories/" + memoryId + "/" + id;
+    }
+
+    boolean isInitialDraft() {
+        return status == MemoryAssetStatus.PENDING_UPLOAD
+                && objectKey.equals(objectKeyPrefix() + INITIAL_PENDING_SUFFIX);
     }
 
     public void markReady(long uploadedSizeBytes, String uploadedContentType) {
@@ -77,26 +101,72 @@ public class MemoryAsset {
         this.previewStatus = PreviewStatus.PENDING;
     }
 
-    public void setObjectKey(String objectKey) { this.objectKey = objectKey; }
+    public void setObjectKey(String objectKey) {
+        this.objectKey = objectKey;
+    }
 
-    public void markPreviewProcessing() { this.previewStatus = PreviewStatus.PROCESSING; }
-    public void markPreviewReady() { this.previewStatus = PreviewStatus.READY; }
-    public void markPreviewFailed() { this.previewStatus = PreviewStatus.FAILED; }
+    public void markPreviewProcessing() {
+        this.previewStatus = PreviewStatus.PROCESSING;
+    }
+
+    public void markPreviewReady() {
+        this.previewStatus = PreviewStatus.READY;
+    }
+
+    public void markPreviewFailed() {
+        this.previewStatus = PreviewStatus.FAILED;
+    }
+
     public void setPreviewObjectKeys(String smallObjectKey, String mediumObjectKey) {
         this.previewSmallObjectKey = smallObjectKey;
         this.previewMediumObjectKey = mediumObjectKey;
     }
 
-    public String getId() { return id; }
-    public Long getMemoryId() { return memoryId; }
-    public String getObjectKey() { return objectKey; }
-    public String getOriginalFilename() { return originalFilename; }
-    public String getContentType() { return contentType; }
-    public long getExpectedSizeBytes() { return expectedSizeBytes; }
-    public Long getUploadedSizeBytes() { return uploadedSizeBytes; }
-    public MemoryAssetStatus getStatus() { return status; }
-    public Instant getCreatedAt() { return createdAt; }
-    public PreviewStatus getPreviewStatus() { return previewStatus; }
-    public String getPreviewSmallObjectKey() { return previewSmallObjectKey; }
-    public String getPreviewMediumObjectKey() { return previewMediumObjectKey; }
+    public String getId() {
+        return id;
+    }
+
+    public Long getMemoryId() {
+        return memoryId;
+    }
+
+    public String getObjectKey() {
+        return objectKey;
+    }
+
+    public String getOriginalFilename() {
+        return originalFilename;
+    }
+
+    public String getContentType() {
+        return contentType;
+    }
+
+    public long getExpectedSizeBytes() {
+        return expectedSizeBytes;
+    }
+
+    public Long getUploadedSizeBytes() {
+        return uploadedSizeBytes;
+    }
+
+    public MemoryAssetStatus getStatus() {
+        return status;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public PreviewStatus getPreviewStatus() {
+        return previewStatus;
+    }
+
+    public String getPreviewSmallObjectKey() {
+        return previewSmallObjectKey;
+    }
+
+    public String getPreviewMediumObjectKey() {
+        return previewMediumObjectKey;
+    }
 }

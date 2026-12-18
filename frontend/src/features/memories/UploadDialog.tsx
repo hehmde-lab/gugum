@@ -1,107 +1,169 @@
-import { FormEvent, useState } from 'react';
-import { api, Album } from '../../api';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { api, Album, ApiError } from '../../api';
 import { DialogProps } from './dialogs';
 import { isMedia, MediaPicker, MediaSelection } from './MediaPicker';
 import { Dialog } from '../../shared/Dialog';
-
-async function mapWithConcurrency<T>(
-  items: readonly T[],
-  concurrency: number,
-  operation: (item: T) => Promise<void>,
-) {
-  let nextIndex = 0;
-  let failed = false;
-  const worker = async () => {
-    while (!failed) {
-      const itemIndex = nextIndex++;
-      if (itemIndex >= items.length) return;
-      try {
-        await operation(items[itemIndex]);
-      } catch (reason) {
-        failed = true;
-        throw reason;
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
-}
+import { uploadBatch, UploadBatch } from './uploadBatch';
 
 type UploadDialogProps = DialogProps & {
   albums: Album[];
   loadAlbums: (collectionId: number) => Promise<Album[]>;
   revalidateVisibleData: (collectionId: number) => void;
   loadMemories: (collectionId: number, preserveError?: boolean) => Promise<void>;
-  setSelectedAlbumId: (id: number) => void;
+  showSavedMemories: (id: number) => void;
   memoryAlbumChoice: number | 'NEW';
   setMemoryAlbumChoice: (id: number | 'NEW') => void;
 };
 
-export function UploadDialog(props: UploadDialogProps) {
+function useUploadForm(props: UploadDialogProps) {
   const { selected, session, saving, setError, memoryAlbumChoice, setMemoryAlbumChoice } = props;
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [selection, setSelection] = useState<MediaSelection>({});
   const { files, scanning } = selection;
-  const blocked = saving || scanning || files?.length === 0;
+  const [skipped, setSkipped] = useState<{ expired: string[]; rejected: string[] }>();
+  const blocked = saving || scanning || files?.length === 0 || !!skipped;
   const [newAlbumName, setNewAlbumName] = useState('');
-  function cancelUpload() {
+  const batch = useRef<UploadBatch>();
+  const createdAlbum = useRef<{ name: string; id: number }>();
+  const active = useRef<AbortController>();
+  const [completed, setCompleted] = useState<number>();
+  useEffect(() => () => active.current?.abort(), []);
+  function reset() {
+    batch.current = undefined;
+    createdAlbum.current = undefined;
+    setSkipped(undefined);
+    setCompleted(undefined);
+    setTitle('');
+    setDescription('');
     setSelection({});
+    setNewAlbumName('');
+  }
+  function cancelUpload() {
+    if (active.current) return;
+    reset();
     props.closeDialog();
   }
 
   async function createMemory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected || blocked) return;
+    if (!selected?.canContribute || blocked || active.current) return;
+    if (!title.trim() || (memoryAlbumChoice === 'NEW' && !newAlbumName.trim())) {
+      setError('Вкажіть назву спогаду й альбому.');
+      return;
+    }
     if (files?.some((file) => !isMedia(file))) {
       setError('До спогаду можна додавати лише зображення та відео.');
       return;
     }
+    const empty = files?.find((file) => !file.size);
+    if (empty) {
+      setError(`Файл «${empty.name}» порожній. Оберіть непорожні файли.`);
+      return;
+    }
+    const request = new AbortController();
+    active.current = request;
     props.setSaving(true);
     setError(undefined);
+    let albumId = memoryAlbumChoice;
     try {
-      let albumId: number;
-      if (memoryAlbumChoice === 'NEW') {
-        const album = await api.createAlbum(session.accessToken, selected.id, newAlbumName, '');
-        albumId = album.id;
-        props.setSelectedAlbumId(album.id);
-      } else {
-        albumId = memoryAlbumChoice;
+      if (albumId === 'NEW') {
+        if (createdAlbum.current?.name !== newAlbumName) {
+          const album = await api.createAlbum(session.accessToken, selected.id, newAlbumName, '');
+          createdAlbum.current = { id: album.id, name: newAlbumName };
+        }
+        albumId = createdAlbum.current.id;
       }
+      if (request.signal.aborted) return;
 
-      const addMemory = () =>
-        api.createMemory(
+      let result;
+      if (!files) {
+        await api.createMemory(
           session.accessToken,
           selected.id,
           title,
           description || undefined,
           albumId,
         );
-      if (!files) {
-        await addMemory();
       } else {
-        await mapWithConcurrency(files, 3, async (file) => {
-          const memory = await addMemory();
-          const upload = await api.createUpload(session.accessToken, selected.id, memory.id, file);
-          await api.uploadFile(session.accessToken, selected.id, memory.id, upload.assetId, file);
-          await api.completeUpload(session.accessToken, selected.id, memory.id, upload.assetId);
-        });
+        batch.current ??= { items: files.map((file) => ({ file })) };
+        setCompleted((current) => current ?? 0);
+        result = await uploadBatch(
+          batch.current,
+          session.accessToken,
+          selected.id,
+          { title, description: description || undefined, albumId },
+          request.signal,
+          setCompleted,
+        );
       }
-      setTitle('');
-      setDescription('');
-      setSelection({});
-      setMemoryAlbumChoice('NEW');
-      setNewAlbumName('');
-      await props.loadAlbums(selected.id);
+      if (request.signal.aborted) return;
+      if (result && (result.rejected.length || result.expired.length)) {
+        setSkipped(result);
+      } else {
+        reset();
+        setMemoryAlbumChoice('NEW');
+        props.setActiveDialog(undefined);
+      }
+      if (!result || result.completed) props.showSavedMemories(albumId);
       props.revalidateVisibleData(selected.id);
-      props.setActiveDialog(undefined);
+      try {
+        await props.loadAlbums(selected.id);
+      } catch (reason) {
+        if (!request.signal.aborted)
+          props.handleRequestError(reason, 'Спогади збережено, але не вдалося оновити альбоми.');
+      }
     } catch (reason) {
-      props.handleRequestError(reason, 'Не вдалося зберегти спогад.');
-      await props.loadMemories(selected.id, true);
+      if (!request.signal.aborted) {
+        if (albumId !== 'NEW' && batch.current?.items.some((item) => item.complete))
+          props.showSavedMemories(albumId);
+        props.handleRequestError(
+          reason instanceof ApiError ? reason : undefined,
+          'Не вдалося зберегти спогад. Перевірте з’єднання й спробуйте ще раз.',
+        );
+        await props.loadMemories(selected.id, true);
+      }
     } finally {
+      active.current = undefined;
       props.setSaving(false);
     }
   }
+  return {
+    title,
+    setTitle,
+    description,
+    setDescription,
+    newAlbumName,
+    setNewAlbumName,
+    selection,
+    setSelection,
+    createMemory,
+    cancelUpload,
+    completed,
+    skipped,
+    blocked,
+  };
+}
 
+export function UploadDialog(props: UploadDialogProps) {
+  const { selected, saving, memoryAlbumChoice, setMemoryAlbumChoice, setError } = props;
+  const {
+    title,
+    setTitle,
+    description,
+    setDescription,
+    newAlbumName,
+    setNewAlbumName,
+    selection,
+    setSelection,
+    createMemory,
+    cancelUpload,
+    completed,
+    skipped,
+    blocked,
+  } = useUploadForm(props);
+  const { files } = selection;
+  const locked = saving || completed !== undefined;
   if (props.activeDialog !== 'MEMORY' || !selected) return null;
   return (
     <Dialog title="Новий спогад" onClose={cancelUpload}>
@@ -113,6 +175,7 @@ export function UploadDialog(props: UploadDialogProps) {
         <label>
           Альбом
           <select
+            disabled={locked}
             value={memoryAlbumChoice}
             onChange={(event) =>
               setMemoryAlbumChoice(
@@ -132,6 +195,7 @@ export function UploadDialog(props: UploadDialogProps) {
           <label>
             Назва нового альбому
             <input
+              disabled={locked}
               value={newAlbumName}
               onChange={(event) => setNewAlbumName(event.target.value)}
               required
@@ -143,6 +207,7 @@ export function UploadDialog(props: UploadDialogProps) {
         <label>
           Назва спогаду
           <input
+            disabled={locked}
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             required
@@ -153,6 +218,7 @@ export function UploadDialog(props: UploadDialogProps) {
         <label>
           Опис (необов’язково)
           <textarea
+            disabled={locked}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
             maxLength={4000}
@@ -161,26 +227,43 @@ export function UploadDialog(props: UploadDialogProps) {
         </label>
         <MediaPicker
           selection={selection}
-          saving={saving}
+          saving={locked}
           setSelection={setSelection}
           clearError={() => setError(undefined)}
         />
+        {files && completed !== undefined && (
+          <p role="status">
+            Завантажено файлів: {completed} з {files.length}.
+          </p>
+        )}
+        {skipped && (
+          <p className="form-error" role="alert">
+            {skipped.rejected.length > 0 &&
+              `Перевірте розмір і формат файлів: ${skipped.rejected.join(', ')}. `}
+            {skipped.expired.length > 0 &&
+              `Термін завантаження минув. Закрийте вікно й виберіть знову лише ці файли: ${skipped.expired.join(', ')}.`}
+          </p>
+        )}
         {props.error && (
           <p className="form-error" role="alert">
             {props.error}
           </p>
         )}
         <div className="dialog-actions">
-          <button type="button" className="secondary" onClick={cancelUpload}>
-            Скасувати
+          <button type="button" className="secondary" onClick={cancelUpload} disabled={saving}>
+            {completed !== undefined ? 'Закрити' : 'Скасувати'}
           </button>
-          <button type="submit" disabled={blocked}>
-            {saving
-              ? 'Завантажуємо медіа…'
-              : files && files.length > 1
-                ? 'Зберегти спогади'
-                : 'Зберегти спогад'}
-          </button>
+          {!skipped && (
+            <button type="submit" disabled={blocked}>
+              {saving
+                ? 'Завантажуємо медіа…'
+                : completed !== undefined
+                  ? 'Продовжити завантаження'
+                  : files && files.length > 1
+                    ? 'Зберегти спогади'
+                    : 'Зберегти спогад'}
+            </button>
+          )}
         </div>
       </form>
     </Dialog>

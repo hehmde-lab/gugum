@@ -44,7 +44,9 @@ function MediaFilter({
       {onSelectAll && (
         <button role="menuitem" type="button" tabIndex={-1} onClick={onSelectAll}>
           <SelectAllIcon />
-          Вибрати всі спогади в альбомі
+          {value === 'ALL'
+            ? 'Вибрати всі спогади в альбомі'
+            : 'Вибрати весь альбом незалежно від фільтра'}
         </button>
       )}
     </ShellMenu>

@@ -1,3 +1,5 @@
+import { mediaType } from './shared/mediaType';
+
 export type Session = {
   accessToken: string;
   email: string;
@@ -97,6 +99,12 @@ export type DeletedMemory = Memory & {
 };
 
 type UploadUrl = { assetId: string; uploadUrl: string };
+export type MemoryUpload = { memoryId: number; assetId: string };
+export type MemoryDraft = { title: string; description?: string; albumId: number };
+
+function uploadMetadata(file: File) {
+  return { filename: file.name, contentType: mediaType(file), sizeBytes: file.size };
+}
 type DownloadUrl = { downloadUrl: string; expiresAt: string };
 
 export type AuthMode = { mode: 'local' | 'platform'; logoutUrl?: string };
@@ -449,12 +457,19 @@ export const api = {
       token,
     );
   },
+  createMemoryUpload(token: string, collectionId: number, draft: MemoryDraft, file: File) {
+    return request<MemoryUpload>(
+      `/api/collections/${collectionId}/memories/uploads`,
+      { method: 'POST', body: JSON.stringify({ ...draft, ...uploadMetadata(file) }) },
+      token,
+    );
+  },
   createUpload(token: string, collectionId: number, memoryId: number, file: File) {
     return request<UploadUrl>(
       `/api/collections/${collectionId}/memories/${memoryId}/assets`,
       {
         method: 'POST',
-        body: JSON.stringify({ filename: file.name, contentType: file.type, sizeBytes: file.size }),
+        body: JSON.stringify(uploadMetadata(file)),
       },
       token,
     );
@@ -464,7 +479,7 @@ export const api = {
       `/api/collections/${collectionId}/memories/${memoryId}/assets/${encodeURIComponent(assetId)}/upload`,
       {
         method: 'PUT',
-        headers: { 'Content-Type': file.type || 'application/octet-stream' },
+        headers: { 'Content-Type': mediaType(file) },
         body: file,
       },
       token,

@@ -78,6 +78,7 @@ export function useCollectionNavigation(
     if (previousCollectionId.current === selectedCollectionId) return;
     previousCollectionId.current = selectedCollectionId;
     setSelectedAlbumId(undefined);
+    setMediaTypeFilter('ALL');
     setAlbumPage(0);
     setMemoryView('LATEST');
   }, [selectedCollectionId]);
@@ -113,7 +114,11 @@ export function useCollectionNavigation(
     selectedCollectionId,
     setSelectedCollectionId,
     selectedAlbumId,
-    setSelectedAlbumId,
+    showSavedMemories: (albumId: number) => {
+      people.clear();
+      setMediaTypeFilter('ALL');
+      setSelectedAlbumId((current) => (current === undefined ? undefined : albumId));
+    },
     selectAlbum,
     showAllMemories,
     albumPage,

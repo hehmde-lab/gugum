@@ -26,9 +26,8 @@ As a family member, I can install Gugum from my phone browser to my home screen,
 
 ## Media reliability
 
-- Add upload retry and cancellation. Design durable ownership or a journal for upload attempts, then reconcile and safely remove orphan objects left by crashes, failed database commits or failed cleanup. Preserve legacy pending records and avoid racing active or committed uploads.
+- Extend upload retry beyond the open dialog and support cancellation. Design durable ownership or a journal for upload attempts, then reconcile and safely remove orphan objects left by crashes, failed database commits or failed cleanup. Preserve legacy pending records and avoid racing active or committed uploads.
 - Let a user retry a failed media download without leaving the memory view, with a clear error message when the signed URL has expired or the request fails.
-- Show small files in KB instead of rounding them to 0.0 MB.
 
 ## Local accounts
 

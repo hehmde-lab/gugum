@@ -1,28 +1,28 @@
 package com.gugum.familyservice.memory;
 
-import java.util.List;
+import com.gugum.familyservice.album.AlbumService;
+import com.gugum.familyservice.collection.CollectionAccessService;
+import com.gugum.familyservice.collection.RequestActor;
+import com.gugum.familyservice.media.MediaStorage;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.Semaphore;
 import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.FilterInputStream;
-import java.io.OutputStream;
-import java.time.Instant;
-import java.util.UUID;
-import java.util.concurrent.Semaphore;
-import java.time.temporal.ChronoUnit;
-import com.gugum.familyservice.collection.CollectionAccessService;
-import com.gugum.familyservice.album.AlbumService;
-import com.gugum.familyservice.collection.RequestActor;
-import com.gugum.familyservice.media.MediaStorage;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,12 +43,21 @@ public class MemoryService {
     private final Semaphore uploadSlots = new Semaphore(3);
 
     @org.springframework.beans.factory.annotation.Autowired
-    public MemoryService(MemoryRepository memoryRepository, MemoryAssetRepository assetRepository,
-            MediaStorage mediaStorage, CollectionAccessService collectionAccess, AlbumService albums,
+    public MemoryService(
+            MemoryRepository memoryRepository,
+            MemoryAssetRepository assetRepository,
+            MediaStorage mediaStorage,
+            CollectionAccessService collectionAccess,
+            AlbumService albums,
             MediaPreviewService previews,
-            @org.springframework.beans.factory.annotation.Value("${app.media.max-upload-bytes}") long maxUploadBytes,
-            @org.springframework.beans.factory.annotation.Value("${app.memory.preview-feed-max-size:60}") int maxPreviewFeedSize,
-            @org.springframework.beans.factory.annotation.Value("${app.media.url-expiry-seconds:900}") int urlExpirySeconds) {
+            @org.springframework.beans.factory.annotation.Value("${app.media.max-upload-bytes}")
+                    long maxUploadBytes,
+            @org.springframework.beans.factory.annotation.Value(
+                            "${app.memory.preview-feed-max-size:60}")
+                    int maxPreviewFeedSize,
+            @org.springframework.beans.factory.annotation.Value(
+                            "${app.media.url-expiry-seconds:900}")
+                    int urlExpirySeconds) {
         this.memoryRepository = memoryRepository;
         this.assetRepository = assetRepository;
         this.mediaStorage = mediaStorage;
@@ -60,117 +69,267 @@ public class MemoryService {
         this.urlExpirySeconds = Math.max(1, urlExpirySeconds);
     }
 
-    MemoryService(MemoryRepository memoryRepository, MemoryAssetRepository assetRepository,
-            MediaStorage mediaStorage, CollectionAccessService collectionAccess, AlbumService albums, long maxUploadBytes) {
-        this(memoryRepository, assetRepository, mediaStorage, collectionAccess, albums, null, maxUploadBytes, 60, 900);
+    MemoryService(
+            MemoryRepository memoryRepository,
+            MemoryAssetRepository assetRepository,
+            MediaStorage mediaStorage,
+            CollectionAccessService collectionAccess,
+            AlbumService albums,
+            long maxUploadBytes) {
+        this(
+                memoryRepository,
+                assetRepository,
+                mediaStorage,
+                collectionAccess,
+                albums,
+                null,
+                maxUploadBytes,
+                60,
+                900);
     }
 
-    MemoryService(MemoryRepository memoryRepository, MemoryAssetRepository assetRepository,
-            MediaStorage mediaStorage, CollectionAccessService collectionAccess, AlbumService albums, MediaPreviewService previews,
-            long maxUploadBytes, int maxPreviewFeedSize) {
-        this(memoryRepository, assetRepository, mediaStorage, collectionAccess, albums, previews, maxUploadBytes, maxPreviewFeedSize, 900);
+    MemoryService(
+            MemoryRepository memoryRepository,
+            MemoryAssetRepository assetRepository,
+            MediaStorage mediaStorage,
+            CollectionAccessService collectionAccess,
+            AlbumService albums,
+            MediaPreviewService previews,
+            long maxUploadBytes,
+            int maxPreviewFeedSize) {
+        this(
+                memoryRepository,
+                assetRepository,
+                mediaStorage,
+                collectionAccess,
+                albums,
+                previews,
+                maxUploadBytes,
+                maxPreviewFeedSize,
+                900);
     }
 
-    public MemoryResponse create(Long collectionId, Long albumId, String title, String description, RequestActor actor) {
+    public MemoryResponse create(
+            Long collectionId, Long albumId, String title, String description, RequestActor actor) {
         collectionAccess.requireContribute(collectionId, actor);
+        return toBrowseResponse(
+                saveMemory(collectionId, albumId, title, description, actor), List.of());
+    }
+
+    @Transactional
+    public InitialUploadResponse initiateMemoryUpload(
+            Long collectionId, InitialUploadRequest request, RequestActor actor) {
+        collectionAccess.requireContribute(collectionId, actor);
+        ensureSupportedMedia(request.contentType(), request.sizeBytes());
+        Memory memory =
+                saveMemory(
+                        collectionId,
+                        request.albumId(),
+                        request.title(),
+                        request.description(),
+                        actor);
+        MemoryAsset asset =
+                assetRepository.save(
+                        MemoryAsset.initialUpload(
+                                memory.getId(),
+                                request.filename(),
+                                request.contentType(),
+                                request.sizeBytes()));
+        return new InitialUploadResponse(memory.getId(), asset.getId());
+    }
+
+    private Memory saveMemory(
+            Long collectionId, Long albumId, String title, String description, RequestActor actor) {
         Long persistedAlbumId = albums.requireInCollection(collectionId, albumId, actor);
-        Memory memory = memoryRepository.save(new Memory(collectionId, persistedAlbumId, title, description, actor.email(), actor.role().name()));
-        return toBrowseResponse(memory, List.of());
+        return memoryRepository.save(
+                new Memory(
+                        collectionId,
+                        persistedAlbumId,
+                        title,
+                        description,
+                        actor.email(),
+                        actor.role().name()));
     }
 
     public List<MemoryResponse> list(Long collectionId, RequestActor actor) {
         collectionAccess.requireView(collectionId, actor);
-        return memoryRepository.findAllByCollectionIdAndDeletedAtIsNullOrderByCreatedAtDesc(collectionId).stream()
-                .map(memory -> toBrowseResponse(memory, assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memory.getId())))
+        return memoryRepository
+                .findAllByCollectionIdAndDeletedAtIsNullOrderByCreatedAtDesc(collectionId)
+                .stream()
+                .map(
+                        memory ->
+                                toBrowseResponse(
+                                        memory,
+                                        assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(
+                                                memory.getId())))
                 .toList();
     }
 
-    public List<MemoryResponse> latest(Long collectionId, Long externalAlbumId, RequestActor actor) {
+    public List<MemoryResponse> latest(
+            Long collectionId, Long externalAlbumId, RequestActor actor) {
         collectionAccess.requireView(collectionId, actor);
-        Long albumId = externalAlbumId == null ? null : externalAlbumId == AlbumService.NO_ALBUM_ID
-                ? albums.noAlbumId(collectionId) : externalAlbumId;
-        List<MemoryRepository.MemoryLatestProjection> latest = memoryRepository.findLatestPreviewItems(collectionId, albumId);
+        Long albumId =
+                externalAlbumId == null
+                        ? null
+                        : externalAlbumId == AlbumService.NO_ALBUM_ID
+                                ? albums.noAlbumId(collectionId)
+                                : externalAlbumId;
+        List<MemoryRepository.MemoryLatestProjection> latest =
+                memoryRepository.findLatestPreviewItems(collectionId, albumId);
         if (latest.isEmpty()) return List.of();
-        List<Long> memoryIds = latest.stream().map(MemoryRepository.MemoryLatestProjection::getMemoryId).toList();
-        Map<Long, MemoryAssetRepository.MemoryPreviewAssetProjection> previews = new LinkedHashMap<>();
-        for (MemoryAssetRepository.MemoryPreviewAssetProjection preview : assetRepository.findFirstReadyPreviewByMemoryIds(memoryIds)) {
+        List<Long> memoryIds =
+                latest.stream().map(MemoryRepository.MemoryLatestProjection::getMemoryId).toList();
+        Map<Long, MemoryAssetRepository.MemoryPreviewAssetProjection> previews =
+                new LinkedHashMap<>();
+        for (MemoryAssetRepository.MemoryPreviewAssetProjection preview :
+                assetRepository.findFirstReadyPreviewByMemoryIds(memoryIds)) {
             previews.put(preview.getMemoryId(), preview);
         }
         Map<Long, List<Long>> albumIds = externalAlbumIds(memoryIds);
-        return latest.stream().map(memory -> new MemoryResponse(memory.getMemoryId(),
-                albumIds.getOrDefault(memory.getMemoryId(), List.of()), memory.getTitle(), memory.getDescription(),
-                memory.getCreatedByEmail(), memory.getCreatedAt(), previewAsset(previews.get(memory.getMemoryId())))).toList();
+        return latest.stream()
+                .map(
+                        memory ->
+                                new MemoryResponse(
+                                        memory.getMemoryId(),
+                                        albumIds.getOrDefault(memory.getMemoryId(), List.of()),
+                                        memory.getTitle(),
+                                        memory.getDescription(),
+                                        memory.getCreatedByEmail(),
+                                        memory.getCreatedAt(),
+                                        previewAsset(previews.get(memory.getMemoryId()))))
+                .toList();
     }
 
     public List<MemoryResponse> latest(Long collectionId, RequestActor actor) {
         return latest(collectionId, null, actor);
     }
 
-    public MemoryResponse get(Long collectionId, Long memoryId, String selectedAssetId, RequestActor actor) {
+    public MemoryResponse get(
+            Long collectionId, Long memoryId, String selectedAssetId, RequestActor actor) {
         collectionAccess.requireView(collectionId, actor);
         Memory memory = memoryInCollection(collectionId, memoryId);
-        return toFocusedResponse(memory, assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memoryId), selectedAssetId);
+        return toFocusedResponse(
+                memory,
+                assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memoryId),
+                selectedAssetId);
     }
 
     public MemoryResponse get(Long collectionId, Long memoryId, RequestActor actor) {
         return get(collectionId, memoryId, null, actor);
     }
 
-    public MemoryPreviewChunkResponse previews(Long collectionId, Long externalAlbumId, MemoryPreviewMediaType mediaType,
-            String cursor, int requestedSize, RequestActor actor) {
+    public MemoryPreviewChunkResponse previews(
+            Long collectionId,
+            Long externalAlbumId,
+            MemoryPreviewMediaType mediaType,
+            String cursor,
+            int requestedSize,
+            RequestActor actor) {
         collectionAccess.requireView(collectionId, actor);
         int chunkSize = Math.min(Math.max(1, requestedSize), maxPreviewFeedSize);
-        PreviewCursor decodedCursor = cursor == null || cursor.isBlank() ? null : PreviewCursor.decode(cursor);
-        Long albumId = externalAlbumId == null ? null : externalAlbumId == AlbumService.NO_ALBUM_ID
-                ? albums.noAlbumId(collectionId) : externalAlbumId;
-        String mediaPrefix = mediaType == null || mediaType == MemoryPreviewMediaType.ALL ? null
-                : mediaType == MemoryPreviewMediaType.IMAGE ? "image/" : "video/";
-        List<MemoryRepository.MemoryPreviewProjection> loaded = memoryRepository.findPreviewItems(collectionId, albumId,
-                mediaPrefix, decodedCursor != null, decodedCursor == null ? Instant.EPOCH : decodedCursor.createdAt(),
-                decodedCursor == null ? 0L : decodedCursor.memoryId(),
-                decodedCursor == null ? Instant.EPOCH : decodedCursor.assetCreatedAt(),
-                decodedCursor == null ? "" : decodedCursor.assetId(), chunkSize + 1);
+        PreviewCursor decodedCursor =
+                cursor == null || cursor.isBlank() ? null : PreviewCursor.decode(cursor);
+        Long albumId =
+                externalAlbumId == null
+                        ? null
+                        : externalAlbumId == AlbumService.NO_ALBUM_ID
+                                ? albums.noAlbumId(collectionId)
+                                : externalAlbumId;
+        String mediaPrefix =
+                mediaType == null || mediaType == MemoryPreviewMediaType.ALL
+                        ? null
+                        : mediaType == MemoryPreviewMediaType.IMAGE ? "image/" : "video/";
+        List<MemoryRepository.MemoryPreviewProjection> loaded =
+                memoryRepository.findPreviewItems(
+                        collectionId,
+                        albumId,
+                        mediaPrefix,
+                        decodedCursor != null,
+                        decodedCursor == null ? Instant.EPOCH : decodedCursor.createdAt(),
+                        decodedCursor == null ? 0L : decodedCursor.memoryId(),
+                        decodedCursor == null ? Instant.EPOCH : decodedCursor.assetCreatedAt(),
+                        decodedCursor == null ? "" : decodedCursor.assetId(),
+                        chunkSize + 1);
         boolean hasMore = loaded.size() > chunkSize;
-        List<MemoryRepository.MemoryPreviewProjection> page = hasMore ? loaded.subList(0, chunkSize) : loaded;
-        Map<Long, List<Long>> albumIds = externalAlbumIds(
-                page.stream().map(MemoryRepository.MemoryPreviewProjection::getMemoryId).distinct().toList());
-        List<MemoryPreviewItemResponse> items = page.stream().map(item -> new MemoryPreviewItemResponse(
-                new MemoryResponse(item.getMemoryId(), albumIds.getOrDefault(item.getMemoryId(), List.of()), item.getTitle(),
-                        item.getDescription(), item.getCreatedByEmail(), item.getCreatedAt(), previewAsset(item)),
-                item.getAssetId())).toList();
-        long totalItems = memoryRepository.countReadyPreviewItems(collectionId, albumId, mediaPrefix)
-                + memoryRepository.countTextOnlyPreviewItems(collectionId, albumId, mediaPrefix);
+        List<MemoryRepository.MemoryPreviewProjection> page =
+                hasMore ? loaded.subList(0, chunkSize) : loaded;
+        Map<Long, List<Long>> albumIds =
+                externalAlbumIds(
+                        page.stream()
+                                .map(MemoryRepository.MemoryPreviewProjection::getMemoryId)
+                                .distinct()
+                                .toList());
+        List<MemoryPreviewItemResponse> items =
+                page.stream()
+                        .map(
+                                item ->
+                                        new MemoryPreviewItemResponse(
+                                                new MemoryResponse(
+                                                        item.getMemoryId(),
+                                                        albumIds.getOrDefault(
+                                                                item.getMemoryId(), List.of()),
+                                                        item.getTitle(),
+                                                        item.getDescription(),
+                                                        item.getCreatedByEmail(),
+                                                        item.getCreatedAt(),
+                                                        previewAsset(item)),
+                                                item.getAssetId()))
+                        .toList();
+        long totalItems =
+                memoryRepository.countReadyPreviewItems(collectionId, albumId, mediaPrefix)
+                        + memoryRepository.countTextOnlyPreviewItems(
+                                collectionId, albumId, mediaPrefix);
         String nextCursor = hasMore ? PreviewCursor.from(page.getLast()).encode() : null;
         return new MemoryPreviewChunkResponse(items, nextCursor, hasMore, totalItems);
     }
 
     public List<Long> selectionIds(Long collectionId, Long externalAlbumId, RequestActor actor) {
         collectionAccess.requireView(collectionId, actor);
-        if (externalAlbumId == null) return memoryRepository.findActiveIdsByCollection(collectionId);
-        Long albumId = externalAlbumId == AlbumService.NO_ALBUM_ID ? albums.noAlbumId(collectionId) : externalAlbumId;
+        if (externalAlbumId == null)
+            return memoryRepository.findActiveIdsByCollection(collectionId);
+        Long albumId =
+                externalAlbumId == AlbumService.NO_ALBUM_ID
+                        ? albums.noAlbumId(collectionId)
+                        : externalAlbumId;
         return memoryRepository.findActiveIdsByCollectionAndAlbum(collectionId, albumId);
     }
 
     public List<DeletedMemoryResponse> listDeleted(Long collectionId, RequestActor actor) {
         collectionAccess.requireContribute(collectionId, actor);
-        return memoryRepository.findAllByCollectionIdAndDeletedAtIsNotNullOrderByDeletedAtDesc(collectionId).stream()
-                .map(memory -> toDeletedResponse(memory,
-                        assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memory.getId())))
+        return memoryRepository
+                .findAllByCollectionIdAndDeletedAtIsNotNullOrderByDeletedAtDesc(collectionId)
+                .stream()
+                .map(
+                        memory ->
+                                toDeletedResponse(
+                                        memory,
+                                        assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(
+                                                memory.getId())))
                 .toList();
     }
 
     @Transactional
-    public MemoryResponse update(Long collectionId, Long memoryId, String title, String description, RequestActor actor) {
+    public MemoryResponse update(
+            Long collectionId,
+            Long memoryId,
+            String title,
+            String description,
+            RequestActor actor) {
         collectionAccess.requireContribute(collectionId, actor);
         Memory memory = memoryInCollection(collectionId, memoryId);
         memory.updateDetails(title, description);
         Memory updated = memoryRepository.save(memory);
-        return toBrowseResponse(updated, assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memoryId));
+        return toBrowseResponse(
+                updated, assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memoryId));
     }
 
     @Transactional
-    public MemoryResponse updateAlbumMembership(Long collectionId, Long memoryId, Long targetAlbumId,
-            AlbumMembershipOperation operation, RequestActor actor) {
+    public MemoryResponse updateAlbumMembership(
+            Long collectionId,
+            Long memoryId,
+            Long targetAlbumId,
+            AlbumMembershipOperation operation,
+            RequestActor actor) {
         collectionAccess.requireContribute(collectionId, actor);
         Memory memory = memoryInCollection(collectionId, memoryId);
         Long target = albums.requireInCollection(collectionId, targetAlbumId, actor);
@@ -193,61 +352,102 @@ public class MemoryService {
             }
             case REMOVE_FROM_ALBUM -> {
                 if (target.equals(noAlbum) || !memberships.remove(target)) {
-                    throw new InvalidAlbumMembershipException("Memory is not assigned to this album");
+                    throw new InvalidAlbumMembershipException(
+                            "Memory is not assigned to this album");
                 }
                 if (memberships.isEmpty()) memberships.add(noAlbum);
             }
         }
 
         memory.replaceAlbumIds(memberships);
-        return toBrowseResponse(memoryRepository.save(memory), assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memoryId));
+        return toBrowseResponse(
+                memoryRepository.save(memory),
+                assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memoryId));
     }
 
-    public UploadUrlResponse initiateUpload(Long collectionId, Long memoryId, String filename, String contentType, long sizeBytes,
+    public UploadUrlResponse initiateUpload(
+            Long collectionId,
+            Long memoryId,
+            String filename,
+            String contentType,
+            long sizeBytes,
             RequestActor actor) {
         collectionAccess.requireContribute(collectionId, actor);
         Memory memory = memoryInCollection(collectionId, memoryId);
         ensureSupportedMedia(contentType, sizeBytes);
-        MemoryAsset asset = assetRepository.save(new MemoryAsset(memory.getId(), filename, contentType, sizeBytes));
+        MemoryAsset asset =
+                assetRepository.save(
+                        new MemoryAsset(memory.getId(), filename, contentType, sizeBytes));
         Instant issuedAt = Instant.now();
-        String path = "/api/collections/" + collectionId + "/memories/" + memoryId + "/assets/" + asset.getId() + "/upload";
-        return new UploadUrlResponse(asset.getId(), path, "PUT", issuedAt.plusSeconds(urlExpirySeconds));
+        String path =
+                "/api/collections/"
+                        + collectionId
+                        + "/memories/"
+                        + memoryId
+                        + "/assets/"
+                        + asset.getId()
+                        + "/upload";
+        return new UploadUrlResponse(
+                asset.getId(), path, "PUT", issuedAt.plusSeconds(urlExpirySeconds));
     }
 
     @Transactional
-    public void upload(Long collectionId, Long memoryId, String assetId, long contentLength, InputStream input,
-            RequestActor actor) throws IOException {
+    public void upload(
+            Long collectionId,
+            Long memoryId,
+            String assetId,
+            long contentLength,
+            InputStream input,
+            RequestActor actor)
+            throws IOException {
         collectionAccess.requireContribute(collectionId, actor);
-        memoryInCollection(collectionId, memoryId);
+        requireUploadTarget(collectionId, memoryId);
         if (!uploadSlots.tryAcquire()) throw new UploadCapacityException();
         try {
-            MemoryAsset asset = assetRepository.lockByIdAndMemoryId(assetId, memoryId).orElseThrow(MemoryAssetNotFoundException::new);
+            MemoryAsset asset =
+                    assetRepository
+                            .lockByIdAndMemoryId(assetId, memoryId)
+                            .orElseThrow(MemoryAssetNotFoundException::new);
             if (asset.getStatus() != MemoryAssetStatus.PENDING_UPLOAD) {
                 throw new InvalidAssetStateException("Media has already been uploaded");
             }
-            if (contentLength != asset.getExpectedSizeBytes() || contentLength <= 0 || contentLength > maxUploadBytes) {
-                throw new InvalidAssetStateException("Upload length does not match the expected size");
+            if (contentLength != asset.getExpectedSizeBytes()
+                    || contentLength <= 0
+                    || contentLength > maxUploadBytes) {
+                throw new InvalidAssetStateException(
+                        "Upload length does not match the expected size");
             }
             String finalKey = asset.getObjectKey() + ".ready-" + UUID.randomUUID();
             BoundedUploadStream bounded = new BoundedUploadStream(input, contentLength);
             try {
                 mediaStorage.put(finalKey, bounded, contentLength, asset.getContentType());
                 if (bounded.remaining != 0 || input.read() != -1) {
-                    throw new InvalidAssetStateException("Upload body does not match the expected size");
+                    throw new InvalidAssetStateException(
+                            "Upload body does not match the expected size");
                 }
                 asset.setObjectKey(finalKey);
                 asset.markReady(contentLength, asset.getContentType());
                 assetRepository.save(asset);
             } catch (RuntimeException | IOException exception) {
-                try { mediaStorage.delete(finalKey); } catch (RuntimeException cleanupFailure) { exception.addSuppressed(cleanupFailure); }
+                try {
+                    mediaStorage.delete(finalKey);
+                } catch (RuntimeException cleanupFailure) {
+                    exception.addSuppressed(cleanupFailure);
+                }
                 throw exception;
             }
             if (previews != null) {
-                if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-                    org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                            new org.springframework.transaction.support.TransactionSynchronization() {
-                                @Override public void afterCommit() { previews.enqueue(asset.getId()); }
-                            });
+                if (org.springframework.transaction.support.TransactionSynchronizationManager
+                        .isSynchronizationActive()) {
+                    org.springframework.transaction.support.TransactionSynchronizationManager
+                            .registerSynchronization(
+                                    new org.springframework.transaction.support
+                                            .TransactionSynchronization() {
+                                        @Override
+                                        public void afterCommit() {
+                                            previews.enqueue(asset.getId());
+                                        }
+                                    });
                 } else {
                     previews.enqueue(asset.getId());
                 }
@@ -259,16 +459,25 @@ public class MemoryService {
 
     private static final class BoundedUploadStream extends FilterInputStream {
         private long remaining;
-        private final long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(30);
-        private BoundedUploadStream(InputStream input, long size) { super(input); this.remaining = size; }
-        @Override public int read() throws IOException {
+        private final long deadline =
+                System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(30);
+
+        private BoundedUploadStream(InputStream input, long size) {
+            super(input);
+            this.remaining = size;
+        }
+
+        @Override
+        public int read() throws IOException {
             checkDeadline();
             if (remaining == 0) return -1;
             int value = in.read();
             if (value != -1) remaining--;
             return value;
         }
-        @Override public int read(byte[] bytes, int offset, int length) throws IOException {
+
+        @Override
+        public int read(byte[] bytes, int offset, int length) throws IOException {
             checkDeadline();
             if (length == 0) return 0;
             if (remaining == 0) return -1;
@@ -276,41 +485,64 @@ public class MemoryService {
             if (count > 0) remaining -= count;
             return count;
         }
+
         private void checkDeadline() throws IOException {
-            if (System.nanoTime() - deadline >= 0) throw new IOException("Upload exceeded the allowed time");
+            if (System.nanoTime() - deadline >= 0)
+                throw new IOException("Upload exceeded the allowed time");
         }
     }
 
-    public MemoryAssetResponse completeUpload(Long collectionId, Long memoryId, String assetId, RequestActor actor) {
+    public MemoryAssetResponse completeUpload(
+            Long collectionId, Long memoryId, String assetId, RequestActor actor) {
         collectionAccess.requireContribute(collectionId, actor);
-        memoryInCollection(collectionId, memoryId);
-        MemoryAsset asset = assetRepository.findByIdAndMemoryId(assetId, memoryId).orElseThrow(MemoryAssetNotFoundException::new);
+        requireUploadTarget(collectionId, memoryId);
+        MemoryAsset asset =
+                assetRepository
+                        .findByIdAndMemoryId(assetId, memoryId)
+                        .orElseThrow(MemoryAssetNotFoundException::new);
         if (asset.getStatus() == MemoryAssetStatus.READY) {
             return toBrowseAssetResponse(asset);
         }
         throw new InvalidAssetStateException("Media upload has not completed");
     }
 
-    public DownloadUrlResponse downloadUrl(Long collectionId, Long memoryId, String assetId, RequestActor actor) {
+    public DownloadUrlResponse downloadUrl(
+            Long collectionId, Long memoryId, String assetId, RequestActor actor) {
         collectionAccess.requireView(collectionId, actor);
         memoryInCollection(collectionId, memoryId);
-        MemoryAsset asset = assetRepository.findByIdAndMemoryId(assetId, memoryId).orElseThrow(MemoryAssetNotFoundException::new);
+        MemoryAsset asset =
+                assetRepository
+                        .findByIdAndMemoryId(assetId, memoryId)
+                        .orElseThrow(MemoryAssetNotFoundException::new);
         if (asset.getStatus() != MemoryAssetStatus.READY) {
             throw new InvalidAssetStateException("Media is not ready to download");
         }
         Instant issuedAt = Instant.now();
-        return new DownloadUrlResponse(mediaStorage.createDownloadUrl(asset.getObjectKey(), asset.getOriginalFilename()),
+        return new DownloadUrlResponse(
+                mediaStorage.createDownloadUrl(asset.getObjectKey(), asset.getOriginalFilename()),
                 issuedAt.plusSeconds(urlExpirySeconds));
     }
 
-    public List<ArchiveAsset> archiveAssets(Long collectionId, List<Long> memoryIds, RequestActor actor) {
+    public List<ArchiveAsset> archiveAssets(
+            Long collectionId, List<Long> memoryIds, RequestActor actor) {
         collectionAccess.requireView(collectionId, actor);
-        List<ArchiveAsset> assets = new LinkedHashSet<>(memoryIds).stream()
-                .map(memoryId -> memoryInCollection(collectionId, memoryId))
-                .flatMap(memory -> assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memory.getId()).stream())
-                .filter(asset -> asset.getStatus() == MemoryAssetStatus.READY)
-                .map(asset -> new ArchiveAsset(asset.getObjectKey(), asset.getOriginalFilename()))
-                .toList();
+        List<ArchiveAsset> assets =
+                new LinkedHashSet<>(memoryIds)
+                        .stream()
+                                .map(memoryId -> memoryInCollection(collectionId, memoryId))
+                                .flatMap(
+                                        memory ->
+                                                assetRepository
+                                                        .findAllByMemoryIdOrderByCreatedAtAsc(
+                                                                memory.getId())
+                                                        .stream())
+                                .filter(asset -> asset.getStatus() == MemoryAssetStatus.READY)
+                                .map(
+                                        asset ->
+                                                new ArchiveAsset(
+                                                        asset.getObjectKey(),
+                                                        asset.getOriginalFilename()))
+                                .toList();
         if (assets.isEmpty()) {
             throw new InvalidAssetStateException("No selected media is ready to download");
         }
@@ -322,7 +554,11 @@ public class MemoryService {
             archive.setLevel(Deflater.NO_COMPRESSION);
             int index = 1;
             for (ArchiveAsset asset : assets) {
-                archive.putNextEntry(new ZipEntry(String.format("%03d-%s", index++, safeArchiveFilename(asset.filename()))));
+                archive.putNextEntry(
+                        new ZipEntry(
+                                String.format(
+                                        "%03d-%s",
+                                        index++, safeArchiveFilename(asset.filename()))));
                 try (InputStream media = mediaStorage.open(asset.objectKey())) {
                     media.transferTo(archive);
                 }
@@ -336,7 +572,10 @@ public class MemoryService {
         collectionAccess.requireContribute(collectionId, actor);
         Memory memory = memoryInCollection(collectionId, memoryId);
         Instant deletedAt = Instant.now();
-        memory.moveToDeleted(actor.email(), deletedAt, deletedAt.plus(DELETED_MEMORY_RETENTION_DAYS, ChronoUnit.DAYS));
+        memory.moveToDeleted(
+                actor.email(),
+                deletedAt,
+                deletedAt.plus(DELETED_MEMORY_RETENTION_DAYS, ChronoUnit.DAYS));
         memoryRepository.save(memory);
     }
 
@@ -351,7 +590,8 @@ public class MemoryService {
             memory.replaceAlbumIds(Set.of(albums.noAlbumId(collectionId)));
         }
         memory.restore();
-        return toBrowseResponse(memoryRepository.save(memory),
+        return toBrowseResponse(
+                memoryRepository.save(memory),
                 assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memoryId));
     }
 
@@ -363,8 +603,10 @@ public class MemoryService {
 
     @Transactional
     public void purgeExpired(Long memoryId, Instant cleanupTime) {
-        Memory memory = memoryRepository.findByIdAndDeletedAtIsNotNull(memoryId)
-                .orElseThrow(MemoryNotFoundException::new);
+        Memory memory =
+                memoryRepository
+                        .findByIdAndDeletedAtIsNotNull(memoryId)
+                        .orElseThrow(MemoryNotFoundException::new);
         if (memory.getPurgeAt().isAfter(cleanupTime)) {
             return;
         }
@@ -373,13 +615,33 @@ public class MemoryService {
 
     @Transactional
     public void expirePendingUpload(String assetId, Long memoryId, Instant cutoff) {
-        assetRepository.lockByIdAndMemoryId(assetId, memoryId).ifPresent(asset -> {
-            if (asset.getStatus() == MemoryAssetStatus.PENDING_UPLOAD
-                    && asset.getObjectKey().endsWith(MemoryAsset.MANAGED_PENDING_SUFFIX)
-                    && asset.getCreatedAt().isBefore(cutoff)) {
-                assetRepository.delete(asset);
-            }
-        });
+        assetRepository
+                .lockByIdAndMemoryId(assetId, memoryId)
+                .ifPresent(
+                        asset -> {
+                            if (asset.getStatus() != MemoryAssetStatus.PENDING_UPLOAD) return;
+                            if (asset.isInitialDraft() && asset.getCreatedAt().isBefore(cutoff)) {
+                                expireInitialDraft(memoryId, cutoff, asset);
+                            } else if (asset.getObjectKey()
+                                            .endsWith(MemoryAsset.MANAGED_PENDING_SUFFIX)
+                                    && asset.getCreatedAt().isBefore(cutoff)) {
+                                assetRepository.delete(asset);
+                            }
+                        });
+    }
+
+    // The asset lock serializes expiry with PUT. Never delete existing memories or stored objects.
+    private void expireInitialDraft(Long memoryId, Instant cutoff, MemoryAsset asset) {
+        if (asset.getUploadedSizeBytes() != null
+                || asset.getPreviewStatus() != PreviewStatus.NOT_REQUESTED
+                || asset.getPreviewSmallObjectKey() != null
+                || asset.getPreviewMediumObjectKey() != null) return;
+        Memory draft = memoryRepository.lockActiveById(memoryId).orElse(null);
+        if (draft == null || !draft.getCreatedAt().isBefore(cutoff)) return;
+        List<MemoryAsset> assets = assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memoryId);
+        if (assets.size() != 1 || !assets.getFirst().getId().equals(asset.getId())) return;
+        assetRepository.delete(asset);
+        memoryRepository.delete(draft);
     }
 
     private void ensureSupportedMedia(String contentType, long sizeBytes) {
@@ -391,93 +653,203 @@ public class MemoryService {
         }
     }
 
-    private MemoryResponse toFocusedResponse(Memory memory, List<MemoryAsset> assets, String selectedAssetId) {
-        MemoryAsset selected = selectedAssetId == null ? assets.stream()
-                .filter(asset -> asset.getStatus() == MemoryAssetStatus.READY).findFirst().orElse(null)
-                : assets.stream().filter(asset -> selectedAssetId.equals(asset.getId())).findFirst().orElse(null);
-        return new MemoryResponse(memory.getId(), albums.externalIds(memory.getCollectionId(), memory.getAlbumIds()), memory.getTitle(), memory.getDescription(), memory.getCreatedByEmail(),
-                memory.getCreatedAt(), assets.stream().map(asset -> asset == selected && asset.getStatus() == MemoryAssetStatus.READY
-                        ? toFocusedAssetResponse(asset) : toBrowseAssetResponse(asset)).toList());
+    private MemoryResponse toFocusedResponse(
+            Memory memory, List<MemoryAsset> assets, String selectedAssetId) {
+        MemoryAsset selected =
+                selectedAssetId == null
+                        ? assets.stream()
+                                .filter(asset -> asset.getStatus() == MemoryAssetStatus.READY)
+                                .findFirst()
+                                .orElse(null)
+                        : assets.stream()
+                                .filter(asset -> selectedAssetId.equals(asset.getId()))
+                                .findFirst()
+                                .orElse(null);
+        return new MemoryResponse(
+                memory.getId(),
+                albums.externalIds(memory.getCollectionId(), memory.getAlbumIds()),
+                memory.getTitle(),
+                memory.getDescription(),
+                memory.getCreatedByEmail(),
+                memory.getCreatedAt(),
+                assets.stream()
+                        .map(
+                                asset ->
+                                        asset == selected
+                                                        && asset.getStatus()
+                                                                == MemoryAssetStatus.READY
+                                                ? toFocusedAssetResponse(asset)
+                                                : toBrowseAssetResponse(asset))
+                        .toList());
     }
 
     private MemoryResponse toBrowseResponse(Memory memory, List<MemoryAsset> assets) {
-        return new MemoryResponse(memory.getId(), albums.externalIds(memory.getCollectionId(), memory.getAlbumIds()), memory.getTitle(), memory.getDescription(),
-                memory.getCreatedByEmail(), memory.getCreatedAt(), assets.stream().map(this::toBrowseAssetResponse).toList());
+        return new MemoryResponse(
+                memory.getId(),
+                albums.externalIds(memory.getCollectionId(), memory.getAlbumIds()),
+                memory.getTitle(),
+                memory.getDescription(),
+                memory.getCreatedByEmail(),
+                memory.getCreatedAt(),
+                assets.stream().map(this::toBrowseAssetResponse).toList());
     }
 
     private MemoryAssetResponse toFocusedAssetResponse(MemoryAsset asset) {
         Instant issuedAt = Instant.now();
         String viewUrl = mediaStorage.createViewUrl(asset.getObjectKey());
-        PreviewStatus previewStatus = asset.getPreviewStatus() == null ? PreviewStatus.NOT_REQUESTED : asset.getPreviewStatus();
-        String previewUrl = previewStatus == PreviewStatus.READY && asset.getPreviewSmallObjectKey() != null
-                ? mediaStorage.createViewUrl(asset.getPreviewSmallObjectKey()) : null;
-        return new MemoryAssetResponse(asset.getId(), asset.getOriginalFilename(), asset.getContentType(),
-                asset.getUploadedSizeBytes() == null ? asset.getExpectedSizeBytes() : asset.getUploadedSizeBytes(),
-                asset.getStatus(), viewUrl, null, previewUrl, previewStatus,
-                issuedAt.plusSeconds(urlExpirySeconds), previewUrl == null ? null : issuedAt.plusSeconds(urlExpirySeconds));
+        PreviewStatus previewStatus =
+                asset.getPreviewStatus() == null
+                        ? PreviewStatus.NOT_REQUESTED
+                        : asset.getPreviewStatus();
+        String previewUrl =
+                previewStatus == PreviewStatus.READY && asset.getPreviewSmallObjectKey() != null
+                        ? mediaStorage.createViewUrl(asset.getPreviewSmallObjectKey())
+                        : null;
+        return new MemoryAssetResponse(
+                asset.getId(),
+                asset.getOriginalFilename(),
+                asset.getContentType(),
+                asset.getUploadedSizeBytes() == null
+                        ? asset.getExpectedSizeBytes()
+                        : asset.getUploadedSizeBytes(),
+                asset.getStatus(),
+                viewUrl,
+                null,
+                previewUrl,
+                previewStatus,
+                issuedAt.plusSeconds(urlExpirySeconds),
+                previewUrl == null ? null : issuedAt.plusSeconds(urlExpirySeconds));
     }
 
     private MemoryAssetResponse toBrowseAssetResponse(MemoryAsset asset) {
-        PreviewStatus previewStatus = asset.getPreviewStatus() == null ? PreviewStatus.NOT_REQUESTED : asset.getPreviewStatus();
-        String previewUrl = previewStatus == PreviewStatus.READY && asset.getPreviewSmallObjectKey() != null
-                ? mediaStorage.createViewUrl(asset.getPreviewSmallObjectKey()) : null;
-        return new MemoryAssetResponse(asset.getId(), asset.getOriginalFilename(), asset.getContentType(),
-                asset.getUploadedSizeBytes() == null ? asset.getExpectedSizeBytes() : asset.getUploadedSizeBytes(),
-                asset.getStatus(), null, null, previewUrl, previewStatus, null,
+        PreviewStatus previewStatus =
+                asset.getPreviewStatus() == null
+                        ? PreviewStatus.NOT_REQUESTED
+                        : asset.getPreviewStatus();
+        String previewUrl =
+                previewStatus == PreviewStatus.READY && asset.getPreviewSmallObjectKey() != null
+                        ? mediaStorage.createViewUrl(asset.getPreviewSmallObjectKey())
+                        : null;
+        return new MemoryAssetResponse(
+                asset.getId(),
+                asset.getOriginalFilename(),
+                asset.getContentType(),
+                asset.getUploadedSizeBytes() == null
+                        ? asset.getExpectedSizeBytes()
+                        : asset.getUploadedSizeBytes(),
+                asset.getStatus(),
+                null,
+                null,
+                previewUrl,
+                previewStatus,
+                null,
                 previewUrl == null ? null : Instant.now().plusSeconds(urlExpirySeconds));
     }
 
-    private List<MemoryAssetResponse> previewAsset(MemoryAssetRepository.MemoryPreviewAssetProjection asset) {
+    private List<MemoryAssetResponse> previewAsset(
+            MemoryAssetRepository.MemoryPreviewAssetProjection asset) {
         if (asset == null) return List.of();
-        PreviewStatus status = asset.getPreviewStatus() == null ? PreviewStatus.NOT_REQUESTED : PreviewStatus.valueOf(asset.getPreviewStatus());
-        String previewUrl = status == PreviewStatus.READY && asset.getPreviewObjectKey() != null
-                ? mediaStorage.createViewUrl(asset.getPreviewObjectKey()) : null;
-        return List.of(new MemoryAssetResponse(asset.getId(), asset.getFilename(), asset.getContentType(), asset.getSizeBytes(),
-                MemoryAssetStatus.READY, null, null, previewUrl, status, null,
-                previewUrl == null ? null : Instant.now().plusSeconds(urlExpirySeconds)));
+        PreviewStatus status =
+                asset.getPreviewStatus() == null
+                        ? PreviewStatus.NOT_REQUESTED
+                        : PreviewStatus.valueOf(asset.getPreviewStatus());
+        String previewUrl =
+                status == PreviewStatus.READY && asset.getPreviewObjectKey() != null
+                        ? mediaStorage.createViewUrl(asset.getPreviewObjectKey())
+                        : null;
+        return List.of(
+                new MemoryAssetResponse(
+                        asset.getId(),
+                        asset.getFilename(),
+                        asset.getContentType(),
+                        asset.getSizeBytes(),
+                        MemoryAssetStatus.READY,
+                        null,
+                        null,
+                        previewUrl,
+                        status,
+                        null,
+                        previewUrl == null ? null : Instant.now().plusSeconds(urlExpirySeconds)));
     }
 
     private List<MemoryAssetResponse> previewAsset(MemoryRepository.MemoryPreviewProjection asset) {
         if (asset.getAssetId() == null) return List.of();
-        PreviewStatus status = asset.getPreviewStatus() == null ? PreviewStatus.NOT_REQUESTED : PreviewStatus.valueOf(asset.getPreviewStatus());
-        String previewUrl = status == PreviewStatus.READY && asset.getPreviewObjectKey() != null
-                ? mediaStorage.createViewUrl(asset.getPreviewObjectKey()) : null;
-        return List.of(new MemoryAssetResponse(asset.getAssetId(), asset.getFilename(), asset.getContentType(), asset.getSizeBytes(),
-                MemoryAssetStatus.READY, null, null, previewUrl, status, null,
-                previewUrl == null ? null : Instant.now().plusSeconds(urlExpirySeconds)));
+        PreviewStatus status =
+                asset.getPreviewStatus() == null
+                        ? PreviewStatus.NOT_REQUESTED
+                        : PreviewStatus.valueOf(asset.getPreviewStatus());
+        String previewUrl =
+                status == PreviewStatus.READY && asset.getPreviewObjectKey() != null
+                        ? mediaStorage.createViewUrl(asset.getPreviewObjectKey())
+                        : null;
+        return List.of(
+                new MemoryAssetResponse(
+                        asset.getAssetId(),
+                        asset.getFilename(),
+                        asset.getContentType(),
+                        asset.getSizeBytes(),
+                        MemoryAssetStatus.READY,
+                        null,
+                        null,
+                        previewUrl,
+                        status,
+                        null,
+                        previewUrl == null ? null : Instant.now().plusSeconds(urlExpirySeconds)));
     }
 
     private Map<Long, List<Long>> externalAlbumIds(List<Long> memoryIds) {
         if (memoryIds.isEmpty()) return Map.of();
         Map<Long, List<Long>> result = new LinkedHashMap<>();
         for (Long memoryId : memoryIds) result.put(memoryId, new ArrayList<>());
-        for (MemoryRepository.MemoryAlbumMembershipProjection membership : memoryRepository.findAlbumMembershipsByMemoryIds(memoryIds)) {
+        for (MemoryRepository.MemoryAlbumMembershipProjection membership :
+                memoryRepository.findAlbumMembershipsByMemoryIds(memoryIds)) {
             result.computeIfAbsent(membership.getMemoryId(), ignored -> new ArrayList<>())
-                    .add(membership.getNoAlbum() ? AlbumService.NO_ALBUM_ID : membership.getAlbumId());
+                    .add(
+                            membership.getNoAlbum()
+                                    ? AlbumService.NO_ALBUM_ID
+                                    : membership.getAlbumId());
         }
         result.values().forEach(ids -> ids.sort(Long::compareTo));
         return result;
     }
 
     private DeletedMemoryResponse toDeletedResponse(Memory memory, List<MemoryAsset> assets) {
-        return new DeletedMemoryResponse(memory.getId(),
+        return new DeletedMemoryResponse(
+                memory.getId(),
                 albums.externalIds(memory.getCollectionId(), memory.getAlbumIds()),
-                memory.getTitle(), memory.getDescription(), memory.getCreatedByEmail(), memory.getCreatedAt(),
-                memory.getDeletedByEmail(), memory.getDeletedAt(), memory.getPurgeAt(),
+                memory.getTitle(),
+                memory.getDescription(),
+                memory.getCreatedByEmail(),
+                memory.getCreatedAt(),
+                memory.getDeletedByEmail(),
+                memory.getDeletedAt(),
+                memory.getPurgeAt(),
                 assets.stream().map(this::toBrowseAssetResponse).toList());
     }
 
     private Memory memoryInCollection(Long collectionId, Long memoryId) {
-        Memory memory = memoryRepository.findByIdAndDeletedAtIsNull(memoryId).orElseThrow(MemoryNotFoundException::new);
+        Memory memory =
+                memoryRepository
+                        .findByIdAndDeletedAtIsNull(memoryId)
+                        .orElseThrow(MemoryNotFoundException::new);
         if (!collectionId.equals(memory.getCollectionId())) {
             throw new MemoryNotFoundException();
         }
         return memory;
     }
 
-    private Memory deletedMemoryInCollection(Long collectionId, Long memoryId) {
-        Memory memory = memoryRepository.findByIdAndDeletedAtIsNotNull(memoryId)
+    private void requireUploadTarget(Long collectionId, Long memoryId) {
+        memoryRepository
+                .findUploadTargetByIdAndDeletedAtIsNull(memoryId)
+                .filter(memory -> collectionId.equals(memory.getCollectionId()))
                 .orElseThrow(MemoryNotFoundException::new);
+    }
+
+    private Memory deletedMemoryInCollection(Long collectionId, Long memoryId) {
+        Memory memory =
+                memoryRepository
+                        .findByIdAndDeletedAtIsNotNull(memoryId)
+                        .orElseThrow(MemoryNotFoundException::new);
         if (!collectionId.equals(memory.getCollectionId())) {
             throw new MemoryNotFoundException();
         }
@@ -485,13 +857,18 @@ public class MemoryService {
     }
 
     private void deletePermanently(Memory memory) {
-        List<MemoryAsset> assets = assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memory.getId());
+        List<MemoryAsset> assets =
+                assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(memory.getId());
         for (MemoryAsset asset : assets) {
             mediaStorage.delete(asset.getObjectKey());
-            mediaStorage.delete(asset.getPreviewSmallObjectKey() == null
-                    ? asset.getObjectKey() + ".preview-480.webp" : asset.getPreviewSmallObjectKey());
-            mediaStorage.delete(asset.getPreviewMediumObjectKey() == null
-                    ? asset.getObjectKey() + ".preview-1280.webp" : asset.getPreviewMediumObjectKey());
+            mediaStorage.delete(
+                    asset.getPreviewSmallObjectKey() == null
+                            ? asset.getObjectKey() + ".preview-480.webp"
+                            : asset.getPreviewSmallObjectKey());
+            mediaStorage.delete(
+                    asset.getPreviewMediumObjectKey() == null
+                            ? asset.getObjectKey() + ".preview-1280.webp"
+                            : asset.getPreviewMediumObjectKey());
         }
         assetRepository.deleteAllByMemoryId(memory.getId());
         memoryRepository.delete(memory);
@@ -501,36 +878,59 @@ public class MemoryService {
         return filename.replaceAll("[\\\\/:*?\"<>|\\r\\n]", "_");
     }
 
-    record ArchiveAsset(String objectKey, String filename) { }
+    record ArchiveAsset(String objectKey, String filename) {}
 
-    static class MemoryNotFoundException extends RuntimeException { }
-    static class MemoryAssetNotFoundException extends RuntimeException { }
+    static class MemoryNotFoundException extends RuntimeException {}
+
+    static class MemoryAssetNotFoundException extends RuntimeException {}
+
     static class InvalidAssetStateException extends RuntimeException {
-        InvalidAssetStateException(String message) { super(message); }
+        InvalidAssetStateException(String message) {
+            super(message);
+        }
     }
-    static class UploadCapacityException extends RuntimeException { }
-    static class InvalidAlbumMembershipException extends RuntimeException {
-        InvalidAlbumMembershipException(String message) { super(message); }
-    }
-    static class DeletedMemoryExpiredException extends RuntimeException { }
-    static class InvalidPreviewCursorException extends RuntimeException { }
 
-    private record PreviewCursor(Instant createdAt, long memoryId, Instant assetCreatedAt, String assetId) {
+    static class UploadCapacityException extends RuntimeException {}
+
+    static class InvalidAlbumMembershipException extends RuntimeException {
+        InvalidAlbumMembershipException(String message) {
+            super(message);
+        }
+    }
+
+    static class DeletedMemoryExpiredException extends RuntimeException {}
+
+    static class InvalidPreviewCursorException extends RuntimeException {}
+
+    private record PreviewCursor(
+            Instant createdAt, long memoryId, Instant assetCreatedAt, String assetId) {
         static PreviewCursor from(MemoryRepository.MemoryPreviewProjection item) {
-            return new PreviewCursor(item.getCreatedAt(), item.getMemoryId(), item.getAssetCreatedAt(),
+            return new PreviewCursor(
+                    item.getCreatedAt(),
+                    item.getMemoryId(),
+                    item.getAssetCreatedAt(),
                     item.getAssetId() == null ? "" : item.getAssetId());
         }
 
         String encode() {
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(
-                    (createdAt + "|" + memoryId + "|" + assetCreatedAt + "|" + assetId).getBytes(StandardCharsets.UTF_8));
+            return Base64.getUrlEncoder()
+                    .withoutPadding()
+                    .encodeToString(
+                            (createdAt + "|" + memoryId + "|" + assetCreatedAt + "|" + assetId)
+                                    .getBytes(StandardCharsets.UTF_8));
         }
 
         static PreviewCursor decode(String value) {
             try {
-                String[] fields = new String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8).split("\\|", -1);
+                String[] fields =
+                        new String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8)
+                                .split("\\|", -1);
                 if (fields.length != 4) throw new IllegalArgumentException();
-                return new PreviewCursor(Instant.parse(fields[0]), Long.parseLong(fields[1]), Instant.parse(fields[2]), fields[3]);
+                return new PreviewCursor(
+                        Instant.parse(fields[0]),
+                        Long.parseLong(fields[1]),
+                        Instant.parse(fields[2]),
+                        fields[3]);
             } catch (IllegalArgumentException exception) {
                 throw new InvalidPreviewCursorException();
             }

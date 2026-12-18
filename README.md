@@ -117,13 +117,15 @@ A collection contains albums and memories. Each new memory needs an album ID. Th
 
 ### Media lifecycle
 
-1. The browser creates a memory and requests an asset with filename, MIME type and byte count. The backend accepts images and videos up to 5 GiB by default and records `PENDING_UPLOAD`.
+1. For each file the browser submits the memory details, album, filename, MIME type and byte count together. The backend accepts images and videos up to 5 GiB by default. It creates a draft and its first `PENDING_UPLOAD` asset in one transaction. Text-only memories use the ordinary creation endpoint.
 2. The browser sends an authenticated `PUT` to the API upload path with exactly that `Content-Length`. Chunked transfer encoding is rejected. The backend streams to a new server-generated key and marks the asset `READY`. Three uploads can run per backend instance. Completion checks the resulting state.
 3. After commit, FFmpeg workers generate private 480 px and 1280 px WebP previews or video posters. Browsing uses small previews. Opening a memory requests an original. Missing previews do not prevent access to originals.
 4. After checking access, the backend signs reads for the matching configured host. Links last 15 minutes by default. The gateway removes only `/signed-media/gugum` before Silo validates the signature. ZIP downloads stream through the backend.
 5. Deleting a memory hides it for seven days and retains its memberships. Contributors can restore it before expiry or permanently remove it. Hourly cleanup purges expired memories. Permanent deletion removes known objects before their metadata.
 
-Hourly cleanup also removes managed pending records older than 24 hours. Legacy pending records are preserved. Reliable orphan-object reconciliation, retry and cancellation are [planned](docs/backlog.md).
+The browser uploads up to two files at a time. If a request fails, let outstanding transfers finish and retry in the same dialog. The browser reuses acknowledged IDs and skips completed files. Closing the dialog or reloading the page loses this retry state. The dialog lists files rejected for invalid media or size separately.
+
+The new draft stays hidden until the file is ready. An existing text memory remains visible while an attachment is pending. Hourly cleanup checks pending records older than 24 hours under lock. Only an unfinished draft created by the combined endpoint with its sole matching pending asset qualifies for draft removal. The separate asset endpoint retains its existing metadata cleanup. Legacy pending records are preserved. This cleanup never deletes stored objects. Durable retries and orphan-object reconciliation are [planned](docs/backlog.md).
 
 ## API overview
 
@@ -136,6 +138,7 @@ Paths below are relative to `/api` locally or `/gugum/api` through the gateway. 
 | `/collections`, `C/access/users`, `C/access/roles` | List or create collections. Managers can add grants and DELETE `C/access/{grantId}`. Use `C/eligible-users` for platform sharing. |
 | `C/albums`, `C/albums/summaries` | List or create albums and page through summaries |
 | `C/memories` | POST a memory or GET the list |
+| `C/memories/uploads` | POST memory details and first asset metadata together. Returns `memoryId` and `assetId` for upload and completion. |
 | `C/memories/latest`, `C/memories/selection` | Fetch the latest five or all active IDs, optionally filtered by album |
 | `C/memories/previews` | Browse by cursor, album and media type. Pages default to 36 items, maximum 60. |
 | `M`, `M/album-memberships` | GET details, PATCH details, DELETE to trash, or POST membership changes |

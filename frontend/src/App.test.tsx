@@ -153,7 +153,7 @@ it('clears navigation and cached content when a different member signs in', asyn
   await user.type(screen.getByLabelText('Електронна пошта'), another.email);
   await user.type(screen.getByLabelText('Пароль'), 'test-value');
   await user.click(screen.getByRole('button', { name: 'Увійти' }));
-  await screen.findByText('У вибраному альбомі ще немає спогадів.');
+  await screen.findByText('У колекції ще немає спогадів.');
   expect(screen.queryByText(first.title)).toBeNull();
   expect(vi.mocked(api.listAlbumSummaries).mock.calls[0]?.[0]).toBe(another.accessToken);
 });
@@ -444,6 +444,17 @@ it('removes deleted content on a delayed downgrade to view-only access', async (
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+it('opens the account menu at its last item with ArrowUp and restores focus on Escape', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  const account = await screen.findByRole('button', { name: 'Обліковий запис' });
+  account.focus();
+  await user.keyboard('{ArrowUp}');
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Вийти' }));
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(account);
+});
+
 it('switches collections by keyboard, applies permissions and keeps creation reachable', async () => {
   const user = userEvent.setup();
   vi.mocked(api.listCollections).mockResolvedValue([
@@ -465,6 +476,61 @@ it('switches collections by keyboard, applies permissions and keeps creation rea
   await user.click(screen.getByRole('menuitem', { name: 'Створити колекцію' }));
   expect(screen.getByRole('dialog', { name: 'Нова колекція' })).toBeTruthy();
 });
+
+it('clears the previous media filter when switching collections', async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.listCollections).mockResolvedValue([collection, familyFallback]);
+  render(<App />);
+  await user.click(await screen.findByRole('tab', { name: 'Усі спогади' }));
+  await user.click(screen.getByRole('button', { name: 'Тип медіа · Усі типи' }));
+  await user.click(screen.getByRole('menuitemradio', { name: 'Відео' }));
+  await user.click(screen.getByRole('button', { name: 'Змінити колекцію · Подорож' }));
+  await user.click(screen.getByRole('menuitemradio', { name: /Сімейні спогади/ }));
+  await user.click(screen.getByRole('tab', { name: 'Усі спогади' }));
+  expect(screen.getByRole('button', { name: 'Тип медіа · Усі типи' })).toBeTruthy();
+});
+
+it.each([true, false])(
+  'reveals the chosen upload destination after saving (album selected %s)',
+  async (selected) => {
+    const other = { ...beach, id: 12, name: 'Літо' };
+    vi.spyOn(api, 'listAlbums').mockResolvedValue([beach, other]);
+    vi.spyOn(api, 'createMemory').mockResolvedValue(first);
+    if (selected) {
+      vi.mocked(api.listAlbumSummaries).mockResolvedValue({
+        items: [beach, other],
+        totalItems: 2,
+        page: 0,
+        size: 4,
+        hasMore: false,
+      });
+    }
+    const { user } = openPeople(true, (path) =>
+      Response.json(
+        path.includes('/face-reviews') ? { items: [], total: 0, hasMore: false } : people,
+      ),
+    );
+    if (selected) {
+      await user.click(await screen.findByText(beach.name));
+    }
+    await user.click(await screen.findByRole('button', { name: /Бабуся Олена/ }));
+    await user.click(screen.getByRole('button', { name: 'Додати спогад' }));
+    await user.selectOptions(await screen.findByLabelText('Альбом'), other.name);
+    await user.type(screen.getByLabelText('Назва спогаду'), 'Море');
+    await user.click(screen.getByRole('button', { name: 'Зберегти спогад' }));
+    expect(screen.getByRole('button', { name: 'Тип медіа · Усі типи' })).toBeTruthy();
+    expect(api.listMemoryPreviews).toHaveBeenLastCalledWith(
+      session.accessToken,
+      collection.id,
+      expect.objectContaining({
+        mediaType: 'ALL',
+        albumId: selected ? other.id : undefined,
+        personId: undefined,
+      }),
+      expect.any(AbortSignal),
+    );
+  },
+);
 
 it('updates the media filter and result count by keyboard and closes the menu on Escape', async () => {
   const user = userEvent.setup();
@@ -494,6 +560,28 @@ it('updates the media filter and result count by keyboard and closes the menu on
   await user.keyboard('{Escape}');
   expect(screen.queryByRole('menu')).toBeNull();
   expect(document.activeElement).toBe(filter);
+});
+
+it('distinguishes an empty filter from an empty album and explains whole-album selection', async () => {
+  const user = userEvent.setup();
+  await openCachedCollection();
+  await user.click(screen.getByText(beach.name));
+  await user.click(screen.getByRole('button', { name: 'Тип медіа · Усі типи' }));
+  await user.click(screen.getByRole('menuitemradio', { name: 'Відео' }));
+  expect(await screen.findByText('За цим фільтром відео немає.')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Тип медіа · Відео' }));
+  await user.click(
+    screen.getByRole('menuitem', { name: 'Вибрати весь альбом незалежно від фільтра' }),
+  );
+  expect(await screen.findByText('Вибрано 2')).toBeTruthy();
+  expect(screen.getByText('Вибрано також спогади, яких не видно за цим фільтром.')).toBeTruthy();
+  const download = vi.spyOn(api, 'downloadArchive').mockRejectedValue(new ApiError(409, 'empty'));
+  await user.click(screen.getByRole('button', { name: 'Завантажити файли з вибраних спогадів' }));
+  expect(download).toHaveBeenCalledWith(session.accessToken, collection.id, [1, 2]);
+  expect(
+    await screen.findByText('У вибраних спогадах немає файлів для завантаження.'),
+  ).toBeTruthy();
+  expect(screen.queryByText(/Вибрано також/)).toBeNull();
 });
 
 it('selects the entire album from an empty selection and ignores a late response after leaving', async () => {

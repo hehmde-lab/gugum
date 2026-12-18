@@ -1,6 +1,7 @@
 import { ChangeEvent, Dispatch, SetStateAction, useState } from 'react';
 import { folderPath, readDroppedMedia } from './droppedMedia';
 import { MediaUploadIcon } from './icons';
+import { mediaType } from '../../shared/mediaType';
 
 export type MediaSelection = {
   // No selection allows a text-only memory. An empty selection blocks accidental submission.
@@ -10,7 +11,8 @@ export type MediaSelection = {
 };
 
 export function isMedia(file: File) {
-  return file.type.startsWith('image/') || file.type.startsWith('video/');
+  const type = mediaType(file);
+  return type.startsWith('image/') || type.startsWith('video/');
 }
 
 function folderKey(file: File) {
@@ -130,7 +132,7 @@ export function MediaPicker({
           <input
             className="media-upload-native-input"
             type="file"
-            accept="image/*,video/*"
+            accept="image/*,video/*,.heic,.heif,.mov,.mp4,.m4v"
             multiple
             disabled={disabled}
             onChange={(event) => selectFiles(event, false)}

@@ -9,6 +9,14 @@ import { MemoryGrid } from './MemoryGrid';
 import { FeedActions } from './FeedActions';
 import { FeedTabs } from './FeedTabs';
 
+function emptyMessage(filter: Navigation['mediaTypeFilter'], album?: number) {
+  if (filter === 'IMAGE') return 'За цим фільтром фото немає.';
+  if (filter === 'VIDEO') return 'За цим фільтром відео немає.';
+  return album === undefined
+    ? 'У колекції ще немає спогадів.'
+    : 'У вибраному альбомі ще немає спогадів.';
+}
+
 export function MemoryFeed({
   selected,
   navigation,
@@ -65,6 +73,7 @@ export function MemoryFeed({
     selectedMemoryIds.size === 1
       ? items.find(({ memory }) => selectedMemoryIds.has(memory.id))
       : undefined;
+  const filtered = !latest && mediaTypeFilter !== 'ALL';
   function openSelected() {
     if (!single) return;
     const assetId = selection.getSelectedAssetId(single.memory.id);
@@ -105,8 +114,14 @@ export function MemoryFeed({
           selection={selection}
           canContribute={selected.canContribute}
           album={albumName}
+          filtered={filtered}
           onOpen={single ? openSelected : undefined}
         />
+      )}
+      {filtered && !loadingPreview && !previewHasMore && selection.hasUnshownMemories && (
+        <p className="muted" role="status">
+          Вибрано також спогади, яких не видно за цим фільтром.
+        </p>
       )}
       <div
         id="memory-results"
@@ -130,7 +145,7 @@ export function MemoryFeed({
         ) : (latest ? latestMemories.length : items.length) === 0 ? (
           !error && (
             <p className="empty-state">
-              {person ? 'За цим фільтром фото немає.' : 'У вибраному альбомі ще немає спогадів.'}
+              {emptyMessage(latest ? 'ALL' : mediaTypeFilter, selectedAlbumId)}
             </p>
           )
         ) : latest ? (

@@ -51,7 +51,7 @@ export function Workspace({
     users,
     loadCollections,
     setSelectedCollectionId,
-    setSelectedAlbumId,
+    showSavedMemories,
   } = navigation;
   const { scope, activeDialog, setActiveDialog } = useCollectionDialog(selected);
   const pendingUpload = useRef<AbortController>();
@@ -270,7 +270,7 @@ export function Workspace({
         loadAlbums={loadAlbums}
         revalidateVisibleData={revalidateVisibleData}
         loadMemories={loadMemories}
-        setSelectedAlbumId={setSelectedAlbumId}
+        showSavedMemories={showSavedMemories}
         memoryAlbumChoice={memoryAlbumChoice}
         setMemoryAlbumChoice={setMemoryAlbumChoice}
       />
