@@ -62,7 +62,7 @@ export function CreateDialogs({
     setSaving(true);
     setError(undefined);
     try {
-      await api.createAlbum(session.accessToken, selected.id, standaloneAlbumName, '');
+      await api.createAlbum(session, selected.id, standaloneAlbumName, '');
       clearAlbumCache();
       setStandaloneAlbumName('');
       await loadAlbums(selected.id);

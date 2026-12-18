@@ -27,9 +27,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.session.SessionManagementFilter;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Configuration
@@ -91,9 +91,11 @@ public class PlatformSecurityConfiguration {
                                         .permitAll()
                                         .anyRequest()
                                         .authenticated())
-                .addFilterBefore(
+                // Gateway identity is per request. Treating it as a session login clears the
+                // browser's CSRF cookie while parallel uploads are still using it.
+                .addFilterAfter(
                         new PlatformIdentityFilter(users, origin, bootstrapOwner),
-                        UsernamePasswordAuthenticationFilter.class)
+                        SessionManagementFilter.class)
                 .build();
     }
 
@@ -129,6 +131,14 @@ public class PlatformSecurityConfiguration {
                     && validOptionalEmail(emails)) {
                 List<String> memberships = List.of(groups.get(0).split("\\|", -1));
                 if (memberships.contains("gugum-users")) {
+                    // A batch may outlive the gateway session. The client's expected subject can
+                    // only veto a request, never establish identity or grant access.
+                    List<String> expected =
+                            Collections.list(request.getHeaders("X-Gugum-Upload-Subject"));
+                    if (!expected.isEmpty() && !expected.equals(ids)) {
+                        response.sendError(403);
+                        return;
+                    }
                     try {
                         String subject = ids.getFirst();
                         String email =

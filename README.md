@@ -118,12 +118,16 @@ A collection contains albums and memories. Each new memory needs an album ID. Th
 ### Media lifecycle
 
 1. For each file the browser submits the memory details, album, filename, MIME type and byte count together. The backend accepts images and videos up to 5 GiB by default. It creates a draft and its first `PENDING_UPLOAD` asset in one transaction. Text-only memories use the ordinary creation endpoint.
-2. The browser sends an authenticated `PUT` to the API upload path with exactly that `Content-Length`. Chunked transfer encoding is rejected. The backend streams to a new server-generated key and marks the asset `READY`. Three uploads can run per backend instance. Completion checks the resulting state.
+2. The browser sends an authenticated `PUT` with exactly that `Content-Length`. Chunked transfer encoding is rejected. The backend streams to a new server-generated key and marks the asset `READY`. Three uploads can run per backend instance. HTTP 204 confirms success. If the response is lost, the client checks the asset with `/complete` before resending bytes.
 3. After commit, FFmpeg workers generate private 480 px and 1280 px WebP previews or video posters. Browsing uses small previews. Opening a memory requests an original. Missing previews do not prevent access to originals.
 4. After checking access, the backend signs reads for the matching configured host. Links last 15 minutes by default. The gateway removes only `/signed-media/gugum` before Silo validates the signature. ZIP downloads stream through the backend.
 5. Deleting a memory hides it for seven days and retains its memberships. Contributors can restore it before expiry or permanently remove it. Hourly cleanup purges expired memories. Permanent deletion removes known objects before their metadata.
 
-The browser uploads up to two files at a time. If a request fails, let outstanding transfers finish and retry in the same dialog. The browser reuses acknowledged IDs and skips completed files. Closing the dialog or reloading the page loses this retry state. The dialog lists files rejected for invalid media or size separately.
+The browser uploads up to two files at a time and retries transient failures with a short delay. Before resuming a batch or retrying an HTTP 403, the platform client confirms the same account, contribution rights and a matching CSRF token. It retries a forbidden operation only once.
+
+The platform backend checks the origin, CSRF token, gateway identity and permissions on each write. The client sends the expected account in `X-Gugum-Upload-Subject` when creating an album or upload draft, sending bytes and checking completion. If supplied, this header must match the authenticated UID. Older clients can omit it.
+
+Pause or resume a batch in the same dialog. The client reuses acknowledged IDs, skips completed files and lists rejected files separately. Closing the dialog or reloading the page discards this retry state.
 
 The new draft stays hidden until the file is ready. An existing text memory remains visible while an attachment is pending. Hourly cleanup checks pending records older than 24 hours under lock. Only an unfinished draft created by the combined endpoint with its sole matching pending asset qualifies for draft removal. The separate asset endpoint retains its existing metadata cleanup. Legacy pending records are preserved. This cleanup never deletes stored objects. Durable retries and orphan-object reconciliation are [planned](docs/backlog.md).
 

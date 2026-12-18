@@ -18,8 +18,8 @@ async function openDialog(album: number | 'NEW' = 8) {
     if (url.endsWith('/albums')) return Response.json({ id: 9 });
     if (url.endsWith('/memories/uploads'))
       return Response.json({ memoryId: nextId++, assetId: 'asset' }, { status: 201 });
-    if (init.method === 'PUT' || url.endsWith('/complete'))
-      return new Response(null, { status: 204 });
+    if (init.method === 'PUT') return new Response(null, { status: 204 });
+    if (url.endsWith('/complete')) return Response.json({ id: 'asset', status: 'READY' });
     throw new Error(`Unexpected request: ${url}`);
   });
   vi.stubGlobal('fetch', request);
@@ -77,7 +77,7 @@ it('resumes only unconfirmed work after a partial batch and waits for in-flight 
   });
   const put = vi
     .spyOn(api, 'uploadFile')
-    .mockRejectedValueOnce(new ApiError(503, 'Тимчасова помилка'))
+    .mockRejectedValueOnce(new ApiError(500, 'Тимчасова помилка'))
     .mockReturnValueOnce(pending);
   await user.upload(files, [photoIn('A'), photoIn('B'), photoIn('C')]);
   await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
@@ -97,7 +97,13 @@ it('resumes only unconfirmed work after a partial batch and waits for in-flight 
 
 it('retries only completion after a lost acknowledgement, even when refreshing albums fails', async () => {
   const { user, request, files, props } = await openDialog();
-  const complete = vi.spyOn(api, 'completeUpload').mockRejectedValueOnce(new TypeError('fetch'));
+  request.mockImplementationOnce(async () =>
+    Response.json({ memoryId: 1, assetId: 'asset' }, { status: 201 }),
+  );
+  request.mockRejectedValueOnce(new TypeError('fetch'));
+  const complete = vi
+    .spyOn(api, 'completeUpload')
+    .mockRejectedValueOnce(new ApiError(500, 'Помилка'));
   props.loadAlbums.mockRejectedValue(new ApiError(503, 'Тимчасова помилка'));
   await user.upload(files, photoIn('A'));
   await user.click(screen.getByRole('button', { name: 'Зберегти спогад' }));
@@ -107,6 +113,46 @@ it('retries only completion after a lost acknowledgement, even when refreshing a
   expect(request.mock.calls.filter(([url]) => url.endsWith('/memories/uploads'))).toHaveLength(1);
   expect(request.mock.calls.filter(([, init]) => init.method === 'PUT')).toHaveLength(1);
   expect(props.revalidateVisibleData).toHaveBeenCalledWith(7);
+});
+
+it('pauses dispatch, waits for in-flight files and continues the same batch', async () => {
+  const { user, files, props, rerender } = await openDialog();
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const put = vi.spyOn(api, 'uploadFile').mockReturnValueOnce(pending).mockReturnValueOnce(pending);
+  await user.upload(files, [photoIn('A'), photoIn('B'), photoIn('C')]);
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
+  rerender(<UploadDialog {...props} activeDialog="MEMORY" saving />);
+  await user.click(screen.getByRole('button', { name: 'Призупинити' }));
+  await act(async () => finish());
+  expect(put).toHaveBeenCalledTimes(2);
+  expect(props.setActiveDialog).not.toHaveBeenCalled();
+  rerender(<UploadDialog {...props} activeDialog="MEMORY" />);
+  expect(screen.getByText(/Призупинено/)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Продовжити завантаження' }));
+  await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
+  expect(put.mock.calls.map(([, , id]) => id)).toEqual([1, 2, 3]);
+});
+
+it('expires the session when an in-flight request returns 401 after a pause', async () => {
+  const { user, files, props, rerender } = await openDialog();
+  let fail!: (error: ApiError) => void;
+  const pending = new Promise<void>((_, reject) => {
+    fail = reject;
+  });
+  vi.spyOn(api, 'uploadFile').mockReturnValueOnce(pending);
+  await user.upload(files, photoIn('A'));
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогад' }));
+  rerender(<UploadDialog {...props} activeDialog="MEMORY" saving />);
+  await user.click(screen.getByRole('button', { name: 'Призупинити' }));
+  await act(async () => fail(new ApiError(401, 'Сеанс завершився.', true)));
+  expect(props.handleRequestError).toHaveBeenCalledWith(
+    expect.objectContaining({ status: 401, sessionInvalid: true }),
+    expect.any(String),
+  );
+  expect(props.loadMemories).not.toHaveBeenCalled();
 });
 
 it('reuses a saved album on text-only retry', async () => {
@@ -171,6 +217,8 @@ it.each(['uploadFile', 'completeUpload'] as const)(
   'asks to reselect an expired file at %s without recreating its memory',
   async (method) => {
     const { user, request, files } = await openDialog();
+    if (method === 'completeUpload')
+      vi.spyOn(api, 'uploadFile').mockRejectedValueOnce(new ApiError(409, 'Конфлікт'));
     vi.spyOn(api, method).mockRejectedValueOnce(new ApiError(404, 'Немає'));
     await user.upload(files, photoIn('A'));
     await user.click(screen.getByRole('button', { name: 'Зберегти спогад' }));
@@ -322,7 +370,7 @@ it('creates a separate memory per supported folder file, including duplicate nam
       sizeBytes: file.size,
     });
     expect(calls.find(([url]) => url.endsWith(path + '/asset/upload'))?.[1].body).toBe(file);
-    expect(calls.some(([url]) => url.endsWith(path + '/asset/complete'))).toBe(true);
+    expect(calls.some(([url]) => url.endsWith(path + '/asset/complete'))).toBe(false);
   }
 });
 

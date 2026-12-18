@@ -126,13 +126,20 @@ export class ApiError extends Error {
 }
 
 export async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
+  const response = await requestResponse(path, init, token);
+  return response.status === 204 ? (undefined as T) : (response.json() as Promise<T>);
+}
+
+function csrfCookie() {
+  const cookie = document.cookie.split('; ').find((part) => part.startsWith('XSRF-TOKEN='));
+  return cookie && decodeURIComponent(cookie.slice('XSRF-TOKEN='.length));
+}
+
+async function requestResponse(path: string, init: RequestInit, token?: string) {
   const headers = new Headers(init.headers);
   if (token && !platformAuth) headers.set('Authorization', `Bearer ${token}`);
   if (platformAuth && !['GET', 'HEAD', 'OPTIONS'].includes((init.method ?? 'GET').toUpperCase())) {
-    await ensureCsrf();
-    const cookie = document.cookie.split('; ').find((part) => part.startsWith('XSRF-TOKEN='));
-    if (!cookie) throw new Error('Не вдалося підтвердити безпеку запиту.');
-    headers.set('X-XSRF-TOKEN', decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)));
+    await addCsrfHeader(headers);
   }
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
@@ -159,12 +166,19 @@ export async function request<T>(path: string, init: RequestInit = {}, token?: s
       sessionInvalid,
     );
   }
-  return response.status === 204 ? (undefined as T) : (response.json() as Promise<T>);
+  return response;
 }
 
 let csrfRequest: Promise<void> | undefined;
+async function addCsrfHeader(headers: Headers) {
+  await ensureCsrf();
+  const csrf = csrfCookie();
+  if (!csrf) throw new ApiError(403, 'Не вдалося підтвердити безпеку запиту.');
+  headers.set('X-XSRF-TOKEN', csrf);
+}
+
 async function ensureCsrf() {
-  if (document.cookie.split('; ').some((part) => part.startsWith('XSRF-TOKEN='))) return;
+  if (csrfCookie()) return;
   if (!csrfRequest) {
     csrfRequest = (async () => {
       const response = await fetch(`${apiBaseUrl}/api/auth/csrf`, {
@@ -187,10 +201,7 @@ async function ensureCsrf() {
 async function download(path: string, body: unknown, token: string, filename: string) {
   const headers = new Headers({ 'Content-Type': 'application/json' });
   if (platformAuth) {
-    await ensureCsrf();
-    const cookie = document.cookie.split('; ').find((part) => part.startsWith('XSRF-TOKEN='));
-    if (!cookie) throw new Error('Не вдалося підтвердити безпеку запиту.');
-    headers.set('X-XSRF-TOKEN', decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)));
+    await addCsrfHeader(headers);
   } else headers.set('Authorization', `Bearer ${token}`);
   const response = await fetch(`${apiBaseUrl}${path}`, {
     method: 'POST',
@@ -212,6 +223,14 @@ async function download(path: string, body: unknown, token: string, filename: st
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+// A batch can outlive a sign-in in another tab. The server compares this
+// precondition with the independently authenticated gateway identity.
+function uploadHeaders(session: Session): Record<string, string> {
+  if (!platformAuth) return {};
+  if (!session.subject) throw new ApiError(403, 'Не вдалося підтвердити обліковий запис.');
+  return { 'X-Gugum-Upload-Subject': session.subject };
 }
 
 export const api = {
@@ -254,11 +273,15 @@ export const api = {
       token,
     );
   },
-  createAlbum(token: string, collectionId: number, name: string, description: string) {
+  createAlbum(session: Session, collectionId: number, name: string, description: string) {
     return request<Album>(
       `/api/collections/${collectionId}/albums`,
-      { method: 'POST', body: JSON.stringify({ name, description }) },
-      token,
+      {
+        method: 'POST',
+        headers: uploadHeaders(session),
+        body: JSON.stringify({ name, description }),
+      },
+      session.accessToken,
     );
   },
   createCollection(token: string, name: string, description: string) {
@@ -457,11 +480,15 @@ export const api = {
       token,
     );
   },
-  createMemoryUpload(token: string, collectionId: number, draft: MemoryDraft, file: File) {
+  createMemoryUpload(session: Session, collectionId: number, draft: MemoryDraft, file: File) {
     return request<MemoryUpload>(
       `/api/collections/${collectionId}/memories/uploads`,
-      { method: 'POST', body: JSON.stringify({ ...draft, ...uploadMetadata(file) }) },
-      token,
+      {
+        method: 'POST',
+        headers: uploadHeaders(session),
+        body: JSON.stringify({ ...draft, ...uploadMetadata(file) }),
+      },
+      session.accessToken,
     );
   },
   createUpload(token: string, collectionId: number, memoryId: number, file: File) {
@@ -474,22 +501,43 @@ export const api = {
       token,
     );
   },
-  uploadFile(token: string, collectionId: number, memoryId: number, assetId: string, file: File) {
-    return request<void>(
+  async recheckUploadAccess(session: Session, collectionId: number): Promise<boolean> {
+    if (!platformAuth || !session.subject) return false;
+    const current = await api.currentUser();
+    if (current.subject !== session.subject) return false;
+    const collection = await request<Collection>(`/api/collections/${collectionId}`);
+    if (collection.id !== collectionId || collection.canContribute !== true) return false;
+    // A concurrent tab may have replaced the cookie since the failed write.
+    const csrf = await request<{ token: string }>('/api/auth/csrf');
+    return !!csrf.token && csrf.token === csrfCookie();
+  },
+  async uploadFile(
+    session: Session,
+    collectionId: number,
+    memoryId: number,
+    assetId: string,
+    file: File,
+  ) {
+    const response = await requestResponse(
       `/api/collections/${collectionId}/memories/${memoryId}/assets/${encodeURIComponent(assetId)}/upload`,
       {
         method: 'PUT',
-        headers: { 'Content-Type': mediaType(file) },
+        headers: { ...uploadHeaders(session), 'Content-Type': mediaType(file) },
         body: file,
       },
-      token,
+      session.accessToken,
     );
+    if (response.status !== 204) throw new TypeError('Не вдалося підтвердити завантаження файлу.');
   },
-  completeUpload(token: string, collectionId: number, memoryId: number, assetId: string) {
-    return request(
+  async completeUpload(session: Session, collectionId: number, memoryId: number, assetId: string) {
+    const response = await requestResponse(
       `/api/collections/${collectionId}/memories/${memoryId}/assets/${assetId}/complete`,
-      { method: 'POST' },
-      token,
+      { method: 'POST', headers: uploadHeaders(session) },
+      session.accessToken,
     );
+    const asset: Asset | null = await response.json().catch(() => null);
+    if (asset?.status !== 'READY' || asset.id !== assetId)
+      throw new TypeError('Не вдалося підтвердити збереження файлу.');
+    return asset;
   },
 };

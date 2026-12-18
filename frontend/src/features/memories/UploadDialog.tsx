@@ -28,12 +28,18 @@ function useUploadForm(props: UploadDialogProps) {
   const createdAlbum = useRef<{ name: string; id: number }>();
   const active = useRef<AbortController>();
   const [completed, setCompleted] = useState<number>();
+  const [paused, setPaused] = useState(false);
   useEffect(() => () => active.current?.abort(), []);
+  function pauseUpload() {
+    active.current?.abort();
+    setPaused(true);
+  }
   function reset() {
     batch.current = undefined;
     createdAlbum.current = undefined;
     setSkipped(undefined);
     setCompleted(undefined);
+    setPaused(false);
     setTitle('');
     setDescription('');
     setSelection({});
@@ -62,6 +68,7 @@ function useUploadForm(props: UploadDialogProps) {
       return;
     }
     const request = new AbortController();
+    setPaused(false);
     active.current = request;
     props.setSaving(true);
     setError(undefined);
@@ -69,7 +76,7 @@ function useUploadForm(props: UploadDialogProps) {
     try {
       if (albumId === 'NEW') {
         if (createdAlbum.current?.name !== newAlbumName) {
-          const album = await api.createAlbum(session.accessToken, selected.id, newAlbumName, '');
+          const album = await api.createAlbum(session, selected.id, newAlbumName, '');
           createdAlbum.current = { id: album.id, name: newAlbumName };
         }
         albumId = createdAlbum.current.id;
@@ -90,7 +97,7 @@ function useUploadForm(props: UploadDialogProps) {
         setCompleted((current) => current ?? 0);
         result = await uploadBatch(
           batch.current,
-          session.accessToken,
+          session,
           selected.id,
           { title, description: description || undefined, albumId },
           request.signal,
@@ -110,18 +117,21 @@ function useUploadForm(props: UploadDialogProps) {
       try {
         await props.loadAlbums(selected.id);
       } catch (reason) {
-        if (!request.signal.aborted)
+        if (!request.signal.aborted || (reason instanceof ApiError && reason.sessionInvalid))
           props.handleRequestError(reason, 'Спогади збережено, але не вдалося оновити альбоми.');
       }
     } catch (reason) {
-      if (!request.signal.aborted) {
-        if (albumId !== 'NEW' && batch.current?.items.some((item) => item.complete))
+      if (!request.signal.aborted || (reason instanceof ApiError && reason.sessionInvalid)) {
+        const denied =
+          reason instanceof ApiError &&
+          (reason.sessionInvalid || reason.status === 403 || reason.status === 401);
+        if (!denied && albumId !== 'NEW' && batch.current?.items.some((item) => item.complete))
           props.showSavedMemories(albumId);
         props.handleRequestError(
           reason instanceof ApiError ? reason : undefined,
           'Не вдалося зберегти спогад. Перевірте з’єднання й спробуйте ще раз.',
         );
-        await props.loadMemories(selected.id, true);
+        if (!denied) await props.loadMemories(selected.id, true);
       }
     } finally {
       active.current = undefined;
@@ -139,6 +149,8 @@ function useUploadForm(props: UploadDialogProps) {
     setSelection,
     createMemory,
     cancelUpload,
+    pauseUpload,
+    paused,
     completed,
     skipped,
     blocked,
@@ -158,6 +170,8 @@ export function UploadDialog(props: UploadDialogProps) {
     setSelection,
     createMemory,
     cancelUpload,
+    pauseUpload,
+    paused,
     completed,
     skipped,
     blocked,
@@ -234,6 +248,10 @@ export function UploadDialog(props: UploadDialogProps) {
         {files && completed !== undefined && (
           <p role="status">
             Завантажено файлів: {completed} з {files.length}.
+            {paused &&
+              (saving
+                ? ' Призупиняємо…'
+                : ' Призупинено. Залиште це вікно відкритим, щоб продовжити.')}
           </p>
         )}
         {skipped && (
@@ -250,9 +268,15 @@ export function UploadDialog(props: UploadDialogProps) {
           </p>
         )}
         <div className="dialog-actions">
-          <button type="button" className="secondary" onClick={cancelUpload} disabled={saving}>
-            {completed !== undefined ? 'Закрити' : 'Скасувати'}
-          </button>
+          {saving && completed !== undefined ? (
+            <button type="button" className="secondary" onClick={pauseUpload} disabled={paused}>
+              Призупинити
+            </button>
+          ) : (
+            <button type="button" className="secondary" onClick={cancelUpload} disabled={saving}>
+              {completed !== undefined ? 'Закрити' : 'Скасувати'}
+            </button>
+          )}
           {!skipped && (
             <button type="submit" disabled={blocked}>
               {saving
