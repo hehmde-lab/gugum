@@ -28,7 +28,7 @@ The [access checks](../backend/src/main/java/com/gugum/familyservice/memory/Face
 
 At 03:00 UTC Kubernetes starts one [worker](../face-recognition/worker.py) with no Service or gateway route. A delayed start has a 15-minute allowance. The CronJob forbids overlapping scheduled runs. Kubernetes stops each Job after an hour. The worker stops accepting work after 55 minutes.
 
-With the [Atlas](https://github.com/hehmde-lab/home-platform/blob/main/images/atlas/README.md) runner enabled, the platform administrator can open **Gugum → face-recognition**, select **Run now** and confirm. This starts one pass without changing the schedule or granting access to photos. Only owner-selected photos are eligible.
+When [manual runs in Atlas](https://github.com/hehmde-lab/home-platform/blob/main/docs/platform-chart.md#manual-runs) are enabled, the platform administrator can open **Gugum → face-recognition**, select **Run now** and confirm. Atlas starts one pass without changing the schedule or granting the administrator access to photos. Only owner-selected photos are eligible.
 
 Both paths use the same PostgreSQL session advisory lock. A second worker exits successfully without processing while the lock is held. A completed Job can also mean the queue was empty. Each pass includes selections queued before its database start time. A failed attempt can retry only after the next 03:00 UTC boundary, even if the administrator starts several Jobs in succession. Each photo commits separately.
 
