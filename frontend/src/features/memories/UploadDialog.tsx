@@ -1,97 +1,8 @@
-import { ChangeEvent, FormEvent, useState } from 'react';
+import { FormEvent, useState } from 'react';
 import { api, Album } from '../../api';
 import { DialogProps } from './dialogs';
-import { MediaUploadIcon } from './icons';
+import { isMedia, MediaPicker, MediaSelection } from './MediaPicker';
 import { Dialog } from '../../shared/Dialog';
-
-function isMedia(file: File) {
-  return file.type.startsWith('image/') || file.type.startsWith('video/');
-}
-
-function MediaPicker({
-  files,
-  disabled,
-  onSelect,
-}: {
-  files?: File[];
-  disabled: boolean;
-  onSelect: (files?: File[]) => void;
-}) {
-  function selectFiles(event: ChangeEvent<HTMLInputElement>, folder: boolean) {
-    const chosen = Array.from(event.currentTarget.files ?? []);
-    event.currentTarget.value = '';
-    if (folder) onSelect(chosen.filter((file) => file.size > 0 && isMedia(file)));
-    else if (chosen.length) onSelect(chosen);
-  }
-
-  return (
-    <div className="media-upload-field">
-      <div className="media-upload-summary" role="status">
-        <span className="media-upload-icon">
-          <MediaUploadIcon />
-        </span>
-        <div className="media-upload-copy">
-          {files?.length ? (
-            <>
-              <strong>Вибрано файлів: {files.length}</strong>
-              <small>
-                {files
-                  .slice(0, 2)
-                  .map((file) => file.name)
-                  .join(' · ')}
-                {files.length > 2 && ` та ще ${files.length - 2}`}
-              </small>
-            </>
-          ) : (
-            <>
-              <strong>Фото й відео</strong>
-              <small>Кожен файл, зокрема з підпапок, стане окремим спогадом.</small>
-            </>
-          )}
-        </div>
-      </div>
-      <div className="media-upload-actions">
-        <label className="media-upload-action">
-          Обрати файли
-          <input
-            className="media-upload-native-input"
-            type="file"
-            accept="image/*,video/*"
-            multiple
-            disabled={disabled}
-            onChange={(event) => selectFiles(event, false)}
-          />
-        </label>
-        <label className="media-upload-action">
-          Обрати папку
-          <input
-            className="media-upload-native-input"
-            type="file"
-            {...{ webkitdirectory: '' }}
-            multiple
-            disabled={disabled}
-            onChange={(event) => selectFiles(event, true)}
-          />
-        </label>
-        {files && (
-          <button
-            type="button"
-            className="secondary"
-            disabled={disabled}
-            onClick={() => onSelect()}
-          >
-            Очистити вибір
-          </button>
-        )}
-      </div>
-      {files?.length === 0 && (
-        <p role="alert" className="form-error">
-          У папці немає підтримуваних фото чи відео.
-        </p>
-      )}
-    </div>
-  );
-}
 
 async function mapWithConcurrency<T>(
   items: readonly T[],
@@ -129,16 +40,18 @@ export function UploadDialog(props: UploadDialogProps) {
   const { selected, session, saving, setError, memoryAlbumChoice, setMemoryAlbumChoice } = props;
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [files, setFiles] = useState<File[]>();
+  const [selection, setSelection] = useState<MediaSelection>({});
+  const { files, scanning } = selection;
+  const blocked = saving || scanning || files?.length === 0;
   const [newAlbumName, setNewAlbumName] = useState('');
   function cancelUpload() {
-    setFiles(undefined);
+    setSelection({});
     props.closeDialog();
   }
 
   async function createMemory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected || files?.length === 0) return;
+    if (!selected || blocked) return;
     if (files?.some((file) => !isMedia(file))) {
       setError('До спогаду можна додавати лише зображення та відео.');
       return;
@@ -175,7 +88,7 @@ export function UploadDialog(props: UploadDialogProps) {
       }
       setTitle('');
       setDescription('');
-      setFiles(undefined);
+      setSelection({});
       setMemoryAlbumChoice('NEW');
       setNewAlbumName('');
       await props.loadAlbums(selected.id);
@@ -247,12 +160,10 @@ export function UploadDialog(props: UploadDialogProps) {
           />
         </label>
         <MediaPicker
-          files={files}
-          disabled={saving}
-          onSelect={(selection) => {
-            setError(undefined);
-            setFiles(selection);
-          }}
+          selection={selection}
+          saving={saving}
+          setSelection={setSelection}
+          clearError={() => setError(undefined)}
         />
         {props.error && (
           <p className="form-error" role="alert">
@@ -263,7 +174,7 @@ export function UploadDialog(props: UploadDialogProps) {
           <button type="button" className="secondary" onClick={cancelUpload}>
             Скасувати
           </button>
-          <button type="submit" disabled={saving || files?.length === 0}>
+          <button type="submit" disabled={blocked}>
             {saving
               ? 'Завантажуємо медіа…'
               : files && files.length > 1

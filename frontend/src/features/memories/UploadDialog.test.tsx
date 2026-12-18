@@ -1,10 +1,12 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { UploadDialog } from './UploadDialog';
+import * as droppedMedia from './droppedMedia';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -50,13 +52,105 @@ async function openDialog(album: number | 'NEW' = 8) {
     setError: vi.fn(),
     handleRequestError: vi.fn(),
   };
-  render(<UploadDialog {...props} activeDialog="MEMORY" />);
+  const { rerender } = render(<UploadDialog {...props} activeDialog="MEMORY" />);
   await user.type(screen.getByLabelText('Назва спогаду'), 'Море');
   if (album === 'NEW') await user.type(screen.getByLabelText('Назва нового альбому'), 'Літо');
   const folder = screen.getByLabelText('Обрати папку');
   const files = screen.getByLabelText('Обрати файли');
-  return { user, request, folder, files, props };
+  const picker = screen.getByRole('group', { name: 'Фото й відео' });
+  return { user, request, folder, files, picker, props, rerender };
 }
+
+function photoIn(folder: string) {
+  const file = new File(['photo'], '1.jpg', { type: 'image/jpeg', lastModified: 123 });
+  Object.defineProperty(file, 'webkitRelativePath', { value: `${folder}/1.jpg` });
+  return file;
+}
+
+it('combines successive folders and individual files without re-adding the same folder', async () => {
+  const { user, request, folder, files, props } = await openDialog();
+  const first = photoIn('Spring');
+  const second = photoIn('Summer');
+  const loose = new File(['photo'], '1.jpg', { type: 'image/jpeg', lastModified: 123 });
+  await user.upload(folder, first);
+  await user.upload(screen.getByLabelText('Додати папку'), second);
+  await user.upload(folder, photoIn('Spring'));
+  expect(screen.getByText('Ці файли вже вибрано.')).toBeTruthy();
+  await user.upload(files, loose);
+  await user.upload(folder, new File(['text'], 'notes.txt', { type: 'text/plain' }));
+  expect(screen.getByRole('alert').textContent).toMatch(/У папці немає/);
+  expect(screen.getByText('Вибрано файлів: 3')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
+  await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
+  const uploads = request.mock.calls.filter(([, init]) => init.method === 'PUT');
+  expect(uploads).toHaveLength(3);
+  expect(uploads[0][1].body).toBe(first);
+  expect(uploads[1][1].body).toBe(second);
+  expect(uploads[2][1].body).toBe(loose);
+});
+
+it('accepts several dropped folders together and merges later folder picks', async () => {
+  const { user, picker, folder, request, props } = await openDialog();
+  fireEvent.drop(picker, { dataTransfer: { types: ['text/plain'] } });
+  expect(screen.queryByText('Читаємо папки…')).toBeNull();
+  const dataTransfer = {
+    types: ['Files'],
+    files: [photoIn('A'), photoIn('B/Subfolder'), new File(['?'], 'unknown')],
+  };
+  fireEvent.drop(picker, { dataTransfer });
+  expect(await screen.findByText('Вибрано файлів: 2')).toBeTruthy();
+  await user.upload(folder, [photoIn('A'), photoIn('C')]);
+  expect(screen.getByText('Вибрано файлів: 3')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогади' }));
+  await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
+  expect(request.mock.calls.filter(([url]) => url.endsWith('/memories'))).toHaveLength(3);
+});
+
+it('prevents accidental text memories on a failed drop and keeps previous valid files', async () => {
+  const { user, folder, picker, request, props } = await openDialog();
+  vi.spyOn(droppedMedia, 'readDroppedMedia').mockRejectedValue(new Error('unreadable'));
+  const save = screen.getByRole('button', { name: 'Зберегти спогад' });
+  fireEvent.drop(picker, { dataTransfer: {} });
+  expect(await screen.findByRole('alert')).toHaveProperty(
+    'textContent',
+    expect.stringMatching(/Не вдалося прочитати/),
+  );
+  expect(save).toHaveProperty('disabled', true);
+  expect(request).not.toHaveBeenCalled();
+  const photo = photoIn('Summer');
+  await user.upload(folder, photo);
+  fireEvent.drop(picker, { dataTransfer: {} });
+  await screen.findByRole('alert');
+  await user.click(save);
+  await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
+  expect(request.mock.calls.find(([, init]) => init.method === 'PUT')?.[1].body).toBe(photo);
+});
+
+it.each(['clear', 'close'])('ignores a pending drop after %s', async (action) => {
+  const { user, picker, request, props, rerender } = await openDialog();
+  let finish!: (files: File[]) => void;
+  const pending = new Promise<File[]>((resolve) => {
+    finish = resolve;
+  });
+  vi.spyOn(droppedMedia, 'readDroppedMedia').mockReturnValue(pending);
+  fireEvent.drop(picker, { dataTransfer: {} });
+  expect(screen.getByRole('button', { name: 'Зберегти спогад' })).toHaveProperty('disabled', true);
+  expect(screen.getByText('Читаємо папки…')).toBeTruthy();
+  if (action === 'clear') {
+    await user.click(screen.getByRole('button', { name: 'Очистити вибір' }));
+  } else {
+    await user.keyboard('{Escape}');
+    expect(props.closeDialog).toHaveBeenCalled();
+    rerender(<UploadDialog {...props} activeDialog={undefined} />);
+    rerender(<UploadDialog {...props} activeDialog="MEMORY" />);
+  }
+  await user.upload(screen.getByLabelText('Обрати папку'), photoIn('New'));
+  await act(async () => {
+    finish([photoIn('Old'), photoIn('Other')]);
+  });
+  expect(screen.getByText('Вибрано файлів: 1')).toBeTruthy();
+  expect(request).not.toHaveBeenCalled();
+});
 
 it('creates a separate memory per supported folder file, including duplicate names in subfolders', async () => {
   const { user, request, folder, props } = await openDialog('NEW');

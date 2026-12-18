@@ -264,6 +264,10 @@ h2 {
   color: var(--ink);
   background: var(--wash);
 }
+.media-upload-field.receiving-drop {
+  outline: 2px dashed var(--hot);
+  outline-offset: -2px;
+}
 .media-upload-summary {
   display: flex;
   align-items: center;
