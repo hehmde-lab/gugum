@@ -141,6 +141,7 @@ Paths below are relative to `/api` locally or `/gugum/api` through the gateway. 
 | `/auth/login`, `/users` | Local POST login and owner-only member creation. GET users lists accounts. |
 | `/collections`, `C/access/users`, `C/access/roles` | List or create collections. Managers can add grants and DELETE `C/access/{grantId}`. Use `C/eligible-users` for platform sharing. |
 | `C/albums`, `C/albums/summaries` | List or create albums and page through summaries |
+| `C/albums/{albumId}` | Contributors can [PATCH a named album](frontend/src/features/memories/albums/albumApi.ts) with `name` or `coverAssetId`, or DELETE the album while keeping its memories. |
 | `C/memories` | POST a memory or GET the list |
 | `C/memories/uploads` | POST memory details and first asset metadata together. Returns `memoryId` and `assetId` for upload and completion. |
 | `C/memories/latest`, `C/memories/selection` | Fetch the latest five or all active IDs, optionally filtered by album |

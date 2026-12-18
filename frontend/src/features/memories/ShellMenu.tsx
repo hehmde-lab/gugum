@@ -113,6 +113,7 @@ export function ShellMenu({
 }
 
 const paths = {
+  edit: 'M15 5l4 4M4 16 17 3a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L8 20l-5 1z',
   home: 'm2 11 9-8a1.5 1.5 0 0 1 2 0l9 8M5 9v10a2 2 0 0 0 2 2h3v-7h4v7h3a2 2 0 0 0 2-2V9',
   down: 'm6 9 6 6 6-6',
   check: 'm4 13 5 5L20 6',

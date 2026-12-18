@@ -1,12 +1,3 @@
-.people-panel {
-  margin-top: 16px;
-  background: #f0eefb;
-  border: 1px solid #d7d5ed;
-  border-radius: 20px;
-  padding: 7px var(--section-inset);
-  color: #36315f;
-}
-.people-panel h2,
 .people-panel p,
 .people-dialog p,
 .people-dialog h3 {
@@ -15,42 +6,12 @@
 .people-panel p {
   padding: 8px 0;
 }
-.people-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.people-head h2 {
-  width: 100%;
-}
-.people-toggle,
 .person-choice {
   display: flex;
   background: none;
   color: #36315f;
   align-items: center;
   gap: 8px;
-}
-.people-toggle {
-  width: 100%;
-  min-height: 44px;
-  font: 650 clamp(19px, 2vw, 24px) var(--ser);
-  padding: 5px 8px;
-}
-.people-toggle svg {
-  width: 20px;
-  height: 20px;
-  stroke: currentColor;
-  fill: none;
-  stroke-width: 2.3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.people-toggle[aria-expanded='true'] svg {
-  transform: rotate(180deg);
-}
-.people-toggle .people-count {
-  margin-inline-start: auto;
 }
 .people-count {
   font: 650 14px var(--sans);
@@ -238,13 +199,7 @@ dialog.people-dialog {
 .people-panel .people-count {
   overflow-wrap: anywhere;
 }
-.people-toggle {
-  flex-wrap: wrap;
-}
-.people-toggle svg {
-  flex: none;
-}
-#people-body:not([hidden]) {
+#people-body {
   animation: reveal-people 0.18s ease-out;
 }
 @keyframes reveal-people {
@@ -258,7 +213,7 @@ dialog.people-dialog {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #people-body:not([hidden]) {
+  #people-body {
     animation: none;
   }
 }

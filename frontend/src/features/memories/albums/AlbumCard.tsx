@@ -22,8 +22,7 @@ export function AlbumCard({
   }, [receivingDrop]);
   const isNoAlbum = album.noAlbum;
   const previews = album.previews.filter((asset) => asset.viewUrl);
-  const primary = previews.find((asset) => asset.contentType.startsWith('image/')) ?? previews[0];
-  const inside = previews.filter((asset) => asset !== primary).slice(0, 2);
+  const [primary, ...inside] = previews;
   return (
     <button
       type="button"
@@ -53,7 +52,7 @@ export function AlbumCard({
     >
       <span className="album-cover" aria-hidden="true">
         <span className="album-pages">
-          {inside.map((asset) => (
+          {inside.slice(0, 2).map((asset) => (
             <img
               key={asset.assetId}
               src={asset.viewUrl ?? undefined}

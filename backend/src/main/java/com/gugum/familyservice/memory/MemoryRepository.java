@@ -43,6 +43,15 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             nativeQuery = true)
     Optional<Memory> findByIdAndDeletedAtIsNull(@Param("id") Long id);
 
+    @Query(
+            value =
+                    "select memory.* from memories memory where memory.id = :id and memory.collection_id = :collectionId and memory.deleted_at is null"
+                            + BROWSEABLE_MEMORY
+                            + " for update",
+            nativeQuery = true)
+    Optional<Memory> lockForMembershipChange(
+            @Param("collectionId") Long collectionId, @Param("id") Long id);
+
     Optional<Memory> findUploadTargetByIdAndDeletedAtIsNull(Long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

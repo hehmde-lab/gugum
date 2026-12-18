@@ -331,7 +331,10 @@ public class MemoryService {
             AlbumMembershipOperation operation,
             RequestActor actor) {
         collectionAccess.requireContribute(collectionId, actor);
-        Memory memory = memoryInCollection(collectionId, memoryId);
+        Memory memory =
+                memoryRepository
+                        .lockForMembershipChange(collectionId, memoryId)
+                        .orElseThrow(MemoryNotFoundException::new);
         Long target = albums.requireInCollection(collectionId, targetAlbumId, actor);
         Long noAlbum = albums.noAlbumId(collectionId);
         Set<Long> memberships = new LinkedHashSet<>(memory.getAlbumIds());

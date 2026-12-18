@@ -23,6 +23,8 @@ export function useAlbums(
   } = cache;
 
   const [albums, setAlbums] = useState<Album[]>([]);
+  const { accessRevision } = cache;
+  useEffect(() => setAlbums([]), [accessRevision]);
   const [mobileAlbumHasMore, setMobileAlbumHasMore] = useState(false);
   const [loadingMobileAlbums, setLoadingMobileAlbums] = useState(false);
   const [mobileAlbumLoadError, setMobileAlbumLoadError] = useState<string>();
@@ -54,6 +56,13 @@ export function useAlbums(
     },
     [desktopAlbumSummaryCache, setAlbumSummaryPage, setMobileAlbumItems],
   );
+  function updateAlbumName(albumId: number, name?: string) {
+    setAlbums((items) =>
+      name
+        ? items.map((album) => (album.id === albumId ? { ...album, name } : album))
+        : items.filter((album) => album.id !== albumId),
+    );
+  }
   const loadAlbums = useCallback(
     async (collectionId: number, signal?: AbortSignal) => {
       const next = await api.listAlbums(session.accessToken, collectionId, signal);
@@ -64,7 +73,7 @@ export function useAlbums(
   );
   const loadMobileAlbumChunk = useCallback(
     async (collectionId: number, reset = false) => {
-      if (mobileAlbumRequestActive.current || (!reset && !mobileAlbumHasMoreRef.current)) return;
+      if (!reset && (mobileAlbumRequestActive.current || !mobileAlbumHasMoreRef.current)) return;
       const page = reset ? 0 : mobileAlbumNextPage.current;
       const key = `${session.email}:${collectionId}:${page}`;
       const cached = desktopAlbumSummaryCache.current.get(key);
@@ -91,7 +100,12 @@ export function useAlbums(
         if (controller.signal.aborted || mobileAlbumCollection.current !== collectionId) return;
         const merged = retainAlbumPreviewUrls(desktopAlbumSummaryCache.current.get(key), next);
         desktopAlbumSummaryCache.current.set(key, merged);
-        setMobileAlbumItems((current) => (reset ? merged.items : [...current, ...merged.items]));
+        setMobileAlbumItems((current) =>
+          reset
+            ? merged.items
+            : [...current.slice(0, page * desktopAlbumsPerPage), ...merged.items],
+        );
+        setAlbumSummariesStale(false);
         mobileAlbumNextPage.current = page + 1;
         mobileAlbumHasMoreRef.current = merged.hasMore;
         setMobileAlbumHasMore(merged.hasMore);
@@ -112,8 +126,10 @@ export function useAlbums(
           reason instanceof Error ? reason.message : 'Не вдалося завантажити наступні альбоми.',
         );
       } finally {
-        mobileAlbumRequestActive.current = false;
-        setLoadingMobileAlbums(false);
+        if (mobileAlbumRequestController.current === controller) {
+          mobileAlbumRequestActive.current = false;
+          setLoadingMobileAlbums(false);
+        }
       }
     },
     [
@@ -205,6 +221,7 @@ export function useAlbums(
     albumSummaryRequestController.current?.abort();
     mobileAlbumRequestController.current?.abort();
     setAlbums([]);
+    mobileAlbumRequestActive.current = false;
     setAlbumSummaryPage({
       items: [],
       page: 0,
@@ -248,6 +265,7 @@ export function useAlbums(
   }, [isMobile, loadMobileAlbumChunk, selectedCollectionId, setMobileAlbumItems]);
   return {
     albums,
+    updateAlbumName,
     loadAlbums,
     isMobile,
     mobileAlbumHasMore,

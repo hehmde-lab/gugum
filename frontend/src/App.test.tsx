@@ -513,6 +513,7 @@ it.each([true, false])(
     if (selected) {
       await user.click(await screen.findByText(beach.name));
     }
+    await user.click(await screen.findByRole('button', { name: 'Знайомі' }));
     await user.click(await screen.findByRole('button', { name: /Бабуся Олена/ }));
     await user.click(screen.getByRole('button', { name: 'Додати спогад' }));
     await user.selectOptions(await screen.findByLabelText('Альбом'), other.name);
@@ -781,7 +782,7 @@ function openPeople(
   return { user, fetch };
 }
 
-it('keeps person filters in memory, collapses with the keyboard and hides whole-memory actions', async () => {
+it('keeps person filters in memory, switches panels with the keyboard and hides whole-memory actions', async () => {
   const { user } = openPeople(false, () => Response.json(people));
   vi.mocked(api.listMemoryPreviews).mockResolvedValue({
     items: [{ memory: first, assetId: null }],
@@ -789,6 +790,7 @@ it('keeps person filters in memory, collapses with the keyboard and hides whole-
     hasMore: false,
     nextCursor: null,
   });
+  await user.click(await screen.findByRole('button', { name: 'Знайомі' }));
   await user.click(await screen.findByRole('button', { name: /Бабуся Олена/ }));
   await screen.findByText('Бабуся Олена · 1 фото');
   expect(api.listMemoryPreviews).toHaveBeenLastCalledWith(
@@ -803,16 +805,16 @@ it('keeps person filters in memory, collapses with the keyboard and hides whole-
     }),
   ).toBeNull();
   expect(sessionStorage.getItem('gugum-navigation')).not.toContain('person-1');
-  const toggle = screen.getByRole('button', { name: 'Люди й тварини' });
-  toggle.focus();
+  const toggle = screen.getByRole('button', { name: 'Знайомі' });
+  screen.getByRole('button', { name: 'Альбоми' }).focus();
   await user.keyboard('{Enter}');
-  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(toggle.getAttribute('aria-pressed')).toBe('false');
   expect(screen.queryByRole('group', { name: 'Фільтр за іменем' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Зняти фільтр' }));
   expect(document.activeElement).toBe(toggle);
   expect(screen.getByRole('button', { name: 'Тип медіа · Відео' })).toBeTruthy();
   await user.keyboard(' ');
-  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(toggle.getAttribute('aria-pressed')).toBe('true');
 });
 
 it('clears private names after access is revoked', async () => {
@@ -820,6 +822,7 @@ it('clears private names after access is revoked', async () => {
   const { user } = openPeople(false, () =>
     denied ? new Response(null, { status: 403 }) : Response.json(people),
   );
+  await user.click(await screen.findByRole('button', { name: 'Знайомі' }));
   await screen.findByRole('button', { name: /Бабуся Олена/ });
   denied = true;
   await user.click(screen.getByRole('button', { name: 'Оновити видимі дані' }));
@@ -835,6 +838,7 @@ it('clears portraits, person filter and grid when a detail request reveals a rev
     nextCursor: null,
   });
   const { user } = openPeople(false, () => Response.json(people));
+  await user.click(await screen.findByRole('button', { name: 'Знайомі' }));
   await user.click(await screen.findByRole('button', { name: /Бабуся Олена/ }));
   await screen.findByText('Бабуся Олена · 1 фото');
   const denied = new ApiError(403, 'Доступ відкликано');
@@ -842,7 +846,7 @@ it('clears portraits, person filter and grid when a detail request reveals a rev
   vi.mocked(api.listMemoryPreviews).mockRejectedValue(denied);
   await user.click(await screen.findByRole('button', { name: 'Відкрити спогад Море' }));
   await screen.findByText('Доступ відкликано');
-  expect(screen.queryByRole('region', { name: 'Люди й тварини на фото' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Знайомі' })).toBeNull();
   expect(screen.queryByText(/Бабуся Олена/)).toBeNull();
   expect(screen.queryByText('Море')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -892,6 +896,7 @@ it.each([true, false])(
   'lets viewers name an entire automatic group in a collection (global %s)',
   async (global) => {
     const { user, fetch, writes } = reviewGroup(204, global);
+    await user.click(await screen.findByRole('button', { name: 'Знайомі' }));
     await user.click(await screen.findByRole('button', { name: /Собака 1/ }));
     expect(
       screen.queryByRole('button', {
@@ -928,6 +933,7 @@ it('reviews a group across albums and confirms merging it into another compatibl
   });
   const { user, fetch, writes } = reviewGroup();
   await user.click(await screen.findByText(beach.name));
+  await user.click(await screen.findByRole('button', { name: 'Знайомі' }));
   await user.click(await screen.findByRole('button', { name: /Собака 1/ }));
   await user.click(screen.getByRole('button', { name: 'Назвати групу' }));
   const dialog = within(await screen.findByRole('dialog'));
@@ -944,6 +950,7 @@ it('reviews a group across albums and confirms merging it into another compatibl
 
 it('allows a viewer to move just one detection and blocks another submission after a conflict', async () => {
   const { user, writes } = reviewGroup(409);
+  await user.click(await screen.findByRole('button', { name: 'Знайомі' }));
   await user.click(await screen.findByRole('button', { name: /Собака 1/ }));
   await user.click(screen.getByRole('button', { name: 'Назвати групу' }));
   const dialog = within(await screen.findByRole('dialog'));
@@ -981,6 +988,7 @@ it('lets a read-only viewer dismiss a wrong detection after confirmation without
     if (path.includes('/face-tags?')) return Response.json([member]);
     return Response.json(grouped);
   });
+  await user.click(await screen.findByRole('button', { name: 'Знайомі' }));
   await user.click(await screen.findByRole('button', { name: 'Люди й тварини · 1' }));
   expect(api.listMemoryPreviews).toHaveBeenLastCalledWith(
     session.accessToken,
@@ -995,4 +1003,199 @@ it('lets a read-only viewer dismiss a wrong detection after confirmation without
   expect(writes).toEqual([]);
   await user.click(screen.getByRole('button', { name: 'Видалити хибну позначку' }));
   expect(writes).toEqual([{ action: 'DISMISS', revision: 7 }]);
+});
+
+async function openAlbumMenu(mobile = false) {
+  const user = userEvent.setup();
+  const writes = vi
+    .fn<(path: string, init: RequestInit) => Promise<Response>>()
+    .mockResolvedValue(new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', (path: string, init: RequestInit) =>
+    path.endsWith('/albums/8') ? writes(path, init) : Promise.resolve(Response.json(people)),
+  );
+  await openCachedCollection(mobile);
+  expect(screen.queryByRole('button', { name: 'Редагувати альбом' })).toBeNull();
+  await user.click(screen.getByText(beach.name));
+  await user.click(await screen.findByRole('button', { name: 'Редагувати альбом' }));
+  return { user, writes };
+}
+
+it('trims an album name and preserves the draft when saving fails', async () => {
+  const { user, writes } = await openAlbumMenu();
+  writes.mockResolvedValueOnce(new Response(null, { status: 409 }));
+  await user.keyboard('{ArrowDown}{Enter}');
+  const name = await screen.findByLabelText('Назва альбому');
+  expect(name).toHaveProperty('value', beach.name);
+  await user.clear(name);
+  await user.type(name, '   ');
+  expect(screen.getByRole('button', { name: 'Зберегти' })).toHaveProperty('disabled', true);
+  await user.type(name, 'Літо  {Enter}');
+  await screen.findByRole('alert');
+  expect(name).toHaveProperty('value', '   Літо  ');
+  vi.mocked(api.listAlbumSummaries).mockResolvedValue({
+    items: [{ ...beach, name: 'Літо' }],
+    page: 0,
+    totalItems: 1,
+    size: 4,
+    hasMore: false,
+  });
+  await user.click(screen.getByRole('button', { name: 'Зберегти' }));
+  expect(writes).toHaveBeenLastCalledWith(
+    '/api/collections/7/albums/8',
+    expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ name: 'Літо' }) }),
+  );
+  await screen.findByRole('tab', { name: 'Літо', selected: true });
+  expect(screen.getByRole('button', { name: /Літо/ })).toBeTruthy();
+});
+
+it('chooses an individual video preview from the mobile album grid without opening the viewer', async () => {
+  const video = {
+    ...photo,
+    id: 'video',
+    filename: 'sea.mp4',
+    contentType: 'video/mp4',
+    previewUrl: '/video',
+  };
+  const memory = { ...first, albumIds: [8], assets: [photo, video] };
+  vi.mocked(api.listMemoryPreviews).mockResolvedValue({
+    items: [
+      { memory, assetId: photo.id },
+      { memory, assetId: video.id },
+      { memory: second, assetId: null },
+    ],
+    totalItems: 3,
+    hasMore: false,
+    nextCursor: null,
+  });
+  const { user, writes } = await openAlbumMenu(true);
+  await user.click(screen.getByRole('menuitem', { name: 'Змінити обкладинку' }));
+  expect(screen.queryByRole('button', { name: 'Відкрити спогад Море' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Вибрати обкладинку · Ліс' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  await user.click(screen.getByRole('button', { name: 'Скасувати' }));
+  expect(writes).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Редагувати альбом' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Змінити обкладинку' }));
+  await user.click(
+    (await screen.findAllByRole('button', { name: 'Вибрати обкладинку · Море' }))[1],
+  );
+  expect(writes).toHaveBeenCalledWith(
+    '/api/collections/7/albums/8',
+    expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ coverAssetId: video.id }) }),
+  );
+  expect(
+    screen
+      .getByRole('button', { name: /Пляж/ })
+      .querySelector('.album-lid img')
+      ?.getAttribute('src'),
+  ).toBe('/video');
+  expect(api.getMemory).not.toHaveBeenCalled();
+});
+
+it('requires confirmation before deleting the album and reloads the collection', async () => {
+  const { user, writes } = await openAlbumMenu();
+  await user.click(screen.getByRole('menuitem', { name: 'Видалити альбом' }));
+  await screen.findByText(/залишаться в інших альбомах.*Спогади без альбому/);
+  expect(writes).not.toHaveBeenCalled();
+  vi.mocked(api.listAlbumSummaries).mockResolvedValue({
+    items: [],
+    page: 0,
+    totalItems: 0,
+    size: 4,
+    hasMore: false,
+  });
+  await user.click(screen.getByRole('button', { name: 'Видалити альбом' }));
+  expect(writes).toHaveBeenCalledWith(
+    '/api/collections/7/albums/8',
+    expect.objectContaining({ method: 'DELETE' }),
+  );
+  await screen.findByRole('tab', { name: 'Усі спогади', selected: true });
+  expect(screen.queryByText(beach.name)).toBeNull();
+});
+
+it.each([true, false])(
+  'keeps edit actions out of system and view-only albums (system %s)',
+  async (system) => {
+    const user = userEvent.setup();
+    vi.mocked(api.listCollections).mockResolvedValue([{ ...collection, canContribute: system }]);
+    vi.mocked(api.listAlbumSummaries).mockResolvedValue({
+      items: [{ ...beach, id: system ? 0 : 8, noAlbum: system }],
+      totalItems: 1,
+      size: 4,
+      page: 0,
+      hasMore: false,
+    });
+    render(<App />);
+    await user.click(await screen.findByText(beach.name));
+    await screen.findByRole('tab', { name: beach.name, selected: true });
+    expect(screen.queryByRole('button', { name: 'Редагувати альбом' })).toBeNull();
+  },
+);
+
+it.each(['rename', 'delete'])('reloads mobile pages in server order after %s', async (change) => {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  const user = userEvent.setup();
+  let all = Array.from('АБВГДЕЄЖЗИ', (letter, i) => ({
+    ...beach,
+    id: i + 1,
+    name: 'Альбом ' + letter,
+  }));
+  vi.mocked(api.listAlbumSummaries).mockImplementation(async (_token, _id, page = 0) => ({
+    page,
+    items: all.slice(page * 4, page * 4 + 4),
+    totalItems: all.length,
+    size: 4,
+    hasMore: all.length > (page + 1) * 4,
+  }));
+  vi.spyOn(api, 'listAlbums').mockImplementation(async () => all);
+  vi.stubGlobal('fetch', async (path: string) => {
+    if (!path.endsWith('/albums/1')) return Response.json(people);
+    const [source, ...rest] = all;
+    all = change === 'delete' ? rest : [...rest, { ...source, name: 'Альбом Я' }];
+    return new Response(null, { status: 204 });
+  });
+  render(<App />);
+  await screen.findByText('Альбом Ж');
+  await user.click(screen.getByText('Альбом А'));
+  await user.click(screen.getByRole('button', { name: 'Редагувати альбом' }));
+  if (change === 'rename') {
+    await user.click(screen.getByRole('menuitem', { name: 'Змінити назву' }));
+    const input = screen.getByLabelText('Назва альбому');
+    await user.clear(input);
+    await user.type(input, 'Альбом Я{Enter}');
+    await screen.findByRole('tab', { name: 'Альбом Я' });
+  } else {
+    await user.click(screen.getByRole('menuitem', { name: 'Видалити альбом' }));
+    await user.click(screen.getByRole('button', { name: 'Видалити альбом' }));
+  }
+  await screen.findByText('Альбом З');
+  const grid = screen.getByLabelText('Список альбомів');
+  Object.defineProperties(grid, { scrollWidth: { value: 800 }, clientWidth: { value: 400 } });
+  fireEvent.scroll(grid);
+  await screen.findByText('Альбом И');
+  expect(
+    within(grid)
+      .getAllByRole('button')
+      .map((b) => b.title),
+  ).toEqual(all.map((a) => a.name));
+});
+
+it('explains why a text-only album has no available cover', async () => {
+  vi.mocked(api.listMemoryPreviews).mockResolvedValue({
+    items: [{ memory: first, assetId: null }],
+    totalItems: 1,
+    hasMore: false,
+    nextCursor: null,
+  });
+  const { user, writes } = await openAlbumMenu();
+  await user.click(screen.getByRole('menuitem', { name: 'Змінити обкладинку' }));
+  await screen.findByText('В альбомі ще немає готових фото чи відео для обкладинки.');
+  await user.click(screen.getByRole('button', { name: 'Скасувати' }));
+  expect(writes).not.toHaveBeenCalled();
 });

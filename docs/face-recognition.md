@@ -2,10 +2,10 @@
 
 [US-PEOPLE-01](user-stories.md#us-people-01--find-photos-of-someone-in-a-collection) covers this workflow. The [application declaration](../platform-values.yaml) schedules a separate worker. The API alone cannot discover photos or form new groups.
 
-## Using «Люди й тварини»
+## Using «Знайомі»
 
 1. Open a collection, including Family memories. Ready photos are processed automatically. There is no photo selection or enablement step.
-2. Open «Люди й тварини» to browse individuals. A label such as «Людина 1» or «Собака 1» identifies an unnamed group. You can also browse photos with people, animals or both. Album filters narrow the gallery. Each photo counts once per filter.
+2. Select «Знайомі» beside «Альбоми» to browse people and pets. A label such as «Людина 1» or «Собака 1» identifies an unnamed group. You can also browse photos with people, animals or both. Album filters narrow the gallery. Each photo counts once per filter.
 3. Review a group's photos and give the group a name. A rename or merge affects the whole collection, including other albums. Names need not be unique. If several groups show the same individual, combine them. Check the photos before doing so.
 4. Correct individual detections that belong to someone else or dismiss a mistaken detection. Similar clothing, markings or backgrounds can cause mistakes.
 

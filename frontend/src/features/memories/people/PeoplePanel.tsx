@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { RefObject, useState } from 'react';
 import type { PeopleSummary } from './peopleApi';
 import { People } from './usePeople';
 import { Portrait } from './PeopleDialog';
@@ -9,16 +9,14 @@ type PanelProps = {
   people: People;
   visible: boolean;
   total: number;
+  toggle: RefObject<HTMLButtonElement>;
 };
-export function PeoplePanel({ people, visible, total }: PanelProps) {
+export function PeoplePanel({ people, visible, total, toggle }: PanelProps) {
   const { active, api, data, failed, clear, refresh } = people;
   const [reviewing, setReviewing] = useState(false);
-  const [folded, setFolded] = useState(false);
   const [notice, notify] = useState('');
-  const toggle = useRef<HTMLButtonElement>(null);
-  if (!visible || !api || people.denied) return null;
+  if ((!visible && !active) || !api || people.denied) return null;
   const selected = data?.people.find((p) => p.id === active?.id);
-  const pending = data?.people.filter((p) => p.placeholder).length ?? 0;
   function done(message: string) {
     notify(message);
     setReviewing(false);
@@ -26,39 +24,23 @@ export function PeoplePanel({ people, visible, total }: PanelProps) {
     requestAnimationFrame(() => toggle.current?.focus({ preventScroll: true }));
   }
   return (
-    <section className="people-panel" aria-label="Люди й тварини на фото">
-      <div className="people-head">
-        <h2>
-          <button
-            type="button"
-            className="people-toggle"
-            ref={toggle}
-            aria-expanded={!folded}
-            aria-controls="people-body"
-            onClick={() => setFolded(!folded)}
-          >
-            Люди й тварини{' '}
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m5 9 7 7 7-7" />
-            </svg>
-            {pending > 0 && folded && <span className="people-count">Без імені · {pending}</span>}
-          </button>
-        </h2>
-      </div>
-      <div id="people-body" hidden={folded}>
-        {failed ? (
-          <p role="status">
-            Не вдалося оновити позначки.{' '}
-            <button className="secondary" onClick={refresh}>
-              Повторити
-            </button>
-          </p>
-        ) : !data ? (
-          <p role="status">Завантажуємо…</p>
-        ) : (
-          <Filters people={people} data={data} />
-        )}
-      </div>
+    <section className="people-panel" aria-label="Знайомі">
+      {visible && (
+        <div id="people-body">
+          {failed ? (
+            <p role="status">
+              Не вдалося оновити позначки.{' '}
+              <button className="secondary" onClick={refresh}>
+                Повторити
+              </button>
+            </p>
+          ) : !data ? (
+            <p role="status">Завантажуємо…</p>
+          ) : (
+            <Filters people={people} data={data} />
+          )}
+        </div>
+      )}
       {active && (
         <div className="people-controls active-person">
           <strong>

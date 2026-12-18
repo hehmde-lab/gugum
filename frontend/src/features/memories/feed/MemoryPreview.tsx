@@ -20,6 +20,8 @@ const cardDate = new Intl.DateTimeFormat('uk-UA', {
 export function MemoryPreview({
   memory,
   latest = false,
+  coverMode,
+  disabled,
   asset,
   onOpen,
   onDownload,
@@ -31,6 +33,8 @@ export function MemoryPreview({
 }: {
   memory: Memory;
   latest?: boolean;
+  coverMode?: boolean;
+  disabled?: boolean;
   asset?: Asset;
   onOpen: () => void;
   onDownload: (memory: Memory, asset: Asset) => void;
@@ -193,8 +197,11 @@ export function MemoryPreview({
       <button
         type="button"
         className="memory-preview-open"
+        disabled={disabled}
         onClick={onOpen}
-        aria-label={`Відкрити спогад ${memory.title}`}
+        aria-label={
+          coverMode ? 'Вибрати обкладинку · ' + memory.title : `Відкрити спогад ${memory.title}`
+        }
       >
         {(!latest || memory.assets.length > 0) && (
           <span className="memory-preview-image">
@@ -228,7 +235,7 @@ export function MemoryPreview({
             : date}
         </span>
       </button>
-      {(readyToDownload || onDelete) && (
+      {!coverMode && (readyToDownload || onDelete) && (
         <div className="memory-preview-actions">
           {readyToDownload && displayedAsset && (
             <button

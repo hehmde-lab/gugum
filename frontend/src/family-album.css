@@ -10,12 +10,15 @@
   margin: 14px 0 10px;
 }
 .album-heading h2 {
+  display: flex;
+  gap: clamp(12px, 2cqw, 22px);
+  align-items: center;
   font: 700 19px/1.2 var(--ser);
   letter-spacing: -0.3px;
   margin: 0;
   color: inherit;
 }
-.albums-section button,
+.albums-section :where(.album-heading, .albums-grid) button,
 .memory-preview-card button {
   color: inherit;
   padding: 0;
@@ -24,12 +27,12 @@
   box-shadow: none;
   transition: none;
 }
-.albums-section button:hover:not(:disabled),
+.albums-section :where(.album-heading, .albums-grid) button:hover:not(:disabled),
 .memory-preview-card button:hover:not(:disabled) {
   transform: none;
   box-shadow: none;
 }
-.albums-section button:focus-visible,
+.albums-section :where(.album-heading, .albums-grid) button:focus-visible,
 .memory-preview-card button:focus-visible {
   outline: 2px solid var(--hot);
   outline-offset: 2px;
@@ -43,6 +46,21 @@
 .album-heading button:hover:not(:disabled),
 .album-heading button[aria-pressed='true'] {
   color: var(--hot);
+}
+.album-heading h2 button {
+  color: var(--soft);
+  position: relative;
+  border-radius: 0;
+}
+.album-heading h2 button + button::before {
+  content: '';
+  position: absolute;
+  left: clamp(-11px, -1cqw, -6px);
+  height: 1em;
+  border-left: 1px solid var(--line);
+}
+.album-heading h2 button[aria-pressed='true'] {
+  box-shadow: inset 0 -2px currentColor;
 }
 .album-actions {
   margin-left: auto;
@@ -263,6 +281,9 @@
 @media (max-width: 700px) {
   .album-heading {
     margin: 7px 0 4px;
+  }
+  .album-heading h2 {
+    font-size: clamp(15px, 4.6vw, 19px);
   }
   .album-actions {
     font-size: 13px;

@@ -1,5 +1,4 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { PeoplePanel } from './people/PeoplePanel';
 import { Memory, Session } from '../../api';
 import { SavedNavigation } from '../../shared/navigation';
 import { useSelection } from './feed/useSelection';
@@ -8,6 +7,8 @@ import { CollectionLayout } from './CollectionLayout';
 import { useCollectionNavigation } from './useCollectionNavigation';
 import { FocusedMemory } from './viewer/FocusedMemory';
 
+import { AlbumEditDialog } from './albums/AlbumEditor';
+import { useAlbumEditor } from './albums/useAlbumEditor';
 import { AlbumBrowser } from './albums/AlbumBrowser';
 import { MembershipDialogs } from './albums/MembershipDialogs';
 import { DeleteDialogs } from './DeleteDialogs';
@@ -111,6 +112,15 @@ export function Workspace({
     setBulkAlbumOperation,
   } = selection;
 
+  const editor = useAlbumEditor(
+    session,
+    navigation,
+    albumData,
+    cache,
+    selection.clearSelection,
+    viewer.clearAlbumPositions,
+  );
+
   const allMemories = Array.from(
     new Map(previewItems.map((item) => [item.memory.id, item.memory])).values(),
   );
@@ -182,25 +192,20 @@ export function Workspace({
       >
         {selected && (
           <>
-            <AlbumBrowser
-              selected={selected}
-              albumData={albumData}
-              mobileAlbumItems={cache.mobileAlbumItems}
-              albumSummaryPage={albumSummaryPage}
-              selectedAlbumId={selectedAlbumId}
-              albumPage={albumPage}
-              setAlbumPage={navigation.setAlbumPage}
-              showAllMemories={navigation.showAllMemories}
-              selectAlbum={navigation.selectAlbum}
-              setActiveDialog={setActiveDialog}
-            />
-            <PeoplePanel
-              key={selected.id + ':' + cache.accessRevision}
-              people={people}
-              visible={navigation.memoryView === 'ALL'}
-              total={feed.previewTotalItems}
-            />
+            <div hidden={editor.mode === 'cover'}>
+              <AlbumBrowser
+                key={selected.id + ':' + cache.accessRevision}
+                navigation={navigation}
+                total={feed.previewTotalItems}
+                selected={selected}
+                albumData={albumData}
+                mobileAlbumItems={cache.mobileAlbumItems}
+                albumSummaryPage={albumSummaryPage}
+                setActiveDialog={setActiveDialog}
+              />
+            </div>
             <MemoryFeed
+              editor={editor}
               selected={selected}
               onUpload={openUpload}
               onOpenTrash={() => setActiveDialog('DELETED_MEMORIES')}
@@ -216,6 +221,7 @@ export function Workspace({
           </>
         )}
       </CollectionLayout>
+      <AlbumEditDialog editor={editor} />
       <MembershipDialogs
         key={`membership-${scope}`}
         {...dialogProps}

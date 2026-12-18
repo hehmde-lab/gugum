@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Asset, Memory } from '../../../api';
+import type { AlbumEditor } from '../albums/useAlbumEditor';
 import { MemoryPreview } from './MemoryPreview';
 import { formatMonthYear } from '../../../shared/format';
 
 export function MemoryGrid({
   items,
   onOpen,
+  coverEditor,
   onDownload,
   canDelete,
   onDelete,
@@ -18,6 +20,7 @@ export function MemoryGrid({
   onNearEnd,
   onRetry,
 }: {
+  coverEditor?: AlbumEditor;
   items: { memory: Memory; asset?: Asset }[];
   onOpen: (memory: Memory, asset?: Asset) => void;
   onDownload: (memory: Memory, asset: Asset) => void;
@@ -183,7 +186,14 @@ export function MemoryGrid({
             key={asset?.id ?? `memory-${memory.id}`}
             memory={memory}
             asset={asset}
-            onOpen={() => onOpen(memory, asset)}
+            coverMode={!!coverEditor}
+            disabled={
+              coverEditor && (coverEditor.saving || !asset?.previewUrl || asset.status !== 'READY')
+            }
+            onOpen={() => {
+              if (!coverEditor) onOpen(memory, asset);
+              else if (asset) void coverEditor.save({ memory, asset });
+            }}
             onDownload={onDownload}
             onDelete={canDelete ? () => onDelete(memory) : undefined}
             selected={selectedMemoryIds.has(memory.id)}

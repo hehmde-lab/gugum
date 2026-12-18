@@ -229,6 +229,7 @@ export function useFocusedMemory(
   return {
     memoryToView,
     viewerAlbumMemoryIds,
+    clearAlbumPositions: () => viewerAlbumMemoryIdsCache.current.clear(),
     closeViewer,
     openMemoryViewer,
     prefetchFocusedNeighbors,

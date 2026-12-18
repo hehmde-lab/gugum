@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlbumSummary } from '../../../api';
+import { desktopAlbumsPerPage } from '../useBrowseCache';
 import { AlbumCard } from './AlbumCard';
 
 export function MobileAlbumSlider({
@@ -27,7 +28,6 @@ export function MobileAlbumSlider({
   const trackRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLDivElement>(null);
   const sliderDrag = useRef<{ pointerId: number; startX: number; startScrollLeft: number }>();
-  const prefetchedFirstChunk = useRef(false);
   const [scrollProgress, setScrollProgress] = useState(0);
   const thumbWidthPercent = 35;
   const showsSlider = albums.length > 4 || hasMore || loadingMore;
@@ -55,10 +55,15 @@ export function MobileAlbumSlider({
   };
 
   useEffect(() => {
-    if (prefetchedFirstChunk.current || albums.length === 0 || !hasMore || loadingMore || loadError)
+    if (
+      albums.length > desktopAlbumsPerPage ||
+      albums.length === 0 ||
+      !hasMore ||
+      loadingMore ||
+      loadError
+    )
       return;
     const frame = requestAnimationFrame(() => {
-      prefetchedFirstChunk.current = true;
       onNearEnd();
     });
     return () => cancelAnimationFrame(frame);

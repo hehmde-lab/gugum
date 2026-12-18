@@ -1,3 +1,6 @@
+import { useRef, useState } from 'react';
+import { Navigation } from '../useCollectionNavigation';
+import { PeoplePanel } from '../people/PeoplePanel';
 import { AlbumSummary, AlbumSummaryPage, Collection } from '../../../api';
 import { ActiveDialog } from '../dialogs';
 import { useAlbums } from './useAlbums';
@@ -7,25 +10,19 @@ import { AlbumCard } from './AlbumCard';
 
 export function AlbumBrowser({
   selected,
+  navigation,
+  total,
   albumData,
   mobileAlbumItems,
-  selectedAlbumId,
   albumSummaryPage,
-  albumPage,
-  setAlbumPage,
-  showAllMemories,
-  selectAlbum,
   setActiveDialog,
 }: {
   selected: Collection;
+  navigation: Navigation;
+  total: number;
   albumData: ReturnType<typeof useAlbums>;
   mobileAlbumItems: AlbumSummary[];
-  selectedAlbumId?: number;
   albumSummaryPage: AlbumSummaryPage;
-  albumPage: number;
-  setAlbumPage: React.Dispatch<React.SetStateAction<number>>;
-  showAllMemories: () => void;
-  selectAlbum: (id: number) => void;
   setActiveDialog: (dialog: ActiveDialog) => void;
 }) {
   const {
@@ -35,6 +32,12 @@ export function AlbumBrowser({
     mobileAlbumLoadError,
     loadMobileAlbumChunk,
   } = albumData;
+  const { people, memoryView, setMemoryView, selectedAlbumId, selectAlbum } = navigation;
+  const [showPeople, setShowPeople] = useState(false);
+  const peopleButton = useRef<HTMLButtonElement>(null);
+  const available = !!people.api && !people.denied;
+  const viewingPeople = available && showPeople && memoryView === 'ALL';
+  if (showPeople && !viewingPeople) setShowPeople(false);
   const selectedCollectionId = selected.id;
 
   const albumsPerPage = desktopAlbumsPerPage;
@@ -44,8 +47,33 @@ export function AlbumBrowser({
   return (
     <section className="albums-section">
       <div className="album-heading">
-        <h2>Альбоми</h2>
-        {selected.canContribute && (
+        <h2>
+          {available ? (
+            <>
+              <button
+                type="button"
+                aria-pressed={!viewingPeople}
+                onClick={() => setShowPeople(false)}
+              >
+                Альбоми
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewingPeople}
+                ref={peopleButton}
+                onClick={() => {
+                  setMemoryView('ALL');
+                  setShowPeople(true);
+                }}
+              >
+                Знайомі
+              </button>
+            </>
+          ) : (
+            'Альбоми'
+          )}
+        </h2>
+        {!viewingPeople && selected.canContribute && (
           <button
             type="button"
             className="album-add-action"
@@ -58,70 +86,90 @@ export function AlbumBrowser({
             </svg>
           </button>
         )}
-        <div className="album-actions">
+        {!viewingPeople && (
+          <AlbumActions navigation={navigation} pageCount={isMobile ? 1 : albumPageCount} />
+        )}
+      </div>
+      <div hidden={viewingPeople}>
+        {isMobile ? (
+          <MobileAlbumSlider
+            key={selectedCollectionId}
+            albums={mobileAlbumItems}
+            selectedAlbumId={selectedAlbumId}
+            allSelected={allAlbumsSelected}
+            hasMore={mobileAlbumHasMore}
+            loadingMore={loadingMobileAlbums}
+            loadError={mobileAlbumLoadError}
+            onNearEnd={() => {
+              if (selectedCollectionId) void loadMobileAlbumChunk(selectedCollectionId);
+            }}
+            onRetry={() => {
+              if (selectedCollectionId) void loadMobileAlbumChunk(selectedCollectionId);
+            }}
+            onOpen={selectAlbum}
+          />
+        ) : (
+          <div className="albums-grid">
+            {visibleAlbums.map((album) => (
+              <AlbumCard
+                key={album.id}
+                album={album}
+                selected={album.id === selectedAlbumId}
+                allSelected={allAlbumsSelected}
+                onOpen={() => selectAlbum(album.id)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+      <PeoplePanel people={people} visible={viewingPeople} total={total} toggle={peopleButton} />
+    </section>
+  );
+}
+
+function AlbumActions({
+  navigation,
+  pageCount: albumPageCount,
+}: {
+  navigation: Navigation;
+  pageCount: number;
+}) {
+  const { albumPage, setAlbumPage, showAllMemories, selectedAlbumId } = navigation;
+  const allAlbumsSelected = selectedAlbumId === undefined;
+  const albumsPerPage = desktopAlbumsPerPage;
+  return (
+    <div className="album-actions">
+      <button
+        type="button"
+        className="all-albums-button"
+        onClick={showAllMemories}
+        aria-pressed={allAlbumsSelected}
+      >
+        Усі альбоми
+      </button>
+      {albumPageCount > 1 && (
+        <div className="album-page-controls" aria-label="Гортання альбомів">
           <button
             type="button"
-            className="all-albums-button"
-            onClick={showAllMemories}
-            aria-pressed={allAlbumsSelected}
+            onClick={() => setAlbumPage((current) => Math.max(0, current - 1))}
+            disabled={albumPage === 0}
+            aria-label={`Попередні ${albumsPerPage} альбомів`}
           >
-            Усі альбоми
+            ‹
           </button>
-          {!isMobile && albumPageCount > 1 && (
-            <div className="album-page-controls" aria-label="Гортання альбомів">
-              <button
-                type="button"
-                onClick={() => setAlbumPage((current) => Math.max(0, current - 1))}
-                disabled={albumPage === 0}
-                aria-label={`Попередні ${albumsPerPage} альбомів`}
-              >
-                ‹
-              </button>
-              <span aria-live="polite">
-                {albumPage + 1} / {albumPageCount}
-              </span>
-              <button
-                type="button"
-                onClick={() => setAlbumPage((current) => Math.min(albumPageCount - 1, current + 1))}
-                disabled={albumPage >= albumPageCount - 1}
-                aria-label={`Наступні ${albumsPerPage} альбомів`}
-              >
-                ›
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-      {isMobile ? (
-        <MobileAlbumSlider
-          key={selectedCollectionId}
-          albums={mobileAlbumItems}
-          selectedAlbumId={selectedAlbumId}
-          allSelected={allAlbumsSelected}
-          hasMore={mobileAlbumHasMore}
-          loadingMore={loadingMobileAlbums}
-          loadError={mobileAlbumLoadError}
-          onNearEnd={() => {
-            if (selectedCollectionId) void loadMobileAlbumChunk(selectedCollectionId);
-          }}
-          onRetry={() => {
-            if (selectedCollectionId) void loadMobileAlbumChunk(selectedCollectionId);
-          }}
-          onOpen={selectAlbum}
-        />
-      ) : (
-        <div className="albums-grid">
-          {visibleAlbums.map((album) => (
-            <AlbumCard
-              key={album.id}
-              album={album}
-              selected={album.id === selectedAlbumId}
-              allSelected={allAlbumsSelected}
-              onOpen={() => selectAlbum(album.id)}
-            />
-          ))}
+          <span aria-live="polite">
+            {albumPage + 1} / {albumPageCount}
+          </span>
+          <button
+            type="button"
+            onClick={() => setAlbumPage((current) => Math.min(albumPageCount - 1, current + 1))}
+            disabled={albumPage >= albumPageCount - 1}
+            aria-label={`Наступні ${albumsPerPage} альбомів`}
+          >
+            ›
+          </button>
         </div>
       )}
-    </section>
+    </div>
   );
 }
