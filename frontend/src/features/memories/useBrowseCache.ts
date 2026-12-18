@@ -10,7 +10,13 @@ import {
 import { MediaTypeFilter } from '../../shared/navigation';
 
 export const desktopAlbumsPerPage = 4;
-export type FeedContext = { collectionId: number; albumId?: number; mediaType: MediaTypeFilter };
+export type FeedContext = {
+  collectionId: number;
+  albumId?: number;
+  mediaType: MediaTypeFilter;
+  personId?: string;
+  personRevision?: number;
+};
 export type CachedFeed = {
   latest?: Memory[];
   chunks: Map<string, MemoryPreviewChunk>;
@@ -37,6 +43,7 @@ export function useBrowseCache(onUnauthorized: () => void) {
   const desktopAlbumSummaryCache = useRef(new Map<string, AlbumSummaryPage>());
   const desktopAlbumSummaryRequests = useRef(new Map<string, Promise<AlbumSummaryPage>>());
   const albumSummaryRequestController = useRef<AbortController>();
+  const [accessRevision, setAccessRevision] = useState(0);
   const [error, setError] = useState<string>();
   const handleRequestError = useCallback(
     (reason: unknown, fallback: string) => {
@@ -45,6 +52,7 @@ export function useBrowseCache(onUnauthorized: () => void) {
         return;
       }
       if (reason instanceof ApiError && reason.status === 403) {
+        setAccessRevision((n) => n + 1);
         previewRequestController.current?.abort();
         albumSummaryRequestController.current?.abort();
         mobileAlbumRequestController.current?.abort();
@@ -83,6 +91,7 @@ export function useBrowseCache(onUnauthorized: () => void) {
   }
   return {
     error,
+    accessRevision,
     setError,
     handleRequestError,
     clearCaches,

@@ -6,10 +6,12 @@ import { useMemoryFeed } from '../feed/useMemoryFeed';
 import { Selection } from '../feed/useSelection';
 import { previewAsset } from '../previews';
 import { useFocusedMemory } from './useFocusedMemory';
+import type { People } from '../people/usePeople';
 import { MemoryViewer } from './MemoryViewer';
 
 export function FocusedMemory({
   viewer,
+  people,
   albums,
   selectedAlbumId,
   memoryView,
@@ -22,6 +24,7 @@ export function FocusedMemory({
   replaceMemoryInFeeds,
   requestMemoryDeletion,
 }: {
+  people: People;
   viewer: ReturnType<typeof useFocusedMemory>;
   albums: Album[];
   selectedAlbumId?: number;
@@ -52,6 +55,14 @@ export function FocusedMemory({
   async function openNextViewerMemory(currentMemory: Memory) {
     let nextChunk = await loadNextPreviewChunk();
     while (nextChunk) {
+      if (people.active && nextChunk.items.length) {
+        const { memory, assetId } = nextChunk.items[0];
+        openMemoryViewer(
+          memory,
+          memory.assets.find((a) => a.id === assetId),
+        );
+        return;
+      }
       const nextMemory = nextChunk.items
         .map((item) => item.memory)
         .find((memory) => memory.id !== currentMemory.id);
@@ -84,8 +95,19 @@ export function FocusedMemory({
       throw reason;
     }
   }
-  const current = (viewerAlbumMemoryIds?.indexOf(memoryToView.memory.id) ?? -1) + 1;
-  const memories = memoryView === 'LATEST' ? latestMemories : allMemories;
+  const memories =
+    memoryView === 'LATEST'
+      ? latestMemories
+      : people.active
+        ? cache.previewItems.map(({ memory, assetId }) => ({
+            ...memory,
+            assets: memory.assets.filter((a) => a.id === assetId),
+          }))
+        : allMemories;
+  const current = people.active
+    ? memories.findIndex((m) => m.assets[0]?.id === memoryToView.assetId) + 1
+    : (viewerAlbumMemoryIds?.indexOf(memoryToView.memory.id) ?? -1) + 1;
+  const total = people.active ? feed.previewTotalItems : viewerAlbumMemoryIds?.length;
   const albumNames = new Map(
     [...albums, ...cache.mobileAlbumItems, ...cache.albumSummaryPage.items].map((album) => [
       album.id,
@@ -98,7 +120,16 @@ export function FocusedMemory({
       : (albumNames.get(selectedAlbumId) ?? 'Вибраний альбом');
   return (
     <MemoryViewer
-      memory={memoryToView.memory}
+      people={people}
+      owner={selected?.canManage}
+      memory={
+        people.active
+          ? {
+              ...memoryToView.memory,
+              assets: memoryToView.memory.assets.filter((a) => a.id === memoryToView.assetId),
+            }
+          : memoryToView.memory
+      }
       memories={memories}
       sourceAlbum={sourceAlbum}
       albumName={memoryToView.memory.albumIds
@@ -106,14 +137,10 @@ export function FocusedMemory({
         .map((id) => albumNames.get(id))
         .filter(Boolean)
         .join(', ')}
-      position={
-        viewerAlbumMemoryIds && current > 0
-          ? { current, total: viewerAlbumMemoryIds.length }
-          : undefined
-      }
+      position={total && current > 0 ? { current, total } : undefined}
       selectedAssetId={memoryToView.assetId}
       canEdit={Boolean(selected?.canContribute)}
-      canDelete={Boolean(selected?.canContribute)}
+      canDelete={Boolean(selected?.canContribute) && !people.active}
       onClose={closeViewer}
       onSelectMemory={openMemoryViewer}
       onRequestNextMemory={

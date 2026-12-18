@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
+import type { People } from '../people/usePeople';
+import { FaceTags } from '../people/FaceTags';
 import { Asset, Memory } from '../../../api';
 import { ViewerMedia } from './ViewerMedia';
 import { MemoryDetails } from './MemoryDetails';
@@ -8,6 +10,8 @@ import { browseUrl, previewAsset } from '../previews';
 import { formatSize } from '../../../shared/format';
 
 export type ViewerProps = {
+  people?: People;
+  owner?: boolean;
   memory: Memory;
   memories: Memory[];
   albumName?: string;
@@ -44,7 +48,10 @@ export function MemoryViewer(props: ViewerProps) {
     readyAssets.find((asset) => asset.viewUrl) ??
     readyAssets[0];
   const immersive = expanded && Boolean(activeAsset?.viewUrl);
-  const index = memories.findIndex((item) => item.id === memory.id);
+  const index = memories.findIndex(
+    (item) =>
+      item.id === memory.id && (!props.people?.active || item.assets[0]?.id === selectedAssetId),
+  );
   const previousMemory = index > 0 ? memories[index - 1] : undefined;
   const nextMemory = index >= 0 ? memories[index + 1] : undefined;
   const previous = previousMemory
@@ -54,23 +61,7 @@ export function MemoryViewer(props: ViewerProps) {
     ? () => onSelectMemory(nextMemory, previewAsset(nextMemory))
     : onRequestNextMemory && (() => onRequestNextMemory(memory));
 
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (element.showModal) element.showModal();
-    else element.open = true;
-    return () => element.close?.();
-  }, []);
-  useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [onClose]);
+  useViewerDialog(dialog, onClose);
   return (
     <dialog
       ref={dialog}
@@ -139,24 +130,25 @@ export function MemoryViewer(props: ViewerProps) {
                 canEdit={props.canEdit}
                 onUpdate={props.onUpdate}
               />
+              {props.people?.api &&
+                props.people.data?.enabled &&
+                activeAsset?.contentType.startsWith('image/') && (
+                  <FaceTags
+                    key={activeAsset.id}
+                    api={props.people.api}
+                    people={props.people}
+                    assetId={activeAsset.id}
+                    owner={Boolean(props.owner)}
+                    onCloseViewer={onClose}
+                  />
+                )}
               {readyAssets.length > 1 && (
-                <div className="memory-viewer-assets" aria-label="Прикріплені медіафайли">
-                  {readyAssets.map((asset) => (
-                    <button
-                      key={asset.id}
-                      type="button"
-                      aria-pressed={asset.id === activeAsset?.id}
-                      onClick={() => onSelectMemory(memory, asset)}
-                      aria-label={`Відкрити ${asset.filename}`}
-                    >
-                      {browseUrl(asset) ? (
-                        <img src={browseUrl(asset)} alt="" />
-                      ) : (
-                        <MediaTypeIndicator asset={asset} />
-                      )}
-                    </button>
-                  ))}
-                </div>
+                <OtherAssets
+                  readyAssets={readyAssets}
+                  activeAsset={activeAsset}
+                  onSelectMemory={onSelectMemory}
+                  memory={memory}
+                />
               )}
             </div>
           </div>
@@ -238,4 +230,49 @@ function ViewerActions({
       )}
     </footer>
   );
+}
+function OtherAssets({
+  readyAssets,
+  activeAsset,
+  onSelectMemory,
+  memory,
+}: Pick<ViewerProps, 'memory' | 'onSelectMemory'> & { readyAssets: Asset[]; activeAsset: Asset }) {
+  return (
+    <div className="memory-viewer-assets" aria-label="Прикріплені медіафайли">
+      {readyAssets.map((asset) => (
+        <button
+          key={asset.id}
+          type="button"
+          aria-pressed={asset.id === activeAsset?.id}
+          onClick={() => onSelectMemory(memory, asset)}
+          aria-label={`Відкрити ${asset.filename}`}
+        >
+          {browseUrl(asset) ? (
+            <img src={browseUrl(asset)} alt="" />
+          ) : (
+            <MediaTypeIndicator asset={asset} />
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+function useViewerDialog(dialog: RefObject<HTMLDialogElement>, onClose: () => void) {
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (element.showModal) element.showModal();
+    else element.open = true;
+    return () => element.close?.();
+  }, [dialog]);
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [onClose]);
 }

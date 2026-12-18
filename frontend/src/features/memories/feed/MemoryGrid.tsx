@@ -24,7 +24,7 @@ export function MemoryGrid({
   canDelete: boolean;
   onDelete: (memory: Memory) => void;
   selectedMemoryIds: Set<number>;
-  onToggleSelection: (memoryId: number, asset?: Asset) => void;
+  onToggleSelection?: (memoryId: number, asset?: Asset) => void;
   onDragMemory?: (memory: Memory) => void;
   hasMore?: boolean;
   loadingMore?: boolean;
@@ -187,7 +187,9 @@ export function MemoryGrid({
             onDownload={onDownload}
             onDelete={canDelete ? () => onDelete(memory) : undefined}
             selected={selectedMemoryIds.has(memory.id)}
-            onToggleSelection={() => onToggleSelection(memory.id, asset)}
+            onToggleSelection={
+              onToggleSelection ? () => onToggleSelection(memory.id, asset) : undefined
+            }
             draggable={canDelete}
             onDragStart={() => onDragMemory?.(memory)}
           />

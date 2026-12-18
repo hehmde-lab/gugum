@@ -15,7 +15,8 @@ import java.util.Set;
 
 @Entity
 @Table(name = "memories")
-public class Memory {
+public class Memory extends org.springframework.data.domain.AbstractAggregateRoot<Memory> {
+    public record VisibilityChanged(long collectionId, long memoryId) {}
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -50,10 +51,15 @@ public class Memory {
 
     private Instant purgeAt;
 
-    protected Memory() {
-    }
+    protected Memory() {}
 
-    public Memory(Long collectionId, Long albumId, String title, String description, String createdByEmail, String createdByRole) {
+    public Memory(
+            Long collectionId,
+            Long albumId,
+            String title,
+            String description,
+            String createdByEmail,
+            String createdByRole) {
         this.collectionId = collectionId;
         this.albumIds.add(albumId);
         this.title = title;
@@ -88,7 +94,9 @@ public class Memory {
         return collectionId;
     }
 
-    public Set<Long> getAlbumIds() { return albumIds; }
+    public Set<Long> getAlbumIds() {
+        return albumIds;
+    }
 
     public void replaceAlbumIds(Set<Long> albumIds) {
         this.albumIds.clear();
@@ -116,12 +124,14 @@ public class Memory {
     }
 
     public void moveToDeleted(String deletedByEmail, Instant deletedAt, Instant purgeAt) {
+        registerEvent(new VisibilityChanged(collectionId, id));
         this.deletedByEmail = deletedByEmail;
         this.deletedAt = deletedAt;
         this.purgeAt = purgeAt;
     }
 
     public void restore() {
+        registerEvent(new VisibilityChanged(collectionId, id));
         this.deletedByEmail = null;
         this.deletedAt = null;
         this.purgeAt = null;

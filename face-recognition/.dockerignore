@@ -1,0 +1,6 @@
+*
+!requirements.txt
+!MODEL-NOTICES.md
+!*.py
+!tests
+!tests/*.py

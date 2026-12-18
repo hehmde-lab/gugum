@@ -5,7 +5,14 @@ import { BrowseCache } from '../useBrowseCache';
 import { useAlbums } from '../albums/useAlbums';
 import { DialogProps } from '../dialogs';
 export function useSelection(
-  { selected, selectedAlbumId, selectedCollectionId, memoryView, mediaTypeFilter }: Navigation,
+  {
+    selected,
+    selectedAlbumId,
+    selectedCollectionId,
+    memoryView,
+    mediaTypeFilter,
+    people,
+  }: Navigation,
   { previewItems, error }: BrowseCache,
   { loadAlbums }: ReturnType<typeof useAlbums>,
   { session, setError, setActiveDialog, handleRequestError }: DialogProps,
@@ -23,7 +30,14 @@ export function useSelection(
   useEffect(() => {
     clearSelection();
     return () => pending.current?.abort();
-  }, [clearSelection, selectedCollectionId, selectedAlbumId, mediaTypeFilter, memoryView]);
+  }, [
+    clearSelection,
+    selectedCollectionId,
+    selectedAlbumId,
+    mediaTypeFilter,
+    memoryView,
+    people.active?.id,
+  ]);
   useEffect(() => {
     if (error && !previewItems.length) clearSelection();
   }, [clearSelection, error, previewItems.length]);

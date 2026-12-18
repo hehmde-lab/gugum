@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { PeoplePanel } from './people/PeoplePanel';
 import { Memory, Session } from '../../api';
 import { SavedNavigation } from '../../shared/navigation';
 import { useSelection } from './feed/useSelection';
@@ -43,6 +44,7 @@ export function Workspace({
   const navigation = useCollectionNavigation(session, initialNavigation, onNavigationChange, cache);
   const {
     selected,
+    people,
     selectedCollectionId,
     selectedAlbumId,
     albumPage,
@@ -60,6 +62,8 @@ export function Workspace({
     selectedCollectionId,
     selectedAlbumId,
     mediaTypeFilter,
+    people.active?.id,
+    people.active ? people.revision : undefined,
   );
   const { loadMemories, removeMemoryFromFeeds } = feed;
 
@@ -70,8 +74,8 @@ export function Workspace({
     selected,
     selectedAlbumId,
     mediaTypeFilter,
-    onUnauthorized,
-    setError,
+    cache,
+    people.active?.id,
   );
   function replaceMemoryInFeeds(updated: Memory) {
     feed.replaceMemoryInFeeds(updated);
@@ -108,14 +112,16 @@ export function Workspace({
   const allMemories = Array.from(
     new Map(previewItems.map((item) => [item.memory.id, item.memory])).values(),
   );
+  const { refresh: refreshPeople } = people;
   const revalidateVisibleData = useCallback(
     (collectionId: number) => {
+      refreshPeople();
       void Promise.all([
         loadMemories(collectionId, true),
         loadAlbumSummaries(collectionId, albumPage, true),
       ]);
     },
-    [albumPage, loadAlbumSummaries, loadMemories],
+    [albumPage, loadAlbumSummaries, loadMemories, refreshPeople],
   );
 
   function requestMemoryDeletion(memory: Memory) {
@@ -174,6 +180,15 @@ export function Workspace({
               selectAlbum={navigation.selectAlbum}
               setActiveDialog={setActiveDialog}
             />
+            {!selected.global && (
+              <PeoplePanel
+                key={selected.id + ':' + cache.accessRevision}
+                collection={selected}
+                people={people}
+                visible={navigation.memoryView === 'ALL'}
+                total={feed.previewTotalItems}
+              />
+            )}
             <MemoryFeed
               selected={selected}
               onUpload={openUpload}
@@ -209,6 +224,7 @@ export function Workspace({
       />
       <FocusedMemory
         viewer={viewer}
+        people={people}
         selectedAlbumId={selectedAlbumId}
         albums={albums}
         memoryView={navigation.memoryView}
@@ -255,7 +271,10 @@ export function Workspace({
         setMemoryToDelete={setMemoryToDelete}
         closeViewer={viewer.closeViewer}
         selectedAlbumId={selectedAlbumId}
-        removeMemoryFromFeeds={removeMemoryFromFeeds}
+        removeMemoryFromFeeds={(id) => {
+          removeMemoryFromFeeds(id);
+          refreshPeople();
+        }}
       />
     </>
   );

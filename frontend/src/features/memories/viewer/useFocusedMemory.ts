@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, ApiError, Asset, Collection, Memory, Session } from '../../../api';
+import { api, Asset, Collection, Memory, Session } from '../../../api';
+import { BrowseCache, isAccessFailure } from '../useBrowseCache';
 import { previewAsset, browseUrl, previewUrlIsStillValid } from '../previews';
 import { MediaTypeFilter } from '../../../shared/navigation';
 
@@ -35,8 +36,8 @@ export function useFocusedMemory(
   selected: Collection | undefined,
   selectedAlbumId: number | undefined,
   mediaTypeFilter: MediaTypeFilter,
-  onUnauthorized: () => void,
-  setError: (message: string) => void,
+  { handleRequestError, accessRevision }: BrowseCache,
+  personId?: string,
 ) {
   const [memoryToView, setMemoryToView] = useState<{ memory: Memory; assetId?: string }>();
   const [viewerAlbumMemoryIds, setViewerAlbumMemoryIds] = useState<number[]>();
@@ -58,11 +59,15 @@ export function useFocusedMemory(
     });
     focusedPreviewPreloads.current = [];
   };
+  useEffect(() => {
+    viewerAlbumMemoryIdsCache.current.clear();
+    setMemoryToView(undefined);
+  }, [accessRevision, selected?.id]);
   const viewing = Boolean(memoryToView);
   const collectionId = selected?.id;
   useEffect(() => {
     viewerAlbumMemoryIdsRequest.current?.abort();
-    if (!viewing || !collectionId) {
+    if (!viewing || !collectionId || personId) {
       setViewerAlbumMemoryIds(undefined);
       return;
     }
@@ -83,21 +88,22 @@ export function useFocusedMemory(
         setViewerAlbumMemoryIds(memoryIds);
       })
       .catch((reason: unknown) => {
-        if (reason instanceof ApiError && reason.sessionInvalid) onUnauthorized();
+        if (!request.signal.aborted && isAccessFailure(reason))
+          handleRequestError(reason, 'Доступ до колекції відкликано.');
       })
       .finally(() => {
         if (viewerAlbumMemoryIdsRequest.current === request)
           viewerAlbumMemoryIdsRequest.current = undefined;
       });
     return () => request.abort();
-  }, [viewing, collectionId, selectedAlbumId, session.accessToken, onUnauthorized]);
+  }, [viewing, personId, collectionId, selectedAlbumId, session.accessToken, handleRequestError]);
   useEffect(
     () => () => {
       focusedMemoryRequest.current?.abort();
       cancelFocusedPrefetches();
       prefetchedFocusedMemories.current.clear();
     },
-    [selected?.id, selectedAlbumId, mediaTypeFilter],
+    [selected?.id, selectedAlbumId, mediaTypeFilter, personId, accessRevision],
   );
   const openMemoryViewer = (memory: Memory, asset?: Asset) => {
     if (!selected) return;
@@ -134,20 +140,18 @@ export function useFocusedMemory(
           (reason instanceof DOMException && reason.name === 'AbortError')
         )
           return;
-        if (reason instanceof ApiError && reason.sessionInvalid) onUnauthorized();
-        else
-          setError(
-            reason instanceof Error
-              ? reason.message
-              : 'Не вдалося відкрити спогад. Спробуйте ще раз.',
-          );
+        handleRequestError(reason, 'Не вдалося відкрити спогад. Спробуйте ще раз.');
       })
       .finally(() => {
         if (focusedMemoryRequest.current === request) focusedMemoryRequest.current = undefined;
       });
   };
   const prefetchFocusedNeighbors = (memory: Memory, memories: Memory[]) => {
-    const currentIndex = memories.findIndex((candidate) => candidate.id === memory.id);
+    const currentIndex = memories.findIndex(
+      (candidate) =>
+        candidate.id === memory.id &&
+        (!personId || candidate.assets[0]?.id === memoryToView?.assetId),
+    );
     if (currentIndex < 0) return;
     cancelFocusedPrefetches();
     prefetchedFocusedMemories.current.clear();
@@ -196,7 +200,8 @@ export function useFocusedMemory(
         focusedMemoryPrefetchImage.current = image;
       })
       .catch((reason: unknown) => {
-        if (reason instanceof ApiError && reason.sessionInvalid) onUnauthorized();
+        if (!request.signal.aborted && isAccessFailure(reason))
+          handleRequestError(reason, 'Доступ до колекції відкликано.');
       })
       .finally(() => {
         if (focusedMemoryPrefetchRequest.current === request)

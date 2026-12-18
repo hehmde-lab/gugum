@@ -17,6 +17,28 @@ components:
     resources:
       requests: { cpu: 25m, memory: 32Mi }
       limits: { cpu: 100m, memory: 128Mi }
+  face-recognition:
+    cronJob:
+      schedule: "0 3 * * *"
+      timeZone: Etc/UTC
+      concurrencyPolicy: Forbid
+      startingDeadlineSeconds: 900
+      activeDeadlineSeconds: 3600
+      backoffLimit: 0
+    config:
+      uses: [database, media]
+      env:
+        FACE_SCAN_THREADS: "1"
+        FACE_SCAN_BATCH_SIZE: "100"
+        # Only the owner can review suggestions or attach a name.
+        FACE_SUGGESTIONS_ENABLED: "true"
+    env:
+      - name: FACE_EMBEDDING_KEY
+        valueFrom:
+          secretKeyRef: { name: gugum-face-key, key: key }
+    resources:
+      requests: { cpu: 500m, memory: 256Mi }
+      limits: { cpu: "2", memory: 1Gi }
 
 infrastructure:
   database:

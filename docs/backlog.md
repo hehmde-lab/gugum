@@ -47,6 +47,7 @@ As a family member, I can replace the temporary password issued by the owner wit
 
 ## Browsing and accounts
 
+- Evaluate [face and appearance suggestions](face-recognition.md#verification) on a consented holdout set and measure CPU, peak memory and throughput on the target ARM64 server.
 - Show creation time metadata.
 - Review token lifetime and session renewal.
 - Allow removal of empty collections.

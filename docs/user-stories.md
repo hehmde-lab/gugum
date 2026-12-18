@@ -183,3 +183,17 @@ As the family owner, I can open a separate administration space to add family me
 - The space lists existing accounts with their email and role, and lets the owner add a new member using only an email address.
 - Creating an account generates a high-entropy 24-character temporary password on the backend. Gugum stores only its BCrypt hash and shows the plaintext password to the owner once, with a copy action.
 - The generated password is never persisted in browser storage, written to application logs, or included in user-list responses.
+
+## US-PEOPLE-01 — Find photos of someone in a private collection
+
+As a family member, I can find a person or pet by name and browse photos with people, animals or both, even if no face is visible.
+
+### Acceptance criteria
+
+- A private collection owner can enable recognition for explicitly selected photos. The nightly server job starts at 03:00 UTC and ignores unselected uploads, videos and deleted memories.
+- Only the owner reviews individual detections and suggestions, assigns or corrects names, dismisses mistakes, excludes photos, forgets a person or pet or disables and erases recognition data. Tags never confer collection access.
+- Suggestions use only confirmed examples from other photos of the same category in the same collection. A body or animal can match by appearance. Every name requires owner confirmation.
+- Owners can review a single strong match, choose among uncertain candidates or manually name an unknown subject. They can reject a specific candidate without confirming another. Conflicting matches stay available in each proposed individual's «Можливі збіги» section, separate from the shared gallery and confirmed counts.
+- Collection viewers can browse confirmed names and automatic categories, including photos containing both people and animals. Folding «Люди й тварини» keeps the selected filter, count and clear action visible. The filter intersects with albums, counts each photo once and suppresses whole-memory bulk actions.
+- Trashing a memory removes its recognition data. Restoring media never restores tags or cancels exclusions. Removing an album membership preserves tags.
+- The global collection is excluded. See [processing, retention and operations](face-recognition.md).

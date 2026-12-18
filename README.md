@@ -87,6 +87,8 @@ flowchart LR
   Gateway -->|/gugum/api| API[Spring Boot API]
   API -->|Metadata and grants| SQL[(PostgreSQL)]
   API -->|Uploads and previews| S3[Private Silo bucket]
+  Faces[Nightly face-recognition CronJob] -->|Queue and encrypted vectors| SQL
+  Faces -->|Read medium previews| S3
   Gateway -->|/media signed reads| S3
 ```
 
@@ -94,6 +96,7 @@ flowchart LR
 | --- | --- |
 | [Frontend](frontend/) | React 18, TypeScript and Vite. [Nginx](frontend/nginx.conf) serves the production bundle on port 8080 as UID 101. The shared gateway handles API and media traffic. |
 | [Backend](backend/) | Java 21, Spring Boot 3.4 and Spring Security. The [runtime image](backend/Dockerfile) runs as UID and GID 10001. FFmpeg writes previews under `/tmp`. Port 8080 serves the API and health probes. |
+| [People and animals](docs/face-recognition.md) | The [Python worker](face-recognition/) runs on Home Platform at 03:00 UTC. Private collection owners select photos and review suggested names for people and pets, even when a face is hidden. Compose runs the API and media services only. |
 | [Migrations](backend/src/main/resources/db/migration/) | Flyway manages the schema and Hibernate validates it. Compose uses `family_service` on PostgreSQL 16. The platform chart derives the database name `gugum` from the app name. |
 | [Deployment values](platform-values.yaml) | Component images, resources, probes, runtime configuration, storage requests and gateway registration. |
 
@@ -137,6 +140,7 @@ Paths below are relative to `/api` locally or `/gugum/api` through the gateway. 
 | `M/assets`, `M/assets/{assetId}` | POST to initiate. Append `/upload` for PUT, `/complete` for POST and `/download-url` for GET. |
 | `C/memories/download-archive` | POST selected memory IDs for a ZIP |
 | `C/memories/deleted` | GET deleted entries, POST `/{memoryId}/restore` or DELETE `/{memoryId}` under this path |
+| `C/people`, `C/face-tags`, `C/face-scans`, `C/face-reviews` | [Find people and animals, queue photos and review suggested names](docs/face-recognition.md#api) |
 
 ## Configuration
 
@@ -163,7 +167,7 @@ npm --prefix frontend ci
 lab verify
 ```
 
-The Gradle wrapper runs the backend tests with H2. Exercise migrations against PostgreSQL and complete the local media check before changing persistence or storage behavior. The [offline chart tests](tests/test_deploy_chart.py) check digest pins, credential references and provisioning. Verify identity, gateway activation and live access separately.
+Install [worker dependencies](face-recognition/requirements.txt) in the verification environment for worker tests. See the [isolated worker checks](docs/face-recognition.md#verification). The Gradle wrapper runs the backend tests with H2. Exercise migrations against PostgreSQL and complete the local media check before changing persistence or storage behavior. The [offline chart tests](tests/test_deploy_chart.py) check digest pins, credential references and provisioning. Verify identity, gateway activation and live access separately.
 
 ## Deploy to Home Platform
 
@@ -175,11 +179,11 @@ The application chart defaults to [platform-icon.png](platform-icon.png) for Aut
 
 Use the application chart with a `gateway.routes` list. Gugum uses the default base path `/gugum`, matching the frontend build. The `/` route serves the frontend at `/gugum`. The more specific `/api` route forwards `/gugum/api/…` to the backend as `/api/…`. Both require `gugum-users` membership. Signed media goes directly to Silo through the separate `/signed-media/gugum` route.
 
-Both components receive gateway traffic through `gateway.routes`. Only the backend needs `gateway` in `config.uses`. It reads the public origin and logout URL at runtime and combines the gateway and media settings to issue signed links. Nginx serves the compiled frontend under `/gugum/` without those environment variables.
+Only frontend and backend receive gateway traffic. Only the backend needs `gateway` in `config.uses`. It reads the public origin and logout URL at runtime and combines the gateway and media settings to issue signed links. Nginx serves the compiled frontend under `/gugum/` without those environment variables. The `components.face-recognition.cronJob` block schedules the worker. Follow the [worker setup and key procedure](docs/face-recognition.md#deployment) before upgrading.
 
 Use a backend image built with `USER 10001:10001` before enabling the chart's non-root default. The frontend already declares UID 101. Keep each image's UID when deploying or rolling back.
 
-- Run [Publish Gugum images](.github/workflows/publish-images.yml) on `main`. Check the repository, release ID, source SHA, ARM64 images and scan reports. Supply `components.backend.image.digest` and `components.frontend.image.digest` from the same verified `release.json` in the `release-manifest` artifact.
+- Run [Publish Gugum images](.github/workflows/publish-images.yml) on `main`. Check the repository, release ID, source SHA, ARM64 images and scan reports. Supply `components.backend.image.digest`, `components.frontend.image.digest` and `components.face-recognition.image.digest` from the same verified `release.json` in the `release-manifest` artifact.
 - For a first install, review the latest successful publication and scans before running `scripts/setup-application.sh register --app gugum --latest-release hehmde-lab/gugum` from the Home Platform checkout. Confirm the selected release matches the reviewed one. Follow the [platform setup guide](https://github.com/hehmde-lab/home-platform/blob/main/docs/application-chart.md#deploy-a-protected-application) for prerequisites and access verification.
 - The setup script discovers the shared HTTPS portal origin. The chart derives the public origin, logout URL and signed media path from the gateway and release name. Use a chart and backend image that both support `config.uses`.
 - Check the protected owner UID, `gugum-admins` and `gugum-users`. The setup script requires a ready platform reconciler. Follow the [gateway controls](https://github.com/hehmde-lab/home-platform/blob/main/helm/home-platform/AUTHORIZATION.md) and run `scripts/setup-application.sh activate --app gugum` only after a successful closed automatic revision and operator approval. For an unchanged live registration use [routine updates](https://github.com/hehmde-lab/agent-team/blob/main/docs/organization/application-onboarding.md#routine-updates).

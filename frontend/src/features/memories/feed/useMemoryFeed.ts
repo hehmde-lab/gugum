@@ -10,6 +10,8 @@ export function useMemoryFeed(
   selectedCollectionId: number | undefined,
   selectedAlbumId: number | undefined,
   mediaTypeFilter: MediaTypeFilter,
+  personId?: string,
+  personRevision?: number,
 ) {
   const {
     latestMemories,
@@ -36,7 +38,7 @@ export function useMemoryFeed(
   const [loading, setLoading] = useState(true);
   const feedCacheKey = useCallback(
     (request: FeedContext) =>
-      `${session.email}:${request.collectionId}:${request.albumId ?? 'all'}:${request.mediaType}`,
+      `${session.email}:${request.collectionId}:${request.albumId ?? 'all'}:${request.mediaType}:${request.personId ?? ''}:${request.personRevision ?? ''}`,
     [session.email],
   );
   const applyCachedFeed = useCallback(
@@ -65,7 +67,7 @@ export function useMemoryFeed(
       const cursor = reset ? '' : previewCursorRef.current;
       if (!reset && (!previewHasMoreRef.current || !cursor)) return;
       if (!reset && previewRequestActive.current) return;
-      const cached = feedCache.current.get(context) ?? {
+      const cached = (reset && request.personId ? undefined : feedCache.current.get(context)) ?? {
         chunks: new Map<string, MemoryPreviewChunk>(),
         loadedCursors: [],
       };
@@ -73,6 +75,7 @@ export function useMemoryFeed(
       if (reset) {
         previewRequestController.current?.abort();
         previewRequestController.current = new AbortController();
+        if (request.personId) setPreviewItems([]);
         if (cached.chunks.size) {
           applyCachedFeed(cached);
           setLoading(false);
@@ -101,6 +104,7 @@ export function useMemoryFeed(
             {
               albumId: request.albumId,
               mediaType: request.mediaType,
+              personId: request.personId,
               cursor: cursor || undefined,
               size: 36,
             },
@@ -126,6 +130,7 @@ export function useMemoryFeed(
                   {
                     albumId: request.albumId,
                     mediaType: request.mediaType,
+                    personId: request.personId,
                     cursor: loadedCursor,
                     size: 36,
                   },
@@ -176,6 +181,7 @@ export function useMemoryFeed(
       mediaTypeFilter,
       previewRequestController,
       selectedAlbumId,
+      setPreviewItems,
       session.accessToken,
       setError,
     ],
@@ -183,12 +189,26 @@ export function useMemoryFeed(
   const loadMemories = useCallback(
     async (collectionId: number, preserveError = false) => {
       previewRequestController.current?.abort();
-      const request = { collectionId, albumId: selectedAlbumId, mediaType: mediaTypeFilter };
+      const request = {
+        collectionId,
+        albumId: selectedAlbumId,
+        mediaType: mediaTypeFilter,
+        personId,
+        personRevision,
+      };
       previewContext.current = feedCacheKey(request);
       previewRequest.current = request;
       await loadMemoryFeeds(collectionId, true, preserveError);
     },
-    [feedCacheKey, loadMemoryFeeds, mediaTypeFilter, previewRequestController, selectedAlbumId],
+    [
+      feedCacheKey,
+      loadMemoryFeeds,
+      mediaTypeFilter,
+      previewRequestController,
+      selectedAlbumId,
+      personId,
+      personRevision,
+    ],
   );
   const loadNextPreviewChunk = useCallback(async () => {
     if (!selectedCollectionId) return undefined;
@@ -254,7 +274,14 @@ export function useMemoryFeed(
     setPreviewHasMore(false);
     setPreviewTotalItems(0);
     setPreviewLoadError(undefined);
-  }, [previewRequestController, selectedCollectionId, setLatestMemories, setPreviewItems]);
+  }, [
+    previewRequestController,
+    selectedCollectionId,
+    setLatestMemories,
+    setPreviewItems,
+    personId,
+    personRevision,
+  ]);
   useEffect(() => {
     if (selectedCollectionId) void loadMemories(selectedCollectionId);
   }, [loadMemories, selectedCollectionId]);

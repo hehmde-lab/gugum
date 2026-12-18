@@ -45,6 +45,12 @@ export function DeleteDialogs({
   selectedAlbumId: number | undefined;
   removeMemoryFromFeeds: (id: number) => void;
 }) {
+  const warning = !selected?.global && (
+    <p className="muted">
+      Після переміщення у видалені позначки людей і тварин на всіх фото цих спогадів зникнуть без
+      можливості відновлення.
+    </p>
+  );
   async function deleteMemory() {
     if (!selected || !memoryToDelete) return;
     setSaving(true);
@@ -140,6 +146,7 @@ export function DeleteDialogs({
               Можна прибрати його лише з цього альбому або назавжди видалити спогад і всі медіафайли
               звідусіль.
             </p>
+            {warning}
             {error && (
               <p className="form-error" role="alert">
                 {error}
@@ -179,6 +186,7 @@ export function DeleteDialogs({
               Спогад і його медіафайли зникнуть зі звичайного перегляду. Їх можна буде відновити
               протягом 7 днів, після чого вони будуть видалені назавжди.
             </p>
+            {warning}
             {error && (
               <p className="form-error" role="alert">
                 {error}
@@ -210,6 +218,7 @@ export function DeleteDialogs({
               Вони зникнуть зі звичайного перегляду. Їх можна буде відновити протягом 7 днів, після
               чого спогади та медіафайли будуть видалені назавжди.
             </p>
+            {warning}
             {error && (
               <p className="form-error" role="alert">
                 {error}

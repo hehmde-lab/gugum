@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { api, Collection, Session, User } from '../../api';
 import { MemoryView, MediaTypeFilter, SavedNavigation } from '../../shared/navigation';
+import { usePeople } from './people/usePeople';
 import { BrowseCache, desktopAlbumsPerPage } from './useBrowseCache';
 export function useCollectionNavigation(
   session: Session,
@@ -28,6 +29,7 @@ export function useCollectionNavigation(
   const [users, setUsers] = useState<User[]>([]);
   const previousCollectionId = useRef(selectedCollectionId);
   const selected = collections.find((collection) => collection.id === selectedCollectionId);
+  const people = usePeople(session.accessToken, selected, selectedAlbumId, cache);
   const albumPageCount = Math.max(1, Math.ceil(albumSummaryPage.totalItems / desktopAlbumsPerPage));
   const selectAlbum = (albumId: number) => {
     setSelectedAlbumId(albumId);
@@ -101,9 +103,16 @@ export function useCollectionNavigation(
     albumPage,
     setAlbumPage,
     memoryView,
-    setMemoryView,
-    mediaTypeFilter,
-    setMediaTypeFilter,
+    setMemoryView: (next: MemoryView) => {
+      if (next === 'LATEST') people.clear();
+      setMemoryView(next);
+    },
+    people,
+    mediaTypeFilter: people.active ? ('IMAGE' as const) : mediaTypeFilter,
+    setMediaTypeFilter: (next: MediaTypeFilter) => {
+      if (next !== 'IMAGE') people.clear();
+      setMediaTypeFilter(next);
+    },
   };
 }
 export type Navigation = ReturnType<typeof useCollectionNavigation>;

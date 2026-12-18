@@ -1,0 +1,126 @@
+package com.gugum.familyservice.memory;
+
+import com.gugum.familyservice.album.AlbumService;
+import com.gugum.familyservice.media.MediaStorage;
+import java.time.Instant;
+import java.util.*;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+@Component
+class FacePreviewFeed {
+    private final JdbcTemplate db;
+    private final MediaStorage storage;
+    private final MemoryRepository memories;
+    private final int maxSize;
+    private final int expiry;
+
+    FacePreviewFeed(
+            JdbcTemplate db,
+            MediaStorage storage,
+            MemoryRepository memories,
+            @Value("${app.memory.preview-feed-max-size:60}") int maxSize,
+            @Value("${app.media.url-expiry-seconds:900}") int expiry) {
+        this.db = db;
+        this.storage = storage;
+        this.memories = memories;
+        this.maxSize = maxSize;
+        this.expiry = expiry;
+    }
+
+    MemoryPreviewChunkResponse load(
+            long id, Long album, String person, long revision, String cursor, int size) {
+        int limit = Math.max(1, Math.min(size, maxSize));
+        String prefix = id + ":" + person + ":" + revision + ":" + album + ":";
+        long offset = offset(prefix, cursor);
+        boolean category = person.startsWith("category:");
+        String filter = category ? person.substring("category:".length()) : person;
+        var matches =
+                "select distinct f.asset_id "
+                        + FaceQueries.ACTIVE
+                        + FaceQueries.IN_ALBUM
+                        + (category
+                                ? " and s.expanded_consent and f.id in (select id from detection_categories where category=?)"
+                                : " and f.person_id=?");
+        long count =
+                db.queryForObject(
+                        "select count(*) from (" + matches + ") matches",
+                        Long.class,
+                        id,
+                        album,
+                        album,
+                        filter);
+        var memberships = new HashMap<Long, List<Long>>();
+        var items =
+                db.query(
+                        """
+            select m.id,m.title,m.content,m.created_by_email,m.created_at,a.id,a.original_filename,
+                a.content_type,coalesce(a.uploaded_size_bytes,a.expected_size_bytes),a.preview_small_object_key
+            from memory_assets a join memories m on m.id=a.memory_id
+            where a.id in (
+            """
+                                + matches
+                                + ") order by m.created_at desc,m.id desc,a.created_at,a.id limit ? offset ?",
+                        (r, n) -> {
+                            long memory = r.getLong(1);
+                            var asset =
+                                    new MemoryAssetResponse(
+                                            r.getString(6),
+                                            r.getString(7),
+                                            r.getString(8),
+                                            r.getLong(9),
+                                            MemoryAssetStatus.READY,
+                                            null,
+                                            null,
+                                            storage.createViewUrl(r.getString(10)),
+                                            PreviewStatus.READY,
+                                            null,
+                                            Instant.now().plusSeconds(expiry));
+                            return new MemoryPreviewItemResponse(
+                                    new MemoryResponse(
+                                            memory,
+                                            memberships.computeIfAbsent(
+                                                    memory, key -> new ArrayList<>()),
+                                            r.getString(2),
+                                            r.getString(3),
+                                            r.getString(4),
+                                            r.getTimestamp(5).toInstant(),
+                                            List.of(asset)),
+                                    asset.id());
+                        },
+                        id,
+                        album,
+                        album,
+                        filter,
+                        limit,
+                        offset);
+        if (!items.isEmpty()) {
+            for (var membership :
+                    memories.findAlbumMembershipsByMemoryIds(List.copyOf(memberships.keySet()))) {
+                memberships
+                        .get(membership.getMemoryId())
+                        .add(
+                                membership.getNoAlbum()
+                                        ? AlbumService.NO_ALBUM_ID
+                                        : membership.getAlbumId());
+            }
+            memberships.values().forEach(list -> list.sort(Long::compareTo));
+        }
+        long next = offset + items.size();
+        return new MemoryPreviewChunkResponse(
+                items, next < count ? prefix + next : null, next < count, count);
+    }
+
+    private long offset(String prefix, String cursor) {
+        if (cursor == null || cursor.isBlank()) return 0;
+        if (!cursor.startsWith(prefix)) throw new StaleFaceException();
+        try {
+            int value = Integer.parseInt(cursor.substring(prefix.length()));
+            if (value < 0) throw new InvalidFaceRequest();
+            return value;
+        } catch (NumberFormatException e) {
+            throw new InvalidFaceRequest();
+        }
+    }
+}

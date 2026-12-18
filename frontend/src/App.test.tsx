@@ -395,20 +395,20 @@ it('opens a single selected memory and hides contribution actions for a viewer',
   expect(await screen.findByRole('dialog', { name: 'Спогад Море' })).toBeTruthy();
 });
 
+const photo: Memory['assets'][number] = {
+  id: 'a',
+  filename: 'sea.jpg',
+  contentType: 'image/jpeg',
+  sizeBytes: 500,
+  status: 'READY',
+  previewStatus: 'READY',
+  previewUrl: '/preview',
+  previewUrlExpiresAt: null,
+  viewUrl: null,
+  viewUrlExpiresAt: null,
+  downloadUrl: null,
+};
 it('uses the paper plane for desktop photo drags and clears the album on cancellation', async () => {
-  const photo: Memory['assets'][number] = {
-    id: 'a',
-    filename: 'sea.jpg',
-    contentType: 'image/jpeg',
-    sizeBytes: 500,
-    status: 'READY',
-    previewStatus: 'READY',
-    previewUrl: '/preview',
-    previewUrlExpiresAt: null,
-    viewUrl: null,
-    viewUrlExpiresAt: null,
-    downloadUrl: null,
-  };
   vi.mocked(api.listMemoryPreviews).mockResolvedValue({
     items: [{ memory: { ...first, assets: [photo] }, assetId: photo.id }],
     nextCursor: null,
@@ -499,4 +499,652 @@ it('uses the freshly loaded named album for the first bulk add', async () => {
   );
   expect(dialog.getByLabelText('Альбом')).toHaveProperty('value', String(beach.id));
   expect(dialog.getByLabelText('Дія')).toHaveProperty('value', 'ADD');
+});
+
+const samplePhoto = {
+  assetId: 'asset-1',
+  memoryId: 1,
+  previewUrl: '/preview',
+  x: 0.1,
+  y: 0.2,
+  w: 0.3,
+  h: 0.4,
+};
+const grandma = {
+  category: 'person',
+  id: 'person-1',
+  name: 'Бабуся Олена',
+  count: 1,
+  portrait: samplePhoto,
+};
+const people = {
+  enabled: true,
+  generation: 4,
+  revision: 5,
+  people: [grandma],
+  categories: [],
+  pending: 1,
+  queued: 0,
+  failed: 0,
+  completed: 1,
+};
+
+function openPeople(owner: boolean, request: (path: string, init: RequestInit) => Response) {
+  const user = userEvent.setup();
+  vi.mocked(api.listCollections).mockResolvedValue([
+    { ...collection, canManage: owner, canContribute: owner },
+  ]);
+  sessionStorage.setItem(
+    'gugum-navigation',
+    JSON.stringify({
+      email: session.email,
+      collectionId: 7,
+      memoryView: 'ALL',
+      mediaTypeFilter: 'VIDEO',
+    }),
+  );
+  const fetch = vi.fn(async (path: string, init: RequestInit) => request(path, init));
+  vi.stubGlobal('fetch', fetch);
+  render(<App />);
+  return { user, fetch };
+}
+
+it('keeps person filters in memory, collapses with the keyboard and hides whole-memory actions', async () => {
+  const { user } = openPeople(false, () => Response.json(people));
+  vi.mocked(api.listMemoryPreviews).mockResolvedValue({
+    items: [{ memory: first, assetId: null }],
+    totalItems: 1,
+    hasMore: false,
+    nextCursor: null,
+  });
+  await user.click(await screen.findByRole('button', { name: /Бабуся Олена/ }));
+  await screen.findByText('Бабуся Олена · 1 фото');
+  expect(api.listMemoryPreviews).toHaveBeenLastCalledWith(
+    session.accessToken,
+    7,
+    expect.objectContaining({ mediaType: 'IMAGE', personId: 'person-1' }),
+    expect.any(AbortSignal),
+  );
+  expect(
+    screen.queryByRole('button', {
+      name: /Перевірити підказки|Додати спогад Море до вибраних|Фото для перевірки/,
+    }),
+  ).toBeNull();
+  expect(sessionStorage.getItem('gugum-navigation')).not.toContain('person-1');
+  const toggle = screen.getByRole('button', { name: 'Люди й тварини' });
+  toggle.focus();
+  await user.keyboard('{Enter}');
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('group', { name: 'Фільтр за іменем' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Зняти фільтр' }));
+  expect(document.activeElement).toBe(toggle);
+  expect(screen.getByRole('button', { name: 'Тип медіа · Відео' })).toBeTruthy();
+  await user.keyboard(' ');
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+});
+
+it('queues only explicitly selected photos and retains selection after a conflict', async () => {
+  const submissions: unknown[] = [];
+  const { user } = openPeople(true, (path, init) => {
+    if (path.endsWith('/people'))
+      return Response.json({ ...people, enabled: false, people: [], pending: 0 });
+    if (path.endsWith('/face-scans')) {
+      submissions.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: submissions.length === 1 ? 409 : 204 });
+    }
+    return Response.json({
+      generation: 4,
+      items: [
+        { ...samplePhoto, revision: 8, resultRevision: 5, status: 'AVAILABLE' },
+        { ...samplePhoto, assetId: 'asset-2', revision: 12, status: 'AVAILABLE' },
+      ],
+      hasMore: false,
+    });
+  });
+  await user.click(await screen.findByRole('button', { name: 'Вибрати фото' }));
+  const submit = await screen.findByRole('button', { name: /Увімкнути й додати/ });
+  expect(submit).toHaveProperty('disabled', true);
+  await user.click(screen.getByRole('button', { name: /Фото 1 Вибрати/ }));
+  expect(submit).toHaveProperty('disabled', true);
+  await user.click(screen.getByRole('checkbox', { name: /Дозволяю розпізнавати людей і тварин/ }));
+  await user.click(submit);
+  expect(await screen.findByRole('alert')).toHaveProperty(
+    'textContent',
+    expect.stringContaining('Дані змінилися'),
+  );
+  expect(submissions).toEqual([
+    {
+      generation: 4,
+      enable: true,
+      detectPeopleAndAnimals: true,
+      assets: [
+        {
+          assetId: 'asset-1',
+          revision: 8,
+          includeExcluded: false,
+          rescan: false,
+          resultRevision: 5,
+        },
+      ],
+    },
+  ]);
+  await user.click(submit);
+  expect(await screen.findByText('У черзі на 03:00 UTC · 1 фото')).toBeTruthy();
+});
+
+function matchDetails(suggestion: typeof grandma | null) {
+  return {
+    suggestion,
+    level: suggestion ? 'STRONG' : 'UNKNOWN',
+    candidates: suggestion ? [{ person: suggestion, rank: 1, level: 'STRONG' }] : [],
+  };
+}
+
+it('reviews one highlighted face at a time, confirms an existing person and separately confirms erasure', async () => {
+  const decisions: unknown[] = [];
+  let disabled = false;
+  const { user } = openPeople(true, (path, init) => {
+    if (path.endsWith('/people')) return Response.json(people);
+    if (path.endsWith('/faces/first/decision')) {
+      decisions.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: 204 });
+    }
+    if (path.endsWith('/face-recognition')) {
+      disabled = init.method === 'DELETE';
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({
+      items: decisions.length
+        ? []
+        : [
+            {
+              ...samplePhoto,
+              category: 'person',
+              hasFace: true,
+              id: 'first',
+              revision: 7,
+              ...matchDetails(grandma),
+              person: null,
+            },
+          ],
+      hasMore: false,
+    });
+  });
+  await user.click(await screen.findByRole('button', { name: /Перевірити підказки/ }));
+  await screen.findByText('Це Бабуся Олена?');
+  expect(screen.getByText('Сильний збіг')).toBeTruthy();
+  expect(screen.getByText(/Схожий одяг або забарвлення/)).toBeTruthy();
+  expect(decisions).toEqual([]);
+  await user.click(screen.getByRole('button', { name: 'Підтвердити' }));
+  await user.click(await screen.findByRole('button', { name: 'Готово' }));
+  expect(decisions).toEqual([{ revision: 7, action: 'CONFIRM', personId: 'person-1' }]);
+  await user.click(screen.getByRole('button', { name: 'Вимкнути розпізнавання' }));
+  expect(disabled).toBe(false);
+  await user.click(screen.getByRole('button', { name: 'Вимкнути й видалити дані розпізнавання' }));
+  expect(disabled).toBe(true);
+});
+
+it('clears private names after access is revoked and never requests suggestions in the global collection', async () => {
+  let denied = false;
+  const { user } = openPeople(false, () =>
+    denied ? new Response(null, { status: 403 }) : Response.json(people),
+  );
+  await screen.findByRole('button', { name: /Бабуся Олена/ });
+  denied = true;
+  await user.click(screen.getByRole('button', { name: 'Оновити видимі дані' }));
+  expect(screen.queryByText('Бабуся Олена')).toBeNull();
+  cleanup();
+  vi.mocked(api.listCollections).mockResolvedValue([
+    { ...collection, global: true, canManage: true },
+  ]);
+  const request = vi.fn();
+  vi.stubGlobal('fetch', request);
+  render(<App />);
+  await screen.findByRole('tab', { name: /Усі спогади/ });
+  expect(request).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Люди й тварини' })).toBeNull();
+});
+
+it('rejects a candidate before entering another name and only submits a trimmed new label', async () => {
+  const writes: unknown[] = [];
+  const { user } = openPeople(true, (path, init) => {
+    if (path.endsWith('/people')) return Response.json(people);
+    if (path.endsWith('/decision')) {
+      writes.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({
+      items:
+        writes.length === 2
+          ? []
+          : [
+              {
+                ...samplePhoto,
+                id: 'candidate',
+                category: 'person',
+                hasFace: true,
+                revision: 7 + writes.length,
+                ...matchDetails(writes.length ? null : grandma),
+                person: null,
+              },
+            ],
+      hasMore: false,
+    });
+  });
+  await user.click(await screen.findByRole('button', { name: /Перевірити підказки/ }));
+  await user.click(await screen.findByRole('button', { name: 'Відхилити збіг' }));
+  const name = await screen.findByRole('textbox', { name: /Нове ім’я/ });
+  await user.type(name, '  ');
+  expect(screen.getByRole('button', { name: 'Зберегти позначку' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  await user.type(name, 'Євгенія  ');
+  await user.click(screen.getByRole('button', { name: 'Зберегти позначку' }));
+  await screen.findByRole('button', { name: 'Готово' });
+  expect(writes).toEqual([
+    { action: 'REJECT', personId: grandma.id, revision: 7 },
+    { action: 'NAME', revision: 8, name: 'Євгенія' },
+  ]);
+});
+
+it('clears portraits, person filter and grid when a detail request reveals a revoked grant', async () => {
+  vi.mocked(api.listMemoryPreviews).mockResolvedValue({
+    items: [{ memory: first, assetId: null }],
+    totalItems: 1,
+    hasMore: false,
+    nextCursor: null,
+  });
+  const { user } = openPeople(false, () => Response.json(people));
+  await user.click(await screen.findByRole('button', { name: /Бабуся Олена/ }));
+  await screen.findByText('Бабуся Олена · 1 фото');
+  const denied = new ApiError(403, 'Доступ відкликано');
+  vi.mocked(api.getMemory).mockRejectedValue(denied);
+  vi.mocked(api.listMemoryPreviews).mockRejectedValue(denied);
+  await user.click(await screen.findByRole('button', { name: 'Відкрити спогад Море' }));
+  await screen.findByText('Доступ відкликано');
+  expect(screen.queryByRole('region', { name: 'Люди й тварини на фото' })).toBeNull();
+  expect(screen.queryByText(/Бабуся Олена/)).toBeNull();
+  expect(screen.queryByText('Море')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+const pet = { ...grandma, category: 'dog', id: 'dog1', name: 'Рекс' };
+const both = { count: 1, category: 'both', id: 'category:both', name: 'Люди й тварини' };
+const withPet = { ...people, categories: [both], people: [grandma, pet] };
+const dog = {
+  ...samplePhoto,
+  category: 'dog',
+  hasFace: false,
+  id: 'detection',
+  revision: 7,
+  person: null,
+};
+
+it.each([true, false])(
+  'filters mixed photos independently of confirmed names (owner %s)',
+  async (owner) => {
+    const { user, fetch } = openPeople(owner, (path) =>
+      Response.json(path.endsWith('/people') ? withPet : { items: [], hasMore: false, total: 0 }),
+    );
+    const group = await screen.findByRole('group', { name: 'Автоматичні категорії' });
+    await user.click(within(group).getByRole('button', { name: 'Люди й тварини · 1' }));
+    expect(api.listMemoryPreviews).toHaveBeenLastCalledWith(
+      session.accessToken,
+      7,
+      expect.objectContaining({ mediaType: 'IMAGE', personId: 'category:both' }),
+      expect.any(AbortSignal),
+    );
+    expect(screen.queryByRole('button', { name: 'Забути ім’я' })).toBeNull();
+    expect(fetch.mock.calls.some(([path]) => path.includes('/face-reviews'))).toBe(false);
+    if (!owner)
+      expect(
+        screen.queryByRole('button', { name: /Фото для перевірки|Перевірити підказки/ }),
+      ).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Рекс/ }));
+    expect(fetch.mock.calls.some(([path]) => path.includes('/face-reviews'))).toBe(owner);
+    expect(Boolean(screen.queryByRole('region', { name: 'Можливі збіги' }))).toBe(owner);
+    expect(api.listMemoryPreviews).toHaveBeenLastCalledWith(
+      session.accessToken,
+      7,
+      expect.objectContaining({ mediaType: 'IMAGE', personId: 'dog1' }),
+      expect.any(AbortSignal),
+    );
+  },
+);
+
+function reviewDog(suggestion: typeof pet | null) {
+  const writes: unknown[] = [];
+  const { user } = openPeople(true, (path, init) => {
+    if (path.endsWith('/people')) return Response.json(withPet);
+    if (path.endsWith('/decision')) {
+      writes.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({
+      items: writes.length ? [] : [{ ...dog, ...matchDetails(suggestion) }],
+      hasMore: false,
+    });
+  });
+  return { user, writes };
+}
+
+it('warns of appearance-based errors before confirming a pet suggestion', async () => {
+  const { user, writes } = reviewDog(pet);
+  await user.click(await screen.findByRole('button', { name: /Перевірити підказки/ }));
+  await screen.findByText('Це Рекс?');
+  expect(screen.getByText(/Схожий одяг або забарвлення/)).toBeTruthy();
+  expect(writes).toHaveLength(0);
+  await user.click(screen.getByRole('button', { name: 'Підтвердити' }));
+  await screen.findByRole('button', { name: 'Готово' });
+  expect(writes).toEqual([{ revision: 7, action: 'CONFIRM', personId: 'dog1' }]);
+});
+
+it('offers same-species names and confirms removal of an incorrect detection', async () => {
+  const { user, writes } = reviewDog(null);
+  await user.click(await screen.findByRole('button', { name: /Перевірити підказки/ }));
+  const group = await screen.findByRole('group', { name: 'Підтверджені імена в цій категорії' });
+  expect(screen.getByText('Збігів не знайдено')).toBeTruthy();
+  expect(within(group).queryByText(grandma.name)).toBeNull();
+  expect(within(group).getByRole('button', { name: /Рекс/ })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Хибна позначка' }));
+  expect(writes).toHaveLength(0);
+  await user.click(screen.getByRole('button', { name: 'Видалити хибну позначку' }));
+  await screen.findByRole('button', { name: 'Готово' });
+  expect(writes).toEqual([{ revision: 7, action: 'DISMISS' }]);
+});
+
+it('requires separate confirmation before clearing existing labels to rescan', async () => {
+  const writes: unknown[] = [];
+  const { user } = openPeople(true, (path, init) => {
+    if (path.endsWith('/people')) return Response.json(withPet);
+    if (path.endsWith('/face-scans')) {
+      writes.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({
+      generation: 4,
+      items: [{ ...samplePhoto, status: 'DONE', revision: 9, resultRevision: 47 }],
+      hasMore: false,
+    });
+  });
+  await user.click(await screen.findByRole('button', { name: 'Фото для перевірки' }));
+  await user.click(await screen.findByRole('button', { name: /Фото 1 Перевірити знову/ }));
+  await user.click(screen.getByRole('checkbox', { name: /Дозволяю розпізнавати людей і тварин/ }));
+  await user.click(screen.getByRole('button', { name: /Переглянути зміни/ }));
+  expect(writes).toHaveLength(0);
+  await user.click(screen.getByRole('button', { name: 'Видалити позначки й повторити перевірку' }));
+  await screen.findByText('У черзі на 03:00 UTC · 1 фото');
+  expect(writes).toEqual([
+    {
+      generation: 4,
+      enable: false,
+      detectPeopleAndAnimals: true,
+      assets: [
+        {
+          assetId: 'asset-1',
+          revision: 9,
+          includeExcluded: false,
+          rescan: true,
+          resultRevision: 47,
+        },
+      ],
+    },
+  ]);
+});
+
+it('resets consent when previously excluded photos are added to the selection', async () => {
+  const writes: unknown[] = [];
+  const { user } = openPeople(true, (path, init) => {
+    if (path.endsWith('/people')) return Response.json(withPet);
+    if (path.endsWith('/face-scans')) {
+      writes.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({
+      generation: 4,
+      items: [
+        { ...samplePhoto, status: 'AVAILABLE', revision: 6, resultRevision: 23 },
+        {
+          ...samplePhoto,
+          assetId: 'excluded',
+          status: 'EXCLUDED',
+          revision: 7,
+          resultRevision: 23,
+        },
+      ],
+      hasMore: false,
+    });
+  });
+  await user.click(await screen.findByRole('button', { name: 'Фото для перевірки' }));
+  const consent = await screen.findByRole('checkbox', { name: /Дозволяю розпізнавати/ });
+  const submit = screen.getByRole('button', { name: /Додати до черги/ });
+  expect(consent).toHaveProperty('disabled', true);
+  expect(screen.getByText(/Позначки без імен і рамки.*Через 30 днів/)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: /Фото 1 Вибрати/ }));
+  await user.click(consent);
+  expect(submit).toHaveProperty('disabled', false);
+  await user.click(screen.getByRole('button', { name: /Фото 2 Включити знову/ }));
+  expect(screen.getByText(/раніше виключені фото/)).toBeTruthy();
+  expect(consent).toHaveProperty('checked', false);
+  expect(submit).toHaveProperty('disabled', true);
+  await user.click(submit);
+  expect(writes).toHaveLength(0);
+  await user.click(consent);
+  await user.click(submit);
+  await screen.findByText('У черзі на 03:00 UTC · 2 фото');
+  expect(writes).toEqual([
+    expect.objectContaining({
+      assets: [
+        expect.objectContaining({ assetId: 'asset-1', includeExcluded: false }),
+        expect.objectContaining({ assetId: 'excluded', includeExcluded: true }),
+      ],
+    }),
+  ]);
+});
+
+it('shows category and named labels for a viewer with only minimal photo tags', async () => {
+  const memory = { ...first, assets: [photo] };
+  vi.mocked(api.getMemory).mockResolvedValue(memory);
+  vi.mocked(api.listMemoryPreviews).mockResolvedValue({
+    items: [{ memory, assetId: photo.id }],
+    nextCursor: null,
+    hasMore: false,
+    totalItems: 1,
+  });
+  const { user } = openPeople(false, (path) => {
+    if (path.endsWith('/people')) return Response.json(withPet);
+    if (path.endsWith('/face-tags?assetId=' + photo.id))
+      return Response.json([
+        { id: 'category:dog', category: 'dog', person: null },
+        { id: grandma.id, category: 'person', person: { id: grandma.id, name: grandma.name } },
+      ]);
+    return new Response(null, { status: 403 });
+  });
+  await user.click(await screen.findByRole('button', { name: 'Люди й тварини · 1' }));
+  await user.click(await screen.findByRole('button', { name: 'Відкрити спогад Море' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Спогад Море' }));
+  expect(await dialog.findByText('Собака · автоматично')).toBeTruthy();
+  expect(dialog.getByText(grandma.name)).toBeTruthy();
+  expect(dialog.queryByRole('button', { name: /Змінити позначку/ })).toBeNull();
+});
+
+const otherDog = { ...pet, id: 'dog2', name: 'Барс' };
+const twoDogs = { ...withPet, people: [pet, otherDog] };
+const uncertainDog = {
+  ...dog,
+  level: 'UNCERTAIN',
+  candidates: [
+    { person: otherDog, level: 'UNCERTAIN', rank: 1 },
+    { person: pet, level: 'UNCERTAIN', rank: 2 },
+  ],
+};
+
+it('rejects one uncertain match and requires another choice even if one option remains', async () => {
+  const decisions: unknown[] = [];
+  const { user } = openPeople(true, (path, init) => {
+    if (path.endsWith('/people')) return Response.json(twoDogs);
+    if (path.endsWith('/decision')) {
+      decisions.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: 204 });
+    }
+    const item = {
+      ...uncertainDog,
+      revision: 7 + decisions.length,
+      candidates: uncertainDog.candidates.slice(decisions.length),
+    };
+    return Response.json({ items: decisions.length === 2 ? [] : [item], hasMore: false, total: 1 });
+  });
+  await user.click(await screen.findByRole('button', { name: /Перевірити підказки/ }));
+  const dialog = within(await screen.findByRole('dialog'));
+  const confirm = await dialog.findByRole('button', { name: 'Підтвердити' });
+  const reject = dialog.getByRole('button', { name: 'Відхилити збіг' });
+  expect(confirm).toHaveProperty('disabled', true);
+  expect(reject).toHaveProperty('disabled', true);
+  const firstMatch = dialog.getByRole('button', { name: /Барс/ });
+  firstMatch.focus();
+  await user.keyboard('{Enter}');
+  expect(dialog.getByText('Це Барс?')).toBeTruthy();
+  expect(decisions).toHaveLength(0);
+  await user.click(reject);
+  const remaining = await dialog.findByRole('button', { name: /Рекс/ });
+  expect(dialog.queryByRole('button', { name: /Барс/ })).toBeNull();
+  expect(dialog.getByRole('button', { name: 'Підтвердити' })).toHaveProperty('disabled', true);
+  await user.click(remaining);
+  await user.click(dialog.getByRole('button', { name: 'Підтвердити' }));
+  await dialog.findByRole('button', { name: 'Готово' });
+  expect(decisions).toEqual([
+    { revision: 7, action: 'REJECT', personId: 'dog2' },
+    { revision: 8, action: 'CONFIRM', personId: 'dog1' },
+  ]);
+});
+
+it('shows possible matches separately and requires a manual choice for a lower-ranked gallery match', async () => {
+  const decisions: unknown[] = [];
+  const { user, fetch } = openPeople(true, (path, init) => {
+    if (path.endsWith('/people')) return Response.json(twoDogs);
+    if (path.endsWith('/decision')) {
+      decisions.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: 204 });
+    }
+    const items = [
+      { ...dog, id: 'strong', ...matchDetails(pet) },
+      {
+        ...uncertainDog,
+        level: 'STRONG',
+        candidates: [
+          { ...uncertainDog.candidates[0], level: 'STRONG' },
+          uncertainDog.candidates[1],
+        ],
+      },
+    ].slice(0, 2 - decisions.length);
+    return Response.json({ items, hasMore: false, total: items.length });
+  });
+  await user.click(await screen.findByRole('button', { name: /Рекс/ }));
+  expect(
+    fetch.mock.calls.some(([path]) => path.endsWith('/face-reviews?page=0&personId=dog1')),
+  ).toBe(true);
+  const gallery = within(await screen.findByRole('region', { name: 'Можливі збіги' }));
+  await gallery.findByRole('heading', { name: 'Можливі збіги · 2' });
+  expect(gallery.getByRole('button', { name: /Сильний збіг/ })).toBeTruthy();
+  expect(screen.getByText('Підтверджені фото')).toBeTruthy();
+  await user.click(gallery.getByRole('button', { name: /Непевний збіг/ }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Перевірити збіг' }));
+  await dialog.findByText(/Галерея «Рекс» · варіант № 2/);
+  expect(dialog.getByRole('button', { name: 'Підтвердити' })).toHaveProperty('disabled', true);
+  await user.click(dialog.getByRole('button', { name: /Рекс.*Відкрита галерея/ }));
+  expect(dialog.getByText('Це Рекс?')).toBeTruthy();
+  await user.click(dialog.getByRole('button', { name: 'Підтвердити' }));
+  expect(decisions).toEqual([{ revision: 7, action: 'CONFIRM', personId: 'dog1' }]);
+  await gallery.findByRole('heading', { name: 'Можливі збіги · 1' });
+  expect(gallery.queryByRole('button', { name: /Непевний збіг/ })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Зняти фільтр' }));
+  expect(screen.queryByRole('region', { name: 'Можливі збіги' })).toBeNull();
+});
+
+function staleGallery() {
+  let item = { ...dog, ...matchDetails(pet) };
+  let available = true;
+  let stale = false;
+  const writes: unknown[] = [];
+  const { user } = openPeople(true, (path, init) => {
+    if (path.endsWith('/people')) return Response.json(withPet);
+    if (path.endsWith('/decision')) {
+      writes.push(JSON.parse(String(init.body)));
+      if (stale) {
+        stale = false;
+        item = { ...item, revision: item.revision + 1 };
+        return new Response(null, { status: 409 });
+      }
+      available = false;
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({
+      items: available ? [item] : [],
+      total: available ? 1 : 0,
+      hasMore: false,
+    });
+  });
+  return {
+    user,
+    writes,
+    expire: () => {
+      available = false;
+    },
+    conflict: () => {
+      stale = true;
+    },
+  };
+}
+
+it('refreshes expired gallery matches without a collection revision change', async () => {
+  const { user, expire } = staleGallery();
+  await user.click(await screen.findByRole('button', { name: /Рекс/ }));
+  await screen.findByRole('heading', { name: 'Можливі збіги · 1' });
+  expire();
+  await user.click(screen.getByRole('button', { name: 'Оновити видимі дані' }));
+  await screen.findByRole('heading', { name: 'Можливі збіги · 0' });
+  expect(screen.queryByRole('button', { name: /Сильний збіг/ })).toBeNull();
+});
+
+it('refreshes the open gallery when the general queue rejects a same-revision match', async () => {
+  const { user, writes } = staleGallery();
+  await user.click(await screen.findByRole('button', { name: /Рекс/ }));
+  await screen.findByRole('heading', { name: 'Можливі збіги · 1' });
+  await user.click(screen.getByRole('button', { name: /Перевірити підказки/ }));
+  await user.click(await screen.findByRole('button', { name: 'Відхилити збіг' }));
+  await screen.findByRole('button', { name: 'Готово' });
+  await user.keyboard('{Escape}');
+  await screen.findByRole('heading', { name: 'Можливі збіги · 0' });
+  expect(writes).toEqual([{ action: 'REJECT', revision: 7, personId: pet.id }]);
+});
+
+it('reloads a conflicted match before another decision can be submitted', async () => {
+  const { user, writes, conflict } = staleGallery();
+  await user.click(await screen.findByRole('button', { name: /Рекс/ }));
+  await user.click(await screen.findByRole('button', { name: /Сильний збіг/ }));
+  conflict();
+  await user.click(await screen.findByRole('button', { name: 'Підтвердити' }));
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('button', { name: 'Підтвердити' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Оновити позначки' }));
+  await user.click(await screen.findByRole('button', { name: /Сильний збіг/ }));
+  await user.click(await screen.findByRole('button', { name: 'Підтвердити' }));
+  await screen.findByRole('heading', { name: 'Можливі збіги · 0' });
+  expect(writes).toEqual([
+    { action: 'CONFIRM', revision: 7, personId: pet.id },
+    { action: 'CONFIRM', revision: 8, personId: pet.id },
+  ]);
+});
+
+it('warns about all pending and uncertain matches and collateral tag removal before forgetting a name', async () => {
+  const { user } = staleGallery();
+  await user.click(await screen.findByRole('button', { name: /Рекс/ }));
+  await user.click(screen.getByRole('button', { name: 'Забути ім’я' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Забути ім’я?' }));
+  expect(
+    dialog.getByText(
+      /всієї колекції.*«Рекс».*всі непідтверджені збіги.*непевні.*позначки інших людей і тварин/,
+    ),
+  ).toBeTruthy();
 });

@@ -35,6 +35,7 @@ export function MemoryFeed({
   onOpenTrash: () => void;
 }) {
   const { selectedAlbumId, selectedCollectionId, memoryView, mediaTypeFilter } = navigation;
+  const person = navigation.people.active;
   const { latestMemories, previewItems, albumSummaryPage, mobileAlbumItems, error } = cache;
   const {
     loading,
@@ -75,7 +76,7 @@ export function MemoryFeed({
   const actions = {
     onOpen: openMemoryViewer,
     onDownload: downloadMemoryAsset,
-    canDelete: selected.canContribute,
+    canDelete: selected.canContribute && !person,
     onDelete: requestMemoryDeletion,
   };
 
@@ -90,7 +91,7 @@ export function MemoryFeed({
         count={loading || (error && !items.length) ? undefined : count}
         canContribute={selected.canContribute}
         onSelectAll={
-          selectedAlbumId !== undefined && !selectedMemoryIds.size
+          !person && selectedAlbumId !== undefined && !selectedMemoryIds.size
             ? selection.selectCurrentAlbumMemories
             : undefined
         }
@@ -99,7 +100,7 @@ export function MemoryFeed({
         onUpload={onUpload}
         refreshing={loadingPreview}
       />
-      {!latest && (
+      {!latest && !person && (
         <FeedActions
           selection={selection}
           canContribute={selected.canContribute}
@@ -127,16 +128,20 @@ export function MemoryFeed({
             Завантажуємо спогади…
           </p>
         ) : (latest ? latestMemories.length : items.length) === 0 ? (
-          !error && <p className="empty-state">У вибраному альбомі ще немає спогадів.</p>
+          !error && (
+            <p className="empty-state">
+              {person ? 'За цим фільтром фото немає.' : 'У вибраному альбомі ще немає спогадів.'}
+            </p>
+          )
         ) : latest ? (
           <MemoryList memories={latestMemories} {...actions} />
         ) : (
           <MemoryGrid
-            key={`${selectedCollectionId}-${selectedAlbumId ?? 'all'}-${mediaTypeFilter}`}
+            key={`${selectedCollectionId}-${selectedAlbumId ?? 'all'}-${mediaTypeFilter}-${person?.id}`}
             items={items}
             {...actions}
             selectedMemoryIds={selectedMemoryIds}
-            onToggleSelection={toggleMemorySelection}
+            onToggleSelection={person ? undefined : toggleMemorySelection}
             hasMore={previewHasMore}
             loadingMore={loadingPreview}
             loadError={previewLoadError}

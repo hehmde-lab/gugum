@@ -115,6 +115,8 @@ export function AccessDialogs({
           <div className="dialog-form">
             <p className="muted">
               Надайте перегляд або можливість додавати спогади. Зміни застосовуються одразу.
+              {!selected.global &&
+                ' Усі, хто має доступ, бачитимуть автоматичні категорії та підтверджені імена на фото.'}
             </p>
             <section className="current-access">
               <h3>Поточний доступ</h3>

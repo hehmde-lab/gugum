@@ -18,6 +18,7 @@ class ApplicationChartTest(unittest.TestCase):
         cls.digests = {
             "backend": "sha256:" + "a" * 64,
             "frontend": "sha256:" + "b" * 64,
+            "face-recognition": "sha256:" + "c" * 64,
         }
         values = ROOT / "platform-values.yaml"
         backend = yaml.safe_load(values.read_text())["components"]["backend"]
@@ -52,8 +53,15 @@ class ApplicationChartTest(unittest.TestCase):
             if obj["kind"] == "Deployment"
         }
 
+        [cls.cron] = [obj for obj in cls.resources if obj["kind"] == "CronJob"]
+        cls.pod = cls.cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        [cls.worker] = cls.pod["containers"]
+        cls.containers[cls.cron["metadata"]["name"]] = cls.worker
+
     def test_pinned_release_images(self):
-        self.assertEqual(set(self.containers), {"gugum-backend", "gugum-frontend"})
+        self.assertEqual(
+            set(self.containers), {"gugum-" + name for name in self.digests}
+        )
         for component, digest in self.digests.items():
             self.assertEqual(
                 self.containers["gugum-" + component]["image"],
@@ -69,7 +77,7 @@ class ApplicationChartTest(unittest.TestCase):
                 self.assertFalse(security["allowPrivilegeEscalation"])
                 self.assertEqual(security["capabilities"]["drop"], ["ALL"])
 
-    def test_restricted_credentials_only_in_backend(self):
+    def test_restricted_credentials(self):
         backend = self.containers["gugum-backend"]
         secrets = {
             entry["name"]: entry["valueFrom"]["secretKeyRef"]
@@ -92,6 +100,47 @@ class ApplicationChartTest(unittest.TestCase):
         frontend = self.containers["gugum-frontend"]
         self.assertNotIn("env", frontend)
         self.assertNotIn("envFrom", frontend)
+        worker_keys = {
+            entry["name"]: entry["valueFrom"]["secretKeyRef"]
+            for entry in self.worker["env"]
+            if "valueFrom" in entry
+        }
+        self.assertEqual(
+            worker_keys,
+            {**secrets, "FACE_EMBEDDING_KEY": {"name": "gugum-face-key", "key": "key"}},
+        )
+        self.assertNotIn("envFrom", self.worker)
+        self.assertFalse(
+            {"PUBLIC_ORIGIN", "MEDIA_PUBLIC_ENDPOINTS", "BOOTSTRAP_OWNER_SUBJECT"}
+            & {e["name"] for e in self.worker["env"]}
+        )
+
+    def test_one_shot_worker_has_no_service_or_probes(self):
+        spec = self.cron["spec"]
+        self.assertEqual(spec["schedule"], "0 3 * * *")
+        self.assertEqual(spec["timeZone"], "Etc/UTC")
+        self.assertEqual(spec["concurrencyPolicy"], "Forbid")
+        env = {e["name"]: e.get("value") for e in self.worker["env"]}
+        self.assertEqual(env["FACE_SUGGESTIONS_ENABLED"], "true")
+        self.assertEqual(spec["startingDeadlineSeconds"], 900)
+        job = spec["jobTemplate"]["spec"]
+        self.assertEqual(job["activeDeadlineSeconds"], 3600)
+        self.assertEqual(job["backoffLimit"], 0)
+        self.assertEqual(self.pod["restartPolicy"], "Never")
+        self.assertFalse(self.pod["automountServiceAccountToken"])
+        self.assertEqual(
+            self.worker["resources"]["limits"], {"cpu": "2", "memory": "1Gi"}
+        )
+        self.assertFalse(
+            {"ports", "livenessProbe", "readinessProbe"} & self.worker.keys()
+        )
+        self.assertFalse(
+            any(
+                obj["kind"] in ("Deployment", "Service")
+                and obj["metadata"]["name"] == "gugum-face-recognition"
+                for obj in self.resources
+            )
+        )
 
     def test_backend_receives_platform_endpoints(self):
         env = self.containers["gugum-backend"]["env"]
@@ -121,7 +170,7 @@ class ApplicationChartTest(unittest.TestCase):
         self.assertEqual(env["DATABASE"], "gugum")
         self.assertEqual(env["USERNAME"], "gugum_app")
 
-    def test_data_services_only_allow_backend(self):
+    def test_data_services_only_allow_backend_and_worker(self):
         policies = {
             r["metadata"]["name"]: r["spec"]
             for r in self.resources
@@ -129,9 +178,14 @@ class ApplicationChartTest(unittest.TestCase):
         }
         for service in ("postgres", "silo"):
             policy = policies[f"gugum-{service}-access"]
-            [source] = policy["ingress"][0]["from"]
-            labels = source["podSelector"]["matchLabels"]
-            self.assertEqual(labels["app.kubernetes.io/component"], "backend")
+            sources = policy["ingress"][0]["from"]
+            self.assertEqual(
+                {
+                    source["podSelector"]["matchLabels"]["app.kubernetes.io/component"]
+                    for source in sources
+                },
+                {"backend", "face-recognition"},
+            )
 
     def test_provisioning_without_public_routes(self):
         jobs = {r["metadata"]["name"] for r in self.resources if r["kind"] == "Job"}
