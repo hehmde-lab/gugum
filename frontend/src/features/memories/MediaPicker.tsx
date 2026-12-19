@@ -19,10 +19,19 @@ function isFileDrag(transfer: DataTransfer) {
   return !transfer.types?.length || transfer.types.includes('Files');
 }
 
+const systemMetadata = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
+
 function appendMedia(previous: File[] = [], chosen: File[], folder: boolean): MediaSelection {
-  const media = folder ? chosen.filter((file) => file.size > 0 && isMedia(file)) : chosen;
+  const media = chosen.filter((file) => {
+    // AppleDouble sidecars inherit the original file's media extension and MIME type.
+    if (file.name.startsWith('._') || systemMetadata.has(file.name.toLowerCase())) return false;
+    return !folder || (file.size > 0 && isMedia(file));
+  });
   if (!media.length) {
-    return { files: previous, notice: 'У папці немає підтримуваних фото чи відео.' };
+    const notice = folder
+      ? 'У папці немає підтримуваних фото чи відео.'
+      : 'Серед вибраних файлів немає підтримуваних фото чи відео.';
+    return { files: previous, notice };
   }
 
   return { files: [...previous.filter(isMedia), ...media] };

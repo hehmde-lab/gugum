@@ -243,6 +243,36 @@ it('rejects empty loose files before creating any part of a batch', async () => 
   expect(props.setError).toHaveBeenCalledWith(expect.stringContaining('empty.jpg'));
 });
 
+it('excludes system metadata before duplicate checks and uploads while keeping other dotfiles', async () => {
+  const { user, request, files, props } = await openDialog();
+  const photo = new File(['photo'], '.portrait.jpg', { type: 'image/jpeg' });
+  await user.upload(files, [
+    new File(['metadata'], '._portrait.jpg', { type: 'image/jpeg' }),
+    new File(['metadata'], '.DS_Store'),
+    new File(['metadata'], 'Thumbs.db'),
+    new File(['metadata'], 'desktop.ini'),
+    photo,
+  ]);
+  expect(screen.getByText('Вибрано файлів: 1')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Зберегти спогад' }));
+  await waitFor(() => expect(props.revalidateVisibleData).toHaveBeenCalledWith(7));
+  expect(duplicateApi.candidates).toHaveBeenCalledWith(expect.anything(), [photo.size]);
+  expect(request.mock.calls.find(([, init]) => init.method === 'PUT')?.[1].body).toBe(photo);
+});
+
+it('blocks a metadata-only file pick and keeps any earlier selection', async () => {
+  const { user, files, folder } = await openDialog();
+  const sidecar = new File(['metadata'], '._clip.MOV');
+  await user.upload(files, sidecar);
+  expect(screen.getByRole('alert').textContent).toMatch(/немає підтримуваних/);
+  const save = screen.getByRole('button', { name: 'Зберегти спогад' });
+  expect(save).toHaveProperty('disabled', true);
+  await user.upload(folder, photoIn('A'));
+  await user.upload(files, sidecar);
+  expect(screen.getByText('Вибрано файлів: 1')).toBeTruthy();
+  expect(save).toHaveProperty('disabled', false);
+});
+
 it('recognizes photos and videos without a browser-provided MIME type', async () => {
   const { user, request, folder, props } = await openDialog();
   await user.upload(folder, [new File(['a'], 'a.HEIC'), new File(['b'], 'b.mp4')]);
@@ -288,7 +318,12 @@ it('accepts several dropped folders together and merges later folder picks', asy
   expect(screen.queryByText('Читаємо папки…')).toBeNull();
   const dataTransfer = {
     types: ['Files'],
-    files: [photoIn('A'), photoIn('B/Subfolder'), new File(['?'], 'unknown')],
+    files: [
+      photoIn('A'),
+      photoIn('B/Subfolder'),
+      new File(['metadata'], '._1.jpg'),
+      new File(['?'], 'unknown'),
+    ],
   };
   fireEvent.drop(picker, { dataTransfer });
   expect(await screen.findByText('Вибрано файлів: 2')).toBeTruthy();
@@ -357,6 +392,7 @@ it('creates a separate memory per supported folder file, including duplicate nam
   const video = new File(['video'], '2.mp4', { type: 'video/mp4' });
   await user.upload(folder, [
     photo,
+    new File(['metadata'], '._1.jpg', { type: 'image/jpeg' }),
     new File(['text'], 'notes.txt', { type: 'text/plain' }),
     nested,
     new File([], 'empty.jpg', { type: 'image/jpeg' }),
