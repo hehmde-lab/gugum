@@ -69,7 +69,7 @@ export function Workspace({
     people.active?.id,
     people.active ? people.revision : undefined,
   );
-  const { loadMemories, removeMemoryFromFeeds } = feed;
+  const { loadMemories, removeMemoriesFromFeeds } = feed;
 
   const albumData = useAlbums(cache, session, selectedCollectionId, albumPage);
   const { albums, loadAlbums, loadAlbumSummaries, adjustAlbumCounts } = albumData;
@@ -300,8 +300,8 @@ export function Workspace({
         setMemoryToDelete={setMemoryToDelete}
         closeViewer={viewer.closeViewer}
         selectedAlbumId={selectedAlbumId}
-        removeMemoryFromFeeds={(id) => {
-          removeMemoryFromFeeds(id);
+        onTrashed={(ids, resetPagination) => {
+          removeMemoriesFromFeeds(ids, resetPagination);
           refreshPeople();
         }}
       />

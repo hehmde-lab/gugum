@@ -39,6 +39,7 @@ public class MemoryService {
     private final CollectionAccessService collectionAccess;
     private final AlbumService albums;
     private final MediaPreviewService previews;
+    private final FaceCommands faces;
     private final long maxUploadBytes;
     private final int maxPreviewFeedSize;
     private final int urlExpirySeconds;
@@ -52,6 +53,7 @@ public class MemoryService {
             CollectionAccessService collectionAccess,
             AlbumService albums,
             MediaPreviewService previews,
+            FaceCommands faces,
             @org.springframework.beans.factory.annotation.Value("${app.media.max-upload-bytes}")
                     long maxUploadBytes,
             @org.springframework.beans.factory.annotation.Value(
@@ -66,6 +68,7 @@ public class MemoryService {
         this.collectionAccess = collectionAccess;
         this.albums = albums;
         this.previews = previews;
+        this.faces = faces;
         this.maxUploadBytes = maxUploadBytes;
         this.maxPreviewFeedSize = Math.max(1, maxPreviewFeedSize);
         this.urlExpirySeconds = Math.max(1, urlExpirySeconds);
@@ -84,6 +87,7 @@ public class MemoryService {
                 mediaStorage,
                 collectionAccess,
                 albums,
+                null,
                 null,
                 maxUploadBytes,
                 60,
@@ -106,6 +110,7 @@ public class MemoryService {
                 collectionAccess,
                 albums,
                 previews,
+                null,
                 maxUploadBytes,
                 maxPreviewFeedSize,
                 900);
@@ -583,6 +588,34 @@ public class MemoryService {
                 archive.closeEntry();
             }
         }
+    }
+
+    @Transactional
+    public void trash(Long collectionId, List<Long> memoryIds, RequestActor actor) {
+        collectionAccess.requireContribute(collectionId, actor);
+        faces.lockCollection(collectionId);
+        var ids = memoryIds.stream().distinct().toList();
+        var targets = memoryRepository.lockTrashTargets(collectionId, ids);
+        if (targets.size() != ids.size()) throw new MemoryNotFoundException();
+
+        // A retry after a lost response must preserve the original audit and purge deadline.
+        var active =
+                targets.stream()
+                        .filter(target -> !target.getDeleted())
+                        .map(MemoryRepository.TrashTarget::getId)
+                        .toList();
+        if (active.isEmpty()) return;
+        Instant deletedAt = Instant.now();
+        int moved =
+                memoryRepository.trash(
+                        collectionId,
+                        active,
+                        actor.email(),
+                        deletedAt,
+                        deletedAt.plus(DELETED_MEMORY_RETENTION_DAYS, ChronoUnit.DAYS));
+        if (moved != active.size()) throw new MemoryNotFoundException();
+        // Bulk updates bypass the single-memory save event.
+        faces.clearScans(collectionId, active);
     }
 
     @Transactional

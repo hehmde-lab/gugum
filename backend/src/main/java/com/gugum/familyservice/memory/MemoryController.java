@@ -228,6 +228,15 @@ public class MemoryController {
                 .body(output -> memoryService.writeArchive(assets, output));
     }
 
+    @PostMapping("/trash")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void trashMemories(
+            @PathVariable Long collectionId,
+            @Valid @RequestBody TrashMemoriesRequest request,
+            Authentication authentication) {
+        memoryService.trash(collectionId, request.memoryIds(), RequestActor.from(authentication));
+    }
+
     @DeleteMapping("/{memoryId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteMemory(
@@ -328,3 +337,6 @@ record UploadUrlResponse(String assetId, String uploadUrl, String method, Instan
 record DownloadUrlResponse(String downloadUrl, Instant expiresAt) {}
 
 record DownloadArchiveRequest(@NotNull @Size(min = 1) List<Long> memoryIds) {}
+
+record TrashMemoriesRequest(
+        @NotNull @Size(min = 1, max = 100) List<@NotNull @Positive Long> memoryIds) {}

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -41,6 +42,37 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                             + BROWSEABLE_MEMORY,
             nativeQuery = true)
     Optional<Memory> findByIdAndDeletedAtIsNull(@Param("id") Long id);
+
+    interface TrashTarget {
+        Long getId();
+
+        boolean getDeleted();
+    }
+
+    @Query(
+            value =
+                    """
+            select memory.id as "id", memory.deleted_at is not null as "deleted" from memories memory
+            where memory.collection_id = :collectionId and memory.id in :ids
+            """
+                            + BROWSEABLE_MEMORY
+                            + " order by memory.id for update",
+            nativeQuery = true)
+    List<TrashTarget> lockTrashTargets(
+            @Param("collectionId") Long collectionId, @Param("ids") List<Long> ids);
+
+    @Modifying
+    @Query(
+            """
+            update Memory m set m.deletedAt = :deletedAt, m.deletedByEmail = :actor, m.purgeAt = :purgeAt
+            where m.collectionId = :collectionId and m.id in :ids and m.deletedAt is null
+            """)
+    int trash(
+            @Param("collectionId") Long collectionId,
+            @Param("ids") List<Long> ids,
+            @Param("actor") String actor,
+            @Param("deletedAt") Instant deletedAt,
+            @Param("purgeAt") Instant purgeAt);
 
     @Query(
             value =

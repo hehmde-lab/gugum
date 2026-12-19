@@ -1,9 +1,12 @@
 package com.gugum.familyservice.memory;
 
 import com.gugum.familyservice.collection.RequestActor;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,10 +15,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class FaceCommands {
     private final JdbcTemplate db;
+    private final NamedParameterJdbcTemplate named;
     private final FaceAccess access;
 
     FaceCommands(JdbcTemplate db, FaceAccess access) {
         this.db = db;
+        this.named = new NamedParameterJdbcTemplate(db);
         this.access = access;
     }
 
@@ -126,20 +131,29 @@ where collection_id=? and id=?
     @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
     public void visibilityChanged(Memory.VisibilityChanged event) {
-        long id = event.collectionId();
+        lockCollection(event.collectionId());
+        clearScans(event.collectionId(), List.of(event.memoryId()));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void lockCollection(long id) {
         db.queryForObject(
                 "select id from memory_collections where id=? for update", Long.class, id);
-        db.update(
-                "update memory_assets set face_revision=face_revision+1 where memory_id=?",
-                event.memoryId());
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void clearScans(long id, List<Long> memoryIds) {
+        var params = Map.of("collectionId", id, "ids", memoryIds);
+        named.update(
+                "update memory_assets set face_revision=face_revision+1 where memory_id in (:ids)",
+                params);
         int removed =
-                db.update(
+                named.update(
                         """
-                        delete from face_scans where collection_id=? and asset_id in
-                            (select id from memory_assets where memory_id=?)
+                        delete from face_scans where collection_id=:collectionId and asset_id in
+                            (select id from memory_assets where memory_id in (:ids))
                         """,
-                        id,
-                        event.memoryId());
+                        params);
         if (removed > 0) referencesChanged(id);
     }
 

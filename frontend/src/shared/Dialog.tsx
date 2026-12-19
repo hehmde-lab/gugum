@@ -7,11 +7,12 @@ export function Dialog({
   className,
 }: {
   title: string;
-  onClose: () => void;
+  onClose?: () => void;
   children: ReactNode;
   className?: string;
 }) {
   useEffect(() => {
+    if (!onClose) return;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
@@ -24,7 +25,7 @@ export function Dialog({
       className="dialog-backdrop"
       role="presentation"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget) onClose?.();
       }}
     >
       <section
@@ -39,6 +40,7 @@ export function Dialog({
             type="button"
             className="dialog-close"
             onClick={onClose}
+            disabled={!onClose}
             aria-label="Закрити вікно"
           >
             ×

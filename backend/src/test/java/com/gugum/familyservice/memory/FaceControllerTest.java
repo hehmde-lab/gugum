@@ -11,6 +11,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gugum.familyservice.collection.RequestActor;
 import com.gugum.familyservice.media.MediaStorage;
 import com.gugum.familyservice.security.UserRole;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +38,7 @@ class FaceControllerTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate db;
+    @Autowired MemoryRepository memories;
     @Autowired FaceQueries queries;
     @MockitoBean MediaStorage storage;
     // Fixtures provide ready previews. A scheduled backfill against the shared test
@@ -374,6 +379,106 @@ values(?,?,?,0.2,0.2,0.3,0.3,'model',?,?)
         mvc.perform(get(path + "/people")).andExpect(jsonPath("$.revision").value(0));
         mvc.perform(get(path + "/face-tags?assetId=" + asset))
                 .andExpect(jsonPath("$[0].person.id").value(person));
+    }
+
+    private MockHttpServletRequestBuilder trash(List<Long> ids) throws Exception {
+        return post(path + "/memories/trash")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("memoryIds", ids)));
+    }
+
+    @Test
+    void bulkTrashRemovesScansAndRetryPreservesTheOriginalDeadlineAndActor() throws Exception {
+        grant("editor@example.org", "CONTRIBUTE");
+        scan(asset, face, "person", group("person", "Anna", false));
+        long second = created(path + "/memories", "{\"title\":\"Winter\",\"albumId\":0}");
+        var ids = List.of(memory, second, memory);
+        mvc.perform(trash(ids).with(user("editor@example.org").roles("MEMBER")))
+                .andExpect(status().isNoContent());
+        var first = memories.findByIdAndDeletedAtIsNotNull(memory).orElseThrow();
+        var next = memories.findByIdAndDeletedAtIsNotNull(second).orElseThrow();
+        assertThat(first.getDeletedByEmail()).isEqualTo("editor@example.org");
+        assertThat(next.getDeletedAt()).isEqualTo(first.getDeletedAt());
+        assertThat(Duration.between(first.getDeletedAt(), first.getPurgeAt()))
+                .isEqualTo(Duration.ofDays(7));
+        assertThat(count("face_scans")).isZero();
+        assertThat(count("face_people")).isZero();
+
+        mvc.perform(trash(ids)).andExpect(status().isNoContent());
+        var retried = memories.findByIdAndDeletedAtIsNotNull(memory).orElseThrow();
+        assertThat(retried.getDeletedByEmail()).isEqualTo(first.getDeletedByEmail());
+        assertThat(retried.getPurgeAt()).isEqualTo(first.getPurgeAt());
+        assertThat(
+                        db.queryForList(
+                                "select face_revision from memory_assets where memory_id=?",
+                                Long.class,
+                                memory))
+                .containsExactly(1L, 1L);
+        mvc.perform(post(path + "/memories/deleted/" + memory + "/restore"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assets.length()").value(2))
+                .andExpect(jsonPath("$.albumIds.length()").value(1));
+    }
+
+    @Test
+    void bulkTrashRejectsViewersAndMixedCollectionsWithoutChangingAnyMemory() throws Exception {
+        grant("viewer@example.org", "VIEW");
+        scan(asset, face, "person", group("person", "Anna", false));
+        var another = created("/api/collections", "{\"name\":\"Other\"}");
+        var foreign =
+                created(
+                        "/api/collections/" + another + "/memories",
+                        "{\"title\":\"Trip\",\"albumId\":0}");
+        mvc.perform(trash(List.of(memory)).with(user("viewer@example.org").roles("MEMBER")))
+                .andExpect(status().isForbidden());
+        mvc.perform(trash(List.of(memory, foreign))).andExpect(status().isNotFound());
+        mvc.perform(trash(List.of(memory, Long.MAX_VALUE))).andExpect(status().isNotFound());
+        assertThat(memories.findByIdAndDeletedAtIsNull(memory)).isPresent();
+        assertThat(memories.findByIdAndDeletedAtIsNull(foreign)).isPresent();
+        assertThat(count("face_scans")).isOne();
+    }
+
+    @Test
+    void bulkTrashDoesNotAcceptHiddenInitialUploads() throws Exception {
+        long active = created(path + "/memories", "{\"title\":\"Winter\",\"albumId\":0}");
+        db.update(
+                "update memory_assets set status='PENDING_UPLOAD', object_key=? where id=?",
+                asset + MemoryAsset.INITIAL_PENDING_SUFFIX,
+                asset);
+        mvc.perform(trash(List.of(active, memory))).andExpect(status().isNotFound());
+        assertThat(memories.findByIdAndDeletedAtIsNull(active)).isPresent();
+        assertThat(memories.findUploadTargetByIdAndDeletedAtIsNull(memory)).isPresent();
+    }
+
+    @Test
+    void bulkTrashValidatesTheEntireRequestBeforeDeduplication() throws Exception {
+        mvc.perform(trash(List.of())).andExpect(status().isBadRequest());
+        mvc.perform(trash(List.of(memory, 0L))).andExpect(status().isBadRequest());
+        mvc.perform(trash(java.util.Arrays.asList(memory, null)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(trash(Collections.nCopies(101, memory))).andExpect(status().isBadRequest());
+        assertThat(memories.findByIdAndDeletedAtIsNull(memory)).isPresent();
+    }
+
+    @Test
+    void bulkTrashAcceptsAFullBatchWithAnAlreadyDeletedMemory() throws Exception {
+        mvc.perform(delete(path + "/memories/" + memory)).andExpect(status().isNoContent());
+        var previous = memories.findByIdAndDeletedAtIsNotNull(memory).orElseThrow();
+        var album =
+                db.queryForObject(
+                        "select album_id from memory_albums where memory_id=?", Long.class, memory);
+        var items = new ArrayList<Memory>();
+        for (int i = 1; i < 100; i++) {
+            items.add(new Memory(id, album, "Trip " + i, null, "family@example.org", "MEMBER"));
+        }
+        var ids = new ArrayList<Long>();
+        ids.add(memory);
+        memories.saveAll(items).forEach(item -> ids.add(item.getId()));
+        mvc.perform(trash(ids)).andExpect(status().isNoContent());
+        assertThat(memories.findAllByCollectionIdAndDeletedAtIsNotNullOrderByDeletedAtDesc(id))
+                .hasSize(100);
+        assertThat(memories.findByIdAndDeletedAtIsNotNull(memory).orElseThrow().getPurgeAt())
+                .isEqualTo(previous.getPurgeAt());
     }
 
     @Test

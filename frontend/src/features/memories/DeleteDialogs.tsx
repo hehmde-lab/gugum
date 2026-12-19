@@ -1,6 +1,7 @@
 import { api, Memory } from '../../api';
 import { DialogProps } from './dialogs';
 import { Dialog } from '../../shared/Dialog';
+import { BulkTrashDialog } from './trash/BulkTrashDialog';
 
 export function DeleteDialogs({
   activeDialog,
@@ -16,6 +17,7 @@ export function DeleteDialogs({
   selectedMemoryIds,
   setSelectedMemoryIds,
   allMemories,
+  onTrashed,
   adjustAlbumCounts,
   loadAlbumSummaries,
   albumPage,
@@ -25,11 +27,11 @@ export function DeleteDialogs({
   setMemoryToDelete,
   closeViewer,
   selectedAlbumId,
-  removeMemoryFromFeeds,
 }: DialogProps & {
   selectedMemoryIds: Set<number>;
   setSelectedMemoryIds: React.Dispatch<React.SetStateAction<Set<number>>>;
   allMemories: Memory[];
+  onTrashed: (ids: Set<number>, resetPagination?: boolean) => void;
   adjustAlbumCounts: (changes: Map<number, number>) => void;
   loadAlbumSummaries: (
     collectionId: number,
@@ -43,7 +45,6 @@ export function DeleteDialogs({
   setMemoryToDelete: (value: Memory | undefined) => void;
   closeViewer: () => void;
   selectedAlbumId: number | undefined;
-  removeMemoryFromFeeds: (id: number) => void;
 }) {
   const warning = !selected?.global && (
     <p className="muted">
@@ -58,7 +59,7 @@ export function DeleteDialogs({
     try {
       const scrollPosition = window.scrollY;
       await api.deleteMemory(session.accessToken, selected.id, memoryToDelete.id);
-      removeMemoryFromFeeds(memoryToDelete.id);
+      onTrashed(new Set([memoryToDelete.id]));
       adjustAlbumCounts(new Map(memoryToDelete.albumIds.map((albumId) => [albumId, -1])));
       setSelectedMemoryIds((current) => {
         const next = new Set(current);
@@ -103,32 +104,6 @@ export function DeleteDialogs({
       setActiveDialog(undefined);
     } catch (reason) {
       handleRequestError(reason, 'Не вдалося прибрати спогад з альбому.');
-    } finally {
-      setSaving(false);
-    }
-  }
-  async function deleteSelectedMemories() {
-    if (!selected || selectedMemoryIds.size === 0) return;
-    const ids = [...selectedMemoryIds];
-    setSaving(true);
-    setError(undefined);
-    try {
-      const scrollPosition = window.scrollY;
-      await Promise.all(
-        ids.map((memoryId) => api.deleteMemory(session.accessToken, selected.id, memoryId)),
-      );
-      ids.forEach((memoryId) => {
-        const memory = allMemories.find((candidate) => candidate.id === memoryId);
-        removeMemoryFromFeeds(memoryId);
-        if (memory) adjustAlbumCounts(new Map(memory.albumIds.map((albumId) => [albumId, -1])));
-      });
-      void loadAlbumSummaries(selected.id, albumPage, true);
-      setSelectedMemoryIds(new Set());
-      setActiveDialog(undefined);
-      requestAnimationFrame(() => window.scrollTo(0, scrollPosition));
-    } catch (reason) {
-      handleRequestError(reason, 'Не вдалося видалити вибрані спогади.');
-      await loadMemories(selected.id, true);
     } finally {
       setSaving(false);
     }
@@ -208,37 +183,31 @@ export function DeleteDialogs({
           </div>
         </Dialog>
       )}
-      {activeDialog === 'DELETE_MEMORIES' && (
-        <Dialog title="Перемістити вибрані у видалені" onClose={closeDialog}>
-          <div className="dialog-form">
-            <p>
-              Перемістити вибрані спогади: <strong>{selectedMemoryIds.size}</strong>?
-            </p>
-            <p className="muted">
-              Вони зникнуть зі звичайного перегляду. Їх можна буде відновити протягом 7 днів, після
-              чого спогади та медіафайли будуть видалені назавжди.
-            </p>
-            {warning}
-            {error && (
-              <p className="form-error" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="dialog-actions">
-              <button type="button" className="secondary" onClick={closeDialog}>
-                Скасувати
-              </button>
-              <button
-                type="button"
-                className="danger-button"
-                onClick={() => void deleteSelectedMemories()}
-                disabled={saving}
-              >
-                {saving ? 'Переміщуємо…' : 'Так, перемістити вибрані'}
-              </button>
-            </div>
-          </div>
-        </Dialog>
+      {activeDialog === 'DELETE_MEMORIES' && selected?.canContribute && (
+        <BulkTrashDialog
+          collectionId={selected.id}
+          session={session}
+          selectedIds={selectedMemoryIds}
+          onClose={closeDialog}
+          onTrashed={(ids) => {
+            onTrashed(ids, true);
+            setSelectedMemoryIds((current) => new Set([...current].filter((id) => !ids.has(id))));
+            const changes = new Map<number, number>();
+            for (const memory of allMemories) {
+              if (!ids.has(memory.id)) continue;
+              for (const id of memory.albumIds) changes.set(id, (changes.get(id) ?? 0) - 1);
+            }
+            adjustAlbumCounts(changes);
+            void loadAlbumSummaries(selected.id, albumPage, true);
+            void loadMemories(selected.id, true);
+          }}
+          onDenied={(reason) => {
+            setActiveDialog(undefined);
+            handleRequestError(reason, 'Не вдалося перемістити вибрані спогади.');
+          }}
+        >
+          {warning}
+        </BulkTrashDialog>
       )}
     </>
   );

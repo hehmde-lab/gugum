@@ -634,6 +634,85 @@ it('selects the entire album from an empty selection and ignores a late response
   expect(screen.queryByRole('group', { name: 'Дії з вибраними спогадами' })).toBeNull();
 });
 
+async function openBulkTrash(ids: number[], write: () => Promise<Response>) {
+  const user = userEvent.setup();
+  const writes = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(write);
+  vi.stubGlobal('scrollTo', vi.fn());
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+    init.method === 'DELETE' || init.method === 'POST'
+      ? writes(url, init)
+      : Promise.resolve(Response.json({ people: [], categories: [] })),
+  );
+  vi.mocked(api.listAlbumMemorySelection).mockResolvedValue(ids);
+  await openCachedCollection();
+  await user.click(screen.getByText(beach.name));
+  await user.click(screen.getByRole('button', { name: 'Тип медіа · Усі типи' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Вибрати всі спогади в альбомі' }));
+  await user.click(await screen.findByRole('button', { name: 'Видалити вибрані' }));
+  expect(writes).not.toHaveBeenCalled();
+  const confirm = () =>
+    user.click(screen.getByRole('button', { name: 'Так, перемістити вибрані' }));
+  await confirm();
+  return { user, writes, confirm };
+}
+
+it('moves 6938 selected memories to trash in sequential batches after one confirmation', async () => {
+  const ids = Array.from({ length: 6938 }, (_, i) => i + 1);
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { writes, user } = await openBulkTrash(ids, async () => {
+    await wait;
+    return new Response(null, { status: 204 });
+  });
+  expect(writes.mock.calls.length).toBe(1);
+  await user.keyboard('{Escape}');
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  await act(async () => release());
+  expect(writes).toHaveBeenCalledTimes(70);
+  writes.mock.calls.forEach(([url, init], i) => {
+    expect(url).toBe('/api/collections/7/memories/trash');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ memoryIds: ids.slice(i * 100, i * 100 + 100) });
+  });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByText(/^Вибрано \d/)).toBeNull();
+});
+
+it('keeps unconfirmed memories selected for retry after an interrupted move to trash', async () => {
+  const ids = Array.from({ length: 201 }, (_, i) => i + 1);
+  let count = 0;
+  const { writes, confirm } = await openBulkTrash(ids, async () => {
+    if (++count === 2) {
+      const offline = new TypeError('Failed to fetch');
+      vi.mocked(api.listMemoryPreviews).mockRejectedValueOnce(offline);
+      vi.mocked(api.listAlbumSummaries).mockRejectedValueOnce(offline);
+      throw offline;
+    }
+    return new Response(null, { status: 204 });
+  });
+  expect(writes).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('Вибрано 101')).toBeTruthy();
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByRole('alert').textContent).toMatch(/Підтверджено переміщення 100.*Спробуйте/);
+  await confirm();
+  expect(
+    writes.mock.calls.slice(2).flatMap(([, init]) => JSON.parse(String(init.body)).memoryIds),
+  ).toEqual(ids.slice(100));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('stops a move to trash and clears cached content when access is denied', async () => {
+  const ids = Array.from({ length: 101 }, (_, i) => i + 1);
+  const { writes } = await openBulkTrash(ids, async () => new Response(null, { status: 403 }));
+  expect(writes).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByText(beach.name)).toBeNull();
+  expect(screen.queryByText(/^Вибрано \d/)).toBeNull();
+  expect(screen.getByRole('alert').textContent).toContain('немає дозволу');
+});
+
 it('opens a single selected memory and hides contribution actions for a viewer', async () => {
   const user = userEvent.setup();
   vi.mocked(api.listCollections).mockResolvedValue([{ ...collection, canContribute: false }]);

@@ -133,7 +133,7 @@ When EXIF includes an offset, the backend uses it to determine the capture insta
 
 The browser uploads up to two files at a time and retries transient failures with a short delay. Before resuming a batch or retrying an HTTP 403, the platform client confirms the same account, contribution rights and a matching CSRF token. It retries a forbidden operation only once.
 
-The platform backend checks the origin, CSRF token, gateway identity and permissions on each write. The client sends the expected account in `X-Gugum-Upload-Subject` when creating an album or upload draft, sending bytes and checking completion. If supplied, this header must match the authenticated UID. Older clients can omit it.
+The platform backend checks the origin, CSRF token, gateway identity and permissions on each write. The client sends the expected account in `X-Gugum-Upload-Subject` when creating an album or upload draft, sending bytes, checking completion or moving a batch to trash. If supplied, this header must match the authenticated UID. Older clients can omit it.
 
 Pause or resume a batch in the same dialog. The client reuses acknowledged IDs, skips completed files and lists rejected files separately. Closing the dialog or reloading the page discards this retry state.
 
@@ -167,6 +167,7 @@ Paths below are relative to `/api` locally or `/gugum/api` through the gateway. 
 | `M`, `M/album-memberships` | GET details, PATCH details, DELETE to trash, or POST membership changes |
 | `M/assets`, `M/assets/{assetId}` | POST to initiate. Append `/upload` for PUT, `/complete` for POST and `/download-url` for GET. |
 | `C/memories/download-archive` | POST selected memory IDs for a ZIP |
+| `C/memories/trash` | Contributors POST `memoryIds` in [batches of up to 100](frontend/src/features/memories/trash/trashApi.ts). Each batch moves the selected memories to trash in one transaction. Retrying a batch preserves existing deletion dates and recovery deadlines. |
 | `C/memories/deleted` | GET deleted entries, POST `/{memoryId}/restore` or DELETE `/{memoryId}` under this path |
 | `C/people`, `C/face-tags`, `C/face-reviews`, `C/faces/{faceId}/decision` | [Find people and animals, name groups and correct matches](docs/face-recognition.md#api) |
 

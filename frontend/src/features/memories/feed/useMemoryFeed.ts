@@ -247,12 +247,18 @@ export function useMemoryFeed(
     },
     [feedCache, setLatestMemories, setPreviewItems],
   );
-  const removeMemoryFromFeeds = useCallback(
-    (memoryId: number) => {
+  const removeMemoriesFromFeeds = useCallback(
+    (ids: ReadonlySet<number>, resetPagination = false) => {
       feedCache.current.forEach((cached) => {
-        if (cached.latest) cached.latest = cached.latest.filter((memory) => memory.id !== memoryId);
+        if (cached.latest) cached.latest = cached.latest.filter((memory) => !ids.has(memory.id));
+        // Reusing later cursors after a bulk move would refetch every old page and overlap results.
+        if (resetPagination) cached.loadedCursors = cached.loadedCursors.slice(0, 1);
         cached.chunks.forEach((chunk, cursor) => {
-          const items = chunk.items.filter((item) => item.memory.id !== memoryId);
+          if (resetPagination && cursor !== '') {
+            cached.chunks.delete(cursor);
+            return;
+          }
+          const items = chunk.items.filter((item) => !ids.has(item.memory.id));
           cached.chunks.set(cursor, {
             ...chunk,
             items,
@@ -260,8 +266,8 @@ export function useMemoryFeed(
           });
         });
       });
-      setLatestMemories((current) => current.filter((memory) => memory.id !== memoryId));
-      setPreviewItems((current) => current.filter((item) => item.memory.id !== memoryId));
+      setLatestMemories((current) => current.filter((memory) => !ids.has(memory.id)));
+      setPreviewItems((current) => current.filter((item) => !ids.has(item.memory.id)));
     },
     [feedCache, setLatestMemories, setPreviewItems],
   );
@@ -314,6 +320,6 @@ export function useMemoryFeed(
     loadMemories,
     loadNextPreviewChunk,
     replaceMemoryInFeeds,
-    removeMemoryFromFeeds,
+    removeMemoriesFromFeeds,
   };
 }
