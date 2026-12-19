@@ -221,6 +221,155 @@ values(?,?,?,0.2,0.2,0.3,0.3,'model',?,?)
                 observation);
     }
 
+    @Test
+    void viewerComparesPendingPetsWithStoredMatchesFirstAcrossPages() throws Exception {
+        String source = group("dog", "Собака 1", true);
+        String target = group("dog", "Собака 2", true);
+        String ranked = UUID.randomUUID().toString();
+        scan(asset, face, "dog", source);
+        pending(other, UUID.randomUUID().toString(), "cat");
+        for (int i = 0; i < 36; i++) {
+            String photo = UUID.randomUUID().toString();
+            image(photo);
+            pending(photo, UUID.randomUUID().toString(), "dog");
+        }
+        String match = UUID.randomUUID().toString();
+        image(match);
+        scan(match, ranked, "dog", target);
+        db.update(
+                """
+                update face_observations set revision=1,appearance_model='model',appearance_embedding=?
+                where collection_id=?
+                """,
+                new byte[] {1},
+                id);
+        db.update(
+                "insert into animal_group_suggestions(collection_id,person_id,target_id,score) values(?,?,?,0.86)",
+                id,
+                target,
+                source);
+        String url = path + "/faces/" + face + "/pair";
+        grant("viewer@example.org", "VIEW");
+        var viewer = user("viewer@example.org").roles("MEMBER");
+        mvc.perform(get(url).with(user("outsider@example.org").roles("OWNER")))
+                .andExpect(status().isForbidden());
+        verify(storage, never()).createViewUrl(anyString());
+        mvc.perform(get(url).with(viewer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(37))
+                .andExpect(jsonPath("$.hasMore").value(true))
+                .andExpect(jsonPath("$.items[0].id").value(ranked))
+                .andExpect(jsonPath("$.items[0].previewUrl").value("signed-preview"));
+        mvc.perform(get(url + "?page=1").with(viewer))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.hasMore").value(false));
+        db.update("update face_people set placeholder=false where id=?", source);
+        mvc.perform(get(url).with(viewer)).andExpect(status().isNotFound());
+    }
+
+    private MockHttpServletRequestBuilder pair(
+            String second, int revision, int otherRevision, int groupRevision) throws Exception {
+        return put(path + "/faces/" + face + "/pair")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                        json.writeValueAsBytes(
+                                Map.of(
+                                        "revision",
+                                        revision,
+                                        "groupRevision",
+                                        groupRevision,
+                                        "otherFaceId",
+                                        second,
+                                        "otherRevision",
+                                        otherRevision)));
+    }
+
+    @Test
+    void viewerPairsAnAutomaticSingletonAndAnUnassignedAnimalWithoutNamingThem() throws Exception {
+        String singleton = group("dog", "Собака 1", true);
+        String second = UUID.randomUUID().toString();
+        scan(asset, face, "dog", singleton);
+        db.update("update face_observations set revision=1 where id=?", face);
+        pending(other, second, "dog");
+        candidate(second, singleton, 1);
+        grant("viewer@example.org", "VIEW");
+        var viewer = user("viewer@example.org").roles("MEMBER");
+        mvc.perform(pair(second, 1, 1, 0).with(viewer)).andExpect(status().isNoContent());
+        mvc.perform(pair(second, 1, 1, 0).with(viewer)).andExpect(status().isConflict());
+        mvc.perform(get(path + "/people").with(viewer))
+                .andExpect(jsonPath("$.revision").value(1))
+                .andExpect(jsonPath("$.reviewCount").value(0))
+                .andExpect(jsonPath("$.people.length()").value(1))
+                .andExpect(jsonPath("$.people[0].name").value("Собака 2"))
+                .andExpect(jsonPath("$.people[0].placeholder").value(true))
+                .andExpect(jsonPath("$.people[0].count").value(2));
+        assertThat(count("face_people")).isOne();
+        assertThat(count("face_candidates")).isZero();
+        assertThat(matchedRevision(face)).isZero();
+        assertThat(matchedRevision(second)).isZero();
+        mvc.perform(decide(second, Map.of("action", "DISMISS", "revision", 2)))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(path + "/people"))
+                .andExpect(jsonPath("$.reviewCount").value(0))
+                .andExpect(jsonPath("$.people[0].count").value(1));
+    }
+
+    @Test
+    void pairingChecksBothRevisionsAndTheActiveQueueBeforeChangingEitherAnimal() throws Exception {
+        String second = UUID.randomUUID().toString();
+        pending(asset, face, "cat");
+        pending(other, second, "cat");
+        mvc.perform(pair(second, 1, 1, 0).with(user("outsider@example.org").roles("OWNER")))
+                .andExpect(status().isForbidden());
+        mvc.perform(pair(second, 0, 1, 0)).andExpect(status().isConflict());
+        mvc.perform(pair(second, 1, 0, 0)).andExpect(status().isConflict());
+        mvc.perform(pair(second, 1, 1, 1)).andExpect(status().isConflict());
+        mvc.perform(pair(face, 1, 1, 0)).andExpect(status().isBadRequest());
+        db.update("update face_observations set asset_id=? where id=?", asset, second);
+        mvc.perform(pair(second, 1, 1, 0)).andExpect(status().isBadRequest());
+        db.update(
+                "update face_observations set asset_id=?,category='dog' where id=?", other, second);
+        mvc.perform(pair(second, 1, 1, 0)).andExpect(status().isBadRequest());
+        db.update("update face_observations set category='person' where collection_id=?", id);
+        mvc.perform(pair(second, 1, 1, 0)).andExpect(status().isBadRequest());
+        db.update("update face_observations set category='cat' where collection_id=?", id);
+        db.update("update memory_assets set face_revision=1 where id=?", other);
+        mvc.perform(pair(second, 1, 1, 0)).andExpect(status().isNotFound());
+        db.update("update memory_assets set face_revision=0 where id=?", other);
+        assertThat(count("face_people")).isZero();
+        mvc.perform(get(path + "/people"))
+                .andExpect(jsonPath("$.revision").value(0))
+                .andExpect(jsonPath("$.reviewCount").value(2));
+        mvc.perform(decide(second, Map.of("action", "NAME", "name", "Рижик", "revision", 1)))
+                .andExpect(status().isNoContent());
+        mvc.perform(pair(second, 1, 2, 1)).andExpect(status().isConflict());
+        mvc.perform(get(path + "/people"))
+                .andExpect(jsonPath("$.revision").value(1))
+                .andExpect(jsonPath("$.reviewCount").value(1))
+                .andExpect(jsonPath("$.people[0].name").value("Рижик"));
+    }
+
+    @Test
+    void pairingNeverUsesAnAnimalFromAnotherCollection() throws Exception {
+        pending(asset, face, "cat");
+        long original = id;
+        id = created("/api/collections", "{\"name\":\"Other\"}");
+        memory =
+                created(
+                        "/api/collections/" + id + "/memories",
+                        "{\"title\":\"Trip\",\"albumId\":0}");
+        String foreignAsset = UUID.randomUUID().toString();
+        String foreignFace = UUID.randomUUID().toString();
+        image(foreignAsset);
+        pending(foreignAsset, foreignFace, "cat");
+        mvc.perform(pair(foreignFace, 1, 1, 0)).andExpect(status().isNotFound());
+        assertThat(count("face_people")).isZero();
+        id = original;
+        assertThat(count("face_people")).isZero();
+        assertThat(matchedRevision(face)).isEqualTo(-1);
+        assertThat(matchedRevision(foreignFace)).isEqualTo(-1);
+    }
+
     private record SuggestedPair(String person, String target) {}
 
     private SuggestedPair suggestDogs() {

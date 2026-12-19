@@ -11,7 +11,8 @@ from recognition import MIN_LEAD
 from group_plan import Detection, people, animals, remove_singletons, candidates
 
 # Bump only when existing assignments need another historical pass.
-GROUPING_ALGORITHM_VERSION = 4
+GROUPING_ALGORITHM_VERSION = 5
+HUMAN_GROUPING_VERSION = 4
 
 # Category is an internal matching boundary. Only individual groups get labels.
 LABELS = {
@@ -188,7 +189,11 @@ def group_observations(db, batch, remaining, include_named):
                  and not exists
                  (select 1 from face_observations o where o.collection_id=p.collection_id and o.person_id=p.id and o.id<>f.id))
             ))) order by 1,2""",
-        (GROUPING_ALGORITHM_VERSION,) * 3,
+        (
+            GROUPING_ALGORITHM_VERSION,
+            GROUPING_ALGORITHM_VERSION,
+            HUMAN_GROUPING_VERSION,
+        ),
     ).fetchall()
     for collection, category in work:
         if not remaining():
@@ -260,8 +265,10 @@ def publish_groups(db, collection, category, rows, targets, choices, pending):
                 person,
                 f"{LABELS[category]} {number}",
                 category,
-                GROUPING_ALGORITHM_VERSION
-                if category == "person" or person in blocked
+                HUMAN_GROUPING_VERSION
+                if category == "person"
+                else GROUPING_ALGORITHM_VERSION
+                if person in blocked
                 else 0,
             )
         )
@@ -281,7 +288,7 @@ def publish_groups(db, collection, category, rows, targets, choices, pending):
         db.execute(
             """update face_people set grouping_version=%s where collection_id=%s
             and placeholder and category='person' and grouping_version<%s""",
-            (GROUPING_ALGORITHM_VERSION, collection, GROUPING_ALGORITHM_VERSION),
+            (HUMAN_GROUPING_VERSION, collection, HUMAN_GROUPING_VERSION),
         )
     if not updates:
         return

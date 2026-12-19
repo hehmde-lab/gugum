@@ -43,6 +43,14 @@ class AnimalSuggestions {
                           where other.asset_id=f.asset_id and other.category=f.category and other.id<>f.id)))
             """;
 
+    // Hidden singletons can occur on either side of a stored suggestion.
+    // Rank inside the query so a match on a later page comes first.
+    static final String PAIR_SCORE =
+            "(select max(pair.score) from ("
+                    + CURRENT
+                    + " and (s.person_id=? or s.target_id=?)) pair"
+                    + " where f.person_id in (pair.person_id,pair.target_id))";
+
     List<GroupSuggestion> visible(long collection, List<Person> people) {
         var ids = people.stream().map(Person::id).collect(Collectors.toSet());
         if (ids.size() < 2) return List.of();

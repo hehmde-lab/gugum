@@ -176,7 +176,7 @@ Paths below are relative to `/api` locally or `/gugum/api` through the gateway. 
 | `C/memories/deleted?page=0&size=24` | GET a page of recoverable memories, most recently deleted first. Pages start at zero and hold up to 60 memories. |
 | `C/memories/deleted/selection` | GET the ID and deletion timestamp of each recoverable memory in this collection when selecting across pages |
 | `C/memories/deleted/{memoryId}` | POST `/restore` under this path to restore, or DELETE this path to remove permanently. Both actions send the selected entry's exact `deletedAt` as `expectedDeletedAt`. A changed timestamp returns HTTP 409. |
-| `C/people`, `C/people/{personId}/suggestion`, `C/face-tags`, `C/face-reviews`, `C/faces/{faceId}/decision` | [Find people and animals, review suggested pairs, name groups and correct matches](docs/face-recognition.md#api) |
+| `C/people`, `C/people/{personId}/suggestion`, `C/face-tags`, `C/face-reviews`, `C/faces/{faceId}/decision`, `C/faces/{faceId}/pair` | [Find people and animals, pair ungrouped pets, review suggested groups and correct matches](docs/face-recognition.md#api) |
 
 The latest, preview and album selection endpoints accept optional `from` and `to` dates in `YYYY-MM-DD` format. Both dates are inclusive. Supply the browser's IANA time zone in `zone` or omit it for UTC.
 

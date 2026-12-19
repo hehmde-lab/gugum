@@ -495,7 +495,7 @@ class QueueTest(unittest.TestCase):
 
     def test_new_dog_joins_near_duplicate_despite_close_runner_up(self):
         db = self.db
-        self.seed_animal_groups(-8, 20)
+        self.seed_animal_groups(-13, 23)
         db.execute("update face_scans set queued_at=now()-interval '1 day'")
         with (
             patch("worker.Encoder") as encoder,
@@ -561,7 +561,7 @@ class QueueTest(unittest.TestCase):
 
     def test_changed_target_includes_earlier_members_of_batch(self):
         db = self.db
-        self.seed_animal_groups(0, 28)
+        self.seed_animal_groups(0, 36)
         self.seed_new_dogs(26, 22)
         group_observations(db, 2, lambda: True, True)
         self.assertNotIn(0, self.grouping_versions()[1])
@@ -573,9 +573,34 @@ class QueueTest(unittest.TestCase):
             [("a",), ("b",), ("b",), ("b",)],
         )
 
+    def test_v5_reconciles_two_v4_hidden_dogs_once_without_rescan(self):
+        db = self.db
+        self.seed_animal_groups(0, 30)
+        db.execute("""
+            update memory_collections set grouping_version=4;
+            update face_people set grouping_version=4;
+            update face_observations set review_pending=true;
+            insert into animal_group_suggestions values(2,'a','b',0.866)
+        """)
+        with patch("worker.Encoder") as encoder:
+            for _ in range(2):
+                self.assertEqual(run(db, self.cutoff, 1, 1, lambda: True, True), 0)
+            encoder.assert_not_called()
+        self.assertEqual(self.grouping_versions(), (5, [5]))
+        self.assertEqual(
+            db.execute("""
+            select count(distinct person_id),bool_or(review_pending),max(revision)
+            from face_observations
+        """).fetchone(),
+            (1, False, 2),
+        )
+        self.assertEqual(
+            db.execute("select count(*) from animal_group_suggestions").fetchone(), (0,)
+        )
+
     def test_review_range_never_auto_assigns_a_new_animal(self):
         db = self.db
-        self.seed_animal_groups(0, 31)
+        self.seed_animal_groups(0, 36)
         db.execute(
             "update face_observations set person_id=null,revision=0 where asset_id='b'"
         )
@@ -589,7 +614,7 @@ class QueueTest(unittest.TestCase):
             db.execute("select count(*) from face_people").fetchone(), (2,)
         )
         (score,) = db.execute("select score from animal_group_suggestions").fetchone()
-        self.assertAlmostEqual(score, np.cos(np.radians(31)), places=6)
+        self.assertAlmostEqual(score, np.cos(np.radians(36)), places=6)
         db.execute(
             "update face_observations set created_at=now()-interval '31 days' where asset_id='a'"
         )
@@ -600,15 +625,15 @@ class QueueTest(unittest.TestCase):
 
     def test_new_members_refresh_an_existing_offer(self):
         db = self.db
-        self.seed_animal_groups(0, 31)
-        self.seed_new_dogs(-2, -4)
+        self.seed_animal_groups(0, 36)
+        self.seed_new_dogs(-0.25, -0.5)
         for batch in (1, 2):
             with self.subTest(batch=batch), db.transaction(force_rollback=True):
                 group_observations(db, batch, lambda: True, True)
                 (score,) = db.execute(
                     "select score from animal_group_suggestions"
                 ).fetchone()
-                self.assertAlmostEqual(score, np.cos(np.radians(35)), places=6)
+                self.assertAlmostEqual(score, np.cos(np.radians(36.5)), places=6)
 
     def test_partial_near_match_offers_review_of_whole_group(self):
         db = self.db

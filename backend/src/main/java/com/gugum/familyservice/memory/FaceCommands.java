@@ -1,6 +1,7 @@
 package com.gugum.familyservice.memory;
 
 import com.gugum.familyservice.collection.RequestActor;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -80,12 +81,7 @@ class FaceCommands {
     private record CurrentFace(
             long revision, String person, String category, boolean pending, String asset) {}
 
-    void decide(long id, String face, FaceDecision decision, RequestActor actor) {
-        var state = access.review(id, actor);
-        // Review membership can change without revising this face when another
-        // photo is removed. Check the queue snapshot for all three decisions.
-        if (decision.groupRevision() != null && decision.groupRevision() != state.revision())
-            throw new StaleFaceException();
+    private CurrentFace requireCurrent(long id, String face, long revision) {
         var current =
                 db
                         .query(
@@ -106,7 +102,63 @@ class FaceCommands {
                         .stream()
                         .findFirst()
                         .orElseThrow(FaceNotFound::new);
-        if (current.revision() != decision.revision()) throw new StaleFaceException();
+        if (current.revision() != revision) throw new StaleFaceException();
+        return current;
+    }
+
+    void pair(long id, String face, FacePair pair, RequestActor actor) {
+        var state = access.review(id, actor);
+        if (state.revision() != pair.groupRevision()) throw new StaleFaceException();
+        var first = requireCurrent(id, face, pair.revision());
+        var second = requireCurrent(id, pair.otherFaceId(), pair.otherRevision());
+        if (!first.pending() || !second.pending()) throw new StaleFaceException();
+        if (first.asset().equals(second.asset()) || !first.category().equals(second.category()))
+            throw new InvalidFaceRequest();
+
+        String name = animalLabel(id, first.category());
+        String target = UUID.randomUUID().toString();
+        db.update(
+                "insert into face_people(collection_id,id,name,category,placeholder) values(?,?,?,?,true)",
+                id,
+                target,
+                name,
+                first.category());
+        invalidateReferences(id, first);
+        invalidateReferences(id, second);
+        assign(id, face, target);
+        assign(id, pair.otherFaceId(), target);
+        referencesChanged(id);
+    }
+
+    // Use the worker's first free label while holding the same collection lock.
+    private String animalLabel(long id, String category) {
+        String prefix =
+                switch (category) {
+                    case "bird" -> "Птах ";
+                    case "cat" -> "Кіт ";
+                    case "dog" -> "Собака ";
+                    case "horse" -> "Кінь ";
+                    case "sheep" -> "Вівця ";
+                    case "cow" -> "Корова ";
+                    case "elephant" -> "Слон ";
+                    case "bear" -> "Ведмідь ";
+                    case "zebra" -> "Зебра ";
+                    case "giraffe" -> "Жирафа ";
+                    default -> throw new InvalidFaceRequest();
+                };
+        var names =
+                new HashSet<>(
+                        db.queryForList(
+                                "select name from face_people where collection_id=? and name like ?",
+                                String.class,
+                                id,
+                                prefix + "%"));
+        int number = 1;
+        while (names.contains(prefix + number)) number++;
+        return prefix + number;
+    }
+
+    private void invalidateReferences(long id, CurrentFace current) {
         suggestions.invalidate(id, current.person());
         // The removed example may have been the only evidence for this candidate.
         if (current.person() != null) {
@@ -115,7 +167,16 @@ class FaceCommands {
                     id,
                     current.person());
         }
+    }
 
+    void decide(long id, String face, FaceDecision decision, RequestActor actor) {
+        var state = access.review(id, actor);
+        // Review membership can change without revising this face when another
+        // photo is removed. Check the queue snapshot for all three decisions.
+        if (decision.groupRevision() != null && decision.groupRevision() != state.revision())
+            throw new StaleFaceException();
+        var current = requireCurrent(id, face, decision.revision());
+        invalidateReferences(id, current);
         if (decision.action() == FaceDecision.Action.DISMISS) {
             db.update("delete from face_observations where collection_id=? and id=?", id, face);
         } else {
@@ -142,17 +203,21 @@ class FaceCommands {
                                 != 0) throw new InvalidFaceRequest();
                 suggestions.invalidate(id, target);
             }
-            db.update("delete from face_candidates where collection_id=? and face_id=?", id, face);
-            db.update(
-                    """
+            assign(id, face, target);
+        }
+        referencesChanged(id);
+    }
+
+    private void assign(long id, String face, String target) {
+        db.update("delete from face_candidates where collection_id=? and face_id=?", id, face);
+        db.update(
+                """
 update face_observations set person_id=?,suggested_person_id=null,review_pending=false,revision=revision+1,matched_revision=0
 where collection_id=? and id=?
 """,
-                    target,
-                    id,
-                    face);
-        }
-        referencesChanged(id);
+                target,
+                id,
+                face);
     }
 
     private String checkedName(String name) {

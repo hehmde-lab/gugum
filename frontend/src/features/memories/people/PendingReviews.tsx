@@ -5,6 +5,7 @@ import type { People } from './usePeople';
 import { useResource, useSave } from './usePeople';
 import { FaceImage, LoadState, PeopleDialog, Portrait } from './PeopleDialog';
 import { PendingChoices } from './PendingChoices';
+import { PendingPair } from './PendingPair';
 
 type Props = {
   api: PeopleApi;
@@ -27,17 +28,18 @@ export function PendingReviews({ count, ...props }: Props & { count: number }) {
 function Queue({ api, people, done, close }: Props & { close: () => void }) {
   const [{ page, index }, move] = useState({ page: 0, index: 0 });
   const [changes, refresh] = useState(0);
-  const [missing, setMissing] = useState(false);
+  const [outdated, setOutdated] = useState(false);
   const [attempted, setAttempted] = useState<string>();
+  const [comparing, setComparing] = useState(false);
   const { handleFailure } = people;
   const onError = useCallback(
     (reason: unknown) => {
-      if (reason instanceof ApiError && reason.status === 404) setMissing(true);
+      if (reason instanceof ApiError && [404, 409].includes(reason.status)) setOutdated(true);
       else handleFailure(reason);
     },
     [handleFailure],
   );
-  const { save, saving, failure, conflict } = useSave(onError);
+  const { save, saving, failure } = useSave(onError);
   const load = useCallback((signal: AbortSignal) => api.pending(signal, page), [api, page]);
   const { data, ...loading } = useResource(load, onError, changes);
   const items = data?.items ?? [];
@@ -45,7 +47,7 @@ function Queue({ api, people, done, close }: Props & { close: () => void }) {
   const current = index < 0 ? last : Math.min(index, last);
   const face = items[current];
   const start = data?.hasMore ? page * items.length : (data?.total ?? 0) - items.length;
-  const stale = conflict || missing || (data && !face && data.total > 0);
+  const stale = outdated || (data && !face && data.total > 0);
   function finish(message: string) {
     close();
     done(message);
@@ -84,6 +86,23 @@ function Queue({ api, people, done, close }: Props & { close: () => void }) {
           <p role="status">Усі позначки перевірено.</p>
           <button onClick={() => finish('Усі позначки перевірено.')}>Готово</button>
         </>
+      ) : comparing ? (
+        <PendingPair
+          face={face}
+          revision={data.revision}
+          api={api}
+          onError={onError}
+          saving={saving}
+          failure={failure}
+          cancel={() => setComparing(false)}
+          pair={(other) => {
+            setAttempted(undefined);
+            void save(
+              () => api.pair(face, other, data.revision),
+              () => finish('Створено групу без імені з двох фото.'),
+            );
+          }}
+        />
       ) : (
         <>
           <div className="animal-pager">
@@ -125,6 +144,9 @@ function Queue({ api, people, done, close }: Props & { close: () => void }) {
             revision={data.revision}
             api={api}
             decide={decide}
+            compare={
+              face.category !== 'person' && data.total > 1 ? () => setComparing(true) : undefined
+            }
             saving={saving}
             onError={onError}
           />

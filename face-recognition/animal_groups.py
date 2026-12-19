@@ -119,10 +119,10 @@ def rescore(db, collection, version, added, moves):
     return changed, refreshed
 
 
-def plan_window(samples, pending, collection, batch, remaining):
+def plan_window(samples, pending, collection, batch, remaining, category):
     if not pending:
         return
-    moves, offers = plan_matches(samples, pending, remaining)
+    moves, offers = plan_matches(samples, pending, remaining, dogs=category == "dog")
     if not remaining():
         return
     # Finish transfers before checkpointing survivors and their suggestions.
@@ -168,7 +168,7 @@ def merge_batches(db, collection, batch, remaining, version):
             order by category,(grouping_version=%(version)s) desc,id""",
             dict(parameters(collection, version), history=HISTORY),
         )
-        for _, species in groupby(rows, key=lambda row: row[0]):
+        for category, species in groupby(rows, key=lambda row: row[0]):
             samples, pending = {}, set()
             size = 0
             for _, person, applied, embeddings in species:
@@ -176,7 +176,7 @@ def merge_batches(db, collection, batch, remaining, version):
                     return
                 if max(len(pending), len(samples)) >= WINDOW or size >= VECTOR_LIMIT:
                     yield from plan_window(
-                        samples, pending, collection, batch, remaining
+                        samples, pending, collection, batch, remaining, category
                     )
                     if not remaining():
                         return
@@ -192,6 +192,8 @@ def merge_batches(db, collection, batch, remaining, version):
                 if vectors is not None:
                     samples[person] = vectors
                     size += len(vectors)
-            yield from plan_window(samples, pending, collection, batch, remaining)
+            yield from plan_window(
+                samples, pending, collection, batch, remaining, category
+            )
         if remaining():
             yield [], [], [], True

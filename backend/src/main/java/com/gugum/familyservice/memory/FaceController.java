@@ -116,7 +116,32 @@ class FaceController {
             Authentication auth) {
         commands.decide(collectionId, faceId, decision, RequestActor.from(auth));
     }
+
+    @GetMapping("/faces/{faceId}/pair")
+    ReviewPage pairChoices(
+            @PathVariable long collectionId,
+            @PathVariable String faceId,
+            @RequestParam(defaultValue = "0") int page,
+            Authentication auth) {
+        return queries.pairChoices(collectionId, faceId, page, RequestActor.from(auth));
+    }
+
+    @PutMapping("/faces/{faceId}/pair")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void pair(
+            @PathVariable long collectionId,
+            @PathVariable String faceId,
+            @Valid @RequestBody FacePair pair,
+            Authentication auth) {
+        commands.pair(collectionId, faceId, pair, RequestActor.from(auth));
+    }
 }
+
+record FacePair(
+        @NotNull @PositiveOrZero Long revision,
+        @NotNull @PositiveOrZero Long groupRevision,
+        @NotBlank @Size(max = 36) String otherFaceId,
+        @NotNull @PositiveOrZero Long otherRevision) {}
 
 record GroupEdit(
         @NotNull @PositiveOrZero Long revision,

@@ -7,6 +7,39 @@ AUTO = float(np.float32(0.90))
 REVIEW = float(np.float32(0.80))
 MAX_MEMBERS = 64
 LEAD = 0.02
+DOG_PAIR = float(np.float32(0.82))
+DOG_LEAD = 0.04
+
+
+def dog_pairs(samples, pending, remaining):
+    """Only two isolated singletons can use the lower dog threshold."""
+    ids = sorted(samples)
+    if len(ids) < 2:
+        return
+    sizes = np.array([len(samples[key]) for key in ids])
+    starts = np.cumsum(sizes) - sizes
+    vectors = np.concatenate([samples[key] for key in ids])
+    singles = np.flatnonzero(sizes == 1)
+    choices = {}
+    for start in range(0, len(singles), 32):
+        if not remaining():
+            return
+        block = singles[start : start + 32]
+        # Even one similar member of another group can veto a weak match.
+        scores = np.maximum.reduceat(vectors[starts[block]] @ vectors.T, starts, axis=1)
+        for i, row in zip(block, scores, strict=True):
+            row[i] = -1
+            j = int(row.argmax())
+            score = float(row[j])
+            if sizes[j] != 1 or not DOG_PAIR <= score < AUTO:
+                continue
+            row[j] = -1
+            if score - float(row.max()) < DOG_LEAD:
+                continue
+            a, b = ids[i], ids[j]
+            choices[a] = b
+            if choices.get(b) == a and (a in pending or b in pending):
+                yield (b, a) if a in pending else (a, b)
 
 
 def rankings(samples, pending, remaining):
@@ -78,10 +111,18 @@ def apply_links(samples, pending, ranked, members, owners):
         samples[a] = np.concatenate((samples[a], samples.pop(b)))
 
 
-def plan_matches(samples, pending, remaining):
+def plan_matches(samples, pending, remaining, *, dogs=False):
     """Take strongest links first, never combining two established identities."""
     owners = {key: key for key in samples}
     members = {key: [key] for key in samples}
+    if dogs:
+        # Decide once against the original competition, before stronger
+        # groups coalesce. Never grow a chain at the lower threshold.
+        pairs = list(dog_pairs(samples, pending, remaining))
+        for target, source in pairs:
+            owners[source] = target
+            members[target].extend(members.pop(source))
+            samples[target] = np.concatenate((samples[target], samples.pop(source)))
     # Two disjoint best pairs may still be one pet. Each successful round
     # removes at least one group. Stop when no eligible links remain.
     while True:

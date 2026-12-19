@@ -6,7 +6,7 @@ from uuid import uuid4
 import numpy as np
 
 from recognition import MODEL
-from subjects import APPEARANCE, DETECTOR
+from subjects import APPEARANCE
 
 # Model IDs also distinguish the storage format. Earlier workers wrote
 # encrypted bytes under the unsuffixed IDs and must skip our new rows too.
@@ -178,7 +178,7 @@ def publish(db, job, results):
                     str(uuid4()),
                     asset,
                     *subject.box,
-                    FACE_FORMAT if subject.face is not None else DETECTOR,
+                    FACE_FORMAT if subject.face is not None else subject.detector,
                     encode_vector(subject.face),
                     subject.category,
                     APPEARANCE_FORMAT if subject.appearance is not None else None,

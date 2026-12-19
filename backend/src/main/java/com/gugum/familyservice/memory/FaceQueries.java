@@ -257,6 +257,56 @@ order by case d.category when 'person' then 0 when 'animal' then 1 when 'both' t
                 state.generation(), state.revision(), rows, start + rows.size() < total, total);
     }
 
+    private record PairSource(String asset, String category, String person) {}
+
+    ReviewPage pairChoices(long id, String face, int page, RequestActor actor) {
+        var state = access.read(id, actor);
+        long start = offset(page);
+        var source =
+                db
+                        .query(
+                                "select f.asset_id,f.category,f.person_id"
+                                        + ACTIVE
+                                        + PENDING
+                                        + " and f.category<>'person' and f.id=?",
+                                (r, n) ->
+                                        new PairSource(
+                                                r.getString(1), r.getString(2), r.getString(3)),
+                                id,
+                                face)
+                        .stream()
+                        .findFirst()
+                        .orElseThrow(FaceNotFound::new);
+        String filter = ACTIVE + PENDING + " and f.category=? and f.asset_id<>?";
+        long total =
+                db.queryForObject(
+                        "select count(*)" + filter,
+                        Long.class,
+                        id,
+                        source.category(),
+                        source.asset());
+        var rows =
+                start >= total
+                        ? List.<Face>of()
+                        : faces(
+                                id,
+                                filter
+                                        + " order by "
+                                        + AnimalSuggestions.PAIR_SCORE
+                                        + " desc nulls last,f.created_at,f.id limit ? offset ?",
+                                id,
+                                source.category(),
+                                source.asset(),
+                                id,
+                                id,
+                                source.person(),
+                                source.person(),
+                                PAGE_SIZE,
+                                start);
+        return new ReviewPage(
+                state.generation(), state.revision(), rows, start + rows.size() < total, total);
+    }
+
     List<Face> tags(long id, String asset, RequestActor actor) {
         access.read(id, actor);
         return faces(id, ACTIVE + " and f.asset_id=? order by f.id", id, asset);

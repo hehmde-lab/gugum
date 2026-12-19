@@ -4,6 +4,8 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+import pet_portraits
+
 DETECTOR = "nanodet-2022nov-v1"
 APPEARANCE = "dinov2-small-int8-224-v1"
 SIDE = 416
@@ -34,6 +36,7 @@ class Observation:
     face: np.ndarray | None = None
     appearance: np.ndarray | None = None
     fallback: bool = False
+    detector: str = DETECTOR
 
 
 def decode(outputs, padding, dimensions):
@@ -72,6 +75,16 @@ def decode(outputs, padding, dimensions):
     return [(COCO[classes[i]], tuple(boxes[i])) for i in keep[:MAX_SUBJECTS]]
 
 
+def pet_hint(outputs):
+    """Weak NanoDet evidence can corroborate a portrait, never create one."""
+    cat, dog = np.max(
+        [cls.reshape(-1, 80)[:, 15:17].max(axis=0) for cls in outputs[::2]], axis=0
+    )
+    if not np.isfinite([cat, dog]).all() or max(cat, dog) < 0.15 or cat == dog:
+        return None
+    return "cat" if cat > dog else "dog"
+
+
 def associate(faces, detections):
     """Associate a face only when its center unambiguously belongs to one body."""
     links = {}
@@ -99,11 +112,19 @@ class SubjectEncoder:
         options = ort.SessionOptions()
         options.intra_op_num_threads = threads
         options.inter_op_num_threads = 1
+        self.pets = ort.InferenceSession(
+            str(models / "pets.onnx"), options, providers=["CPUExecutionProvider"]
+        )
         self.model = ort.InferenceSession(
             str(models / "dinov2.onnx"), options, providers=["CPUExecutionProvider"]
         )
 
     def detect(self, image):
+        """Return the baseline NanoDet boxes for offline detector comparisons."""
+        detections, _ = self.detect_with_hint(image)
+        return detections
+
+    def detect_with_hint(self, image):
         height, width = image.shape[:2]
         scale = CONTENT_SIDE / max(height, width)
         w, h = max(1, round(width * scale)), max(1, round(height * scale))
@@ -114,7 +135,10 @@ class SubjectEncoder:
         canvas /= (57.375, 57.12, 58.395)
         self.detector.setInput(cv2.dnn.blobFromImage(canvas))
         outputs = self.detector.forward(self.detector.getUnconnectedOutLayersNames())
-        return decode(outputs, (x, y), (w, h))
+        detections = decode(outputs, (x, y), (w, h))
+        if any(category != "person" for category, _ in detections):
+            return detections, None
+        return detections, pet_hint(outputs)
 
     def describe(self, image, box):
         x, y, w, h = box
@@ -142,10 +166,23 @@ class SubjectEncoder:
 
     def encode(self, image, faces):
         observations = list(faces)
-        for subject, box in associate(faces, self.detect(image)):
+        detections, hint = self.detect_with_hint(image)
+        for subject, box in associate(faces, detections):
             if subject.face is None:
                 if len(observations) >= MAX_SUBJECTS:
                     continue
                 observations.append(subject)
             subject.appearance = self.describe(image, box)
+        if hint and len(observations) < MAX_SUBJECTS:
+            pet = pet_portraits.portrait(self.pets, image)
+            if pet and pet[0] == hint:
+                category, box = pet
+                observations.append(
+                    Observation(
+                        box,
+                        category,
+                        appearance=self.describe(image, box),
+                        detector=pet_portraits.MODEL,
+                    )
+                )
         return observations

@@ -54,6 +54,11 @@ export function peopleApi(token: string, collectionId: number) {
       read<Page>('/face-reviews?' + new URLSearchParams({ page: String(page), personId }), signal),
     pending: (signal: AbortSignal, page: number) =>
       read<Page<PendingFace>>('/face-reviews?pending=true&page=' + page, signal),
+    pairOptions: (signal: AbortSignal, faceId: string, page: number) =>
+      read<Page<PendingFace>>(
+        '/faces/' + encodeURIComponent(faceId) + '/pair?page=' + page,
+        signal,
+      ),
     tags: (signal: AbortSignal, assetId: string) =>
       read<Face[]>('/face-tags?assetId=' + encodeURIComponent(assetId), signal),
     updateGroup: (id: string, revision: number, change: { name: string } | { personId: string }) =>
@@ -67,6 +72,13 @@ export function peopleApi(token: string, collectionId: number) {
         revision,
         targetId,
         accept,
+      }),
+    pair: (face: PendingFace, other: PendingFace, groupRevision: number) =>
+      write('/faces/' + encodeURIComponent(face.id) + '/pair', {
+        revision: face.revision,
+        groupRevision,
+        otherFaceId: other.id,
+        otherRevision: other.revision,
       }),
     decide: (face: Face, decision: Decision) =>
       write('/faces/' + encodeURIComponent(face.id) + '/decision', {

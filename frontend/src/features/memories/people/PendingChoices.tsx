@@ -10,6 +10,7 @@ type Props = {
   revision: number;
   onError: (reason: unknown) => void;
   decide: (decision: Decision & { groupRevision: number }) => void;
+  compare?: () => void;
   saving: boolean;
 };
 type Choices = {
@@ -83,7 +84,7 @@ function GroupPicker({
   );
 }
 
-export function PendingChoices({ api, face, revision, onError, decide, saving }: Props) {
+export function PendingChoices({ api, face, revision, onError, decide, compare, saving }: Props) {
   const [mode, setMode] = useState<'suggestions' | 'picker' | 'create' | 'dismiss'>('suggestions');
   const [target, select] = useState<Person>();
   const [name, setName] = useState('');
@@ -178,6 +179,11 @@ export function PendingChoices({ api, face, revision, onError, decide, saving }:
         </div>
       ) : (
         <p>Схожих груп не знайдено.</p>
+      )}
+      {compare && (
+        <button className="secondary" onClick={compare}>
+          Порівняти з іншим фото
+        </button>
       )}
       <div className="people-controls">
         <button className="secondary" onClick={() => setMode('picker')}>
