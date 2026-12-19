@@ -1286,6 +1286,102 @@ const placeholder = { ...pet, id: 'dog2', name: 'Собака 1', placeholder: t
 const grouped = { ...withPet, people: [grandma, pet, placeholder] };
 const member = { ...dog, person: placeholder };
 
+function groupPage(start: number, nextCursor: string | null) {
+  const items = Array.from({ length: nextCursor ? 36 : 1 }, (_, i) => {
+    const id = start + i;
+    const assetId = `photo-${id}`;
+    const memory = { ...first, id, title: `Фото ${id}`, assets: [{ ...photo, id: assetId }] };
+    return { memory, assetId };
+  });
+  return { items, nextCursor, hasMore: !!nextCursor, totalItems: 73 };
+}
+
+async function openGroupGrid() {
+  const { user } = openPeople(false, (path) =>
+    Response.json(path.includes('/face-tags') ? [] : grouped),
+  );
+  await user.click(await screen.findByRole('button', { name: 'Знайомі' }));
+  const previews = vi.mocked(api.listMemoryPreviews).mockClear();
+  previews
+    .mockResolvedValueOnce(groupPage(1, 'old'))
+    .mockRejectedValueOnce(new ApiError(409, 'Конфлікт'));
+  await user.click(await screen.findByRole('button', { name: /Собака 1/ }));
+  await screen.findByText('Фото 36');
+  return { user, previews, grid: document.querySelector('.all-memories-grid')! };
+}
+
+it('rebuilds an automatic group with fresh cursors when the next page conflicts', async () => {
+  const { previews, grid } = await openGroupGrid();
+  previews
+    .mockResolvedValueOnce(groupPage(2, 'fresh'))
+    .mockResolvedValueOnce(groupPage(38, 'last'))
+    .mockResolvedValueOnce(groupPage(74, null));
+  fireEvent.scroll(grid);
+  await screen.findByText('Фото 73');
+  expect(screen.queryByText('Фото 1')).toBeNull();
+  expect(screen.queryByText(/Показуємо збережені спогади/)).toBeNull();
+  fireEvent.scroll(grid);
+  await screen.findByText('Фото 74');
+  expect(screen.getAllByRole('article')).toHaveLength(73);
+  expect(previews.mock.calls.map(([, , options]) => options.cursor)).toEqual([
+    undefined,
+    'old',
+    undefined,
+    'fresh',
+    'last',
+  ]);
+  for (const [, , options] of previews.mock.calls) {
+    expect(options).toMatchObject({ personId: placeholder.id, mediaType: 'IMAGE', size: 36 });
+  }
+});
+
+it('advances the viewer from the same photo when a group page boundary moves', async () => {
+  const { user, previews } = await openGroupGrid();
+  const refreshed = groupPage(2, 'fresh');
+  previews.mockResolvedValueOnce(refreshed).mockResolvedValueOnce(groupPage(38, 'last'));
+  vi.mocked(api.getMemory).mockImplementation(
+    async (_token, _collection, id) => refreshed.items[id - 2].memory,
+  );
+  await user.click(screen.getByRole('button', { name: 'Відкрити спогад Фото 36' }));
+  await user.click(await screen.findByRole('button', { name: 'Наступний спогад' }));
+  await screen.findByRole('dialog', { name: 'Спогад Фото 37' });
+});
+
+it('stops after one failed group refresh and keeps the original grid for retry', async () => {
+  const { previews, grid } = await openGroupGrid();
+  previews
+    .mockResolvedValueOnce(groupPage(2, 'fresh'))
+    .mockRejectedValueOnce(new ApiError(409, 'Конфлікт'));
+  fireEvent.scroll(grid);
+  await screen.findByText(/Показуємо збережені спогади/);
+  expect(previews).toHaveBeenCalledTimes(4);
+  expect(screen.getByText('Фото 1')).toBeTruthy();
+  expect(screen.queryByText('Фото 37')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Повторити' })).toBeTruthy();
+});
+
+it('clears group photos when access is denied during cursor recovery', async () => {
+  const { previews, grid } = await openGroupGrid();
+  previews.mockRejectedValueOnce(new ApiError(403, 'Доступ відкликано'));
+  fireEvent.scroll(grid);
+  await screen.findByText('Доступ відкликано');
+  expect(screen.queryByText('Фото 1')).toBeNull();
+  expect(screen.queryByText(/Собака 1/)).toBeNull();
+});
+
+it('ignores an unfinished group refresh after the filter is cleared', async () => {
+  const { user, previews, grid } = await openGroupGrid();
+  let finish!: (page: ReturnType<typeof groupPage>) => void;
+  previews.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+  await act(async () => fireEvent.scroll(grid));
+  const signal = previews.mock.calls[2][3];
+  await user.click(screen.getByRole('button', { name: 'Зняти фільтр' }));
+  expect(signal?.aborted).toBe(true);
+  await act(async () => finish(groupPage(2, 'fresh')));
+  expect(previews.mock.calls.some(([, , options]) => options.cursor === 'fresh')).toBe(false);
+  expect(screen.queryByText('Фото 37')).toBeNull();
+});
+
 function reviewGroup(status = 204, global = false) {
   const writes: unknown[] = [];
   const { user, fetch } = openPeople(
