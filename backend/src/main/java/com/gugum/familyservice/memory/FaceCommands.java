@@ -41,9 +41,11 @@ class FaceCommands {
         }
 
         requireCompatible(id, edit.personId(), category, person);
+        // Both manual transfers and confirmations must break the worker's
+        // matched_revision = -revision marker, even at the first assignment.
         db.update(
                 """
-                update face_observations set person_id=?,revision=revision+1
+                update face_observations set person_id=?,revision=revision+1,matched_revision=0
                 where collection_id=? and person_id=?
                 """,
                 edit.personId(),
@@ -92,7 +94,7 @@ class FaceCommands {
             }
             db.update(
                     """
-update face_observations set person_id=?,suggested_person_id=null,revision=revision+1
+update face_observations set person_id=?,suggested_person_id=null,revision=revision+1,matched_revision=0
 where collection_id=? and id=?
 """,
                     target,

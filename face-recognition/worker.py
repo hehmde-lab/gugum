@@ -9,7 +9,7 @@ import boto3
 from botocore.config import Config
 import psycopg
 
-from grouping import group_observations
+from grouping import group_observations, reconcile_animals
 from queue_store import discover, eligible, expire_vectors, pending, publish
 from recognition import Encoder, MAX_BYTES
 
@@ -49,6 +49,8 @@ def run(db, cutoff, batch, threads, remaining, suggestions):
     discover(db, cutoff)
     expire_vectors(db)
     group_observations(db, batch, remaining, suggestions)
+    # Repair previous splits even if a long import uses up the scan budget.
+    reconcile_animals(db, batch, remaining)
     encoder = client = None
     scanned = failures = 0
     while remaining():
@@ -76,6 +78,8 @@ def run(db, cutoff, batch, threads, remaining, suggestions):
             scanned += 1
         # Finish groups throughout large imports, and resume interrupted batches next run.
         group_observations(db, batch, remaining, suggestions)
+    if scanned:
+        reconcile_animals(db, batch, remaining)
     print(f"Processed {scanned} photos, {failures} errors")
     return int(failures > 0)
 

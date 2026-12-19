@@ -192,6 +192,27 @@ values(?,?,?,0.2,0.2,0.3,0.3,'model',?,?)
                 .andExpect(jsonPath("$.totalItems").value(2));
     }
 
+    private long matchedRevision(String observation) {
+        return db.queryForObject(
+                "select matched_revision from face_observations where id=?",
+                Long.class,
+                observation);
+    }
+
+    @Test
+    void confirmingAnUnassignedDogDoesNotLookLikeAnAutomaticFirstMatch() throws Exception {
+        String dog = group("dog", "Собака 1", true);
+        scan(asset, face, "dog", null);
+        scan(other, UUID.randomUUID().toString(), "dog", dog);
+        assertThat(matchedRevision(face)).isEqualTo(-1);
+        var body = Map.of("revision", 0, "action", "CONFIRM", "groupRevision", 0, "personId", dog);
+        mvc.perform(decide(face, body)).andExpect(status().isNoContent());
+        assertThat(matchedRevision(face)).isZero();
+        mvc.perform(get(path + "/face-tags?assetId=" + asset))
+                .andExpect(jsonPath("$[0].revision").value(1))
+                .andExpect(jsonPath("$[0].person.id").value(dog));
+    }
+
     @Test
     void contributorMergesThenViewerSplitsMovesAndDismissesSingleDetections() throws Exception {
         grant("editor@example.org", "CONTRIBUTE");
@@ -205,6 +226,8 @@ values(?,?,?,0.2,0.2,0.3,0.3,'model',?,?)
         scan(other, moved, "person", second);
         mvc.perform(edit(second, Map.of("revision", 0, "personId", first)).with(contributor))
                 .andExpect(status().isNoContent());
+        assertThat(matchedRevision(moved)).isZero();
+        assertThat(matchedRevision(face)).isEqualTo(-1);
         assertThat(count("face_people")).isOne();
         mvc.perform(decide(moved, Map.of("revision", 0, "action", "DISMISS")).with(viewer))
                 .andExpect(status().isConflict());

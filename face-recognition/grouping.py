@@ -3,6 +3,7 @@
 from collections import defaultdict, deque
 from uuid import uuid4
 
+from animal_groups import merge_batches
 from queue_store import ACTIVE_IMAGE, SOURCES, lock_collection, vectors
 from recognition import identify
 
@@ -132,6 +133,42 @@ def group_observations(db, batch, remaining, include_named):
                            where collection_id=%s and id=%s and person_id is null""",
                         (person, collection, face),
                     )
+                db.execute(
+                    "update memory_collections set face_revision=face_revision+1 where id=%s",
+                    (collection,),
+                )
+                revision += 1
+
+
+def reconcile_animals(db, batch, remaining):
+    if not remaining():
+        return
+    collections = db.execute("""
+        select c.id,c.face_generation,c.face_revision
+        from memory_collections c where exists (
+            select 1 from face_people p where p.collection_id=c.id
+              and p.placeholder and p.category<>'person'
+            group by p.category having count(*)>1
+        ) order by c.id
+    """).fetchall()
+    for collection, generation, revision in collections:
+        if not remaining():
+            return
+        for moves in merge_batches(db, collection, batch, remaining):
+            with db.transaction():
+                if lock_collection(db, collection) != (generation, revision):
+                    break
+                with db.cursor() as cursor:
+                    cursor.executemany(
+                        """update face_observations
+                           set person_id=%s,revision=revision+1,matched_revision=-(revision+1)
+                           where collection_id=%s and person_id=%s""",
+                        moves,
+                    )
+                db.execute(
+                    "delete from face_people where collection_id=%s and placeholder and id=any(%s)",
+                    (collection, [source for _, _, source in moves]),
+                )
                 db.execute(
                     "update memory_collections set face_revision=face_revision+1 where id=%s",
                     (collection,),

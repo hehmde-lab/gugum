@@ -11,7 +11,7 @@ import numpy as np
 import psycopg
 from psycopg import sql
 
-from grouping import group_observations
+from grouping import group_observations, reconcile_animals
 from queue_store import discover, expire_vectors, pending, publish
 from subjects import Observation
 from worker import run
@@ -173,12 +173,131 @@ class QueueTest(unittest.TestCase):
         publish(db, a, [dog, dog])
         publish(db, b, [dog])
         group_observations(db, 1, lambda: True, True)
+        reconcile_animals(db, 1, lambda: True)
         self.assertEqual(
             db.execute("""
             select count(distinct person_id) from face_observations
         """).fetchone(),
             (3,),
         )
+
+    def seed_animal_groups(self, *angles):
+        """Recreate separate automatic assignments made by an earlier pass."""
+        db = self.db
+        if len(angles) == 3:
+            db.execute("update face_scans set queued_at=now()-interval '1 day'")
+        for job, angle in zip(
+            pending(db, self.cutoff, 10), np.radians(angles), strict=True
+        ):
+            vector = self.appearance.copy()
+            vector[:2] = (np.cos(angle), np.sin(angle))
+            publish(db, job, [Observation(self.box, "dog", appearance=vector)])
+        db.execute("""
+            insert into face_people(collection_id,id,name,category,placeholder)
+                select collection_id,asset_id,asset_id,category,true from face_observations;
+            update face_observations set person_id=asset_id,revision=1
+        """)
+
+    def test_empty_queue_reconciles_close_dogs_once_without_rescanning(self):
+        db = self.db
+        # B matches A at 0.99 and C at 0.94. A and C score only 0.88.
+        self.seed_animal_groups(-8, 0, 20)
+        with patch("worker.Encoder") as encoder:
+            for _ in range(2):
+                self.assertEqual(run(db, self.cutoff, 1, 1, lambda: True, True), 0)
+                a, b, c = db.execute("""
+                    select person_id,revision from face_observations order by asset_id
+                """).fetchall()
+                self.assertEqual(a[0], b[0])
+                self.assertNotEqual(b[0], c[0])
+                self.assertCountEqual([a[1], b[1]], [1, 2])
+                self.assertEqual(c, ("c", 1))
+                self.assertEqual(
+                    db.execute("select count(*) from face_people").fetchone(), (2,)
+                )
+                self.assertEqual(
+                    db.execute(
+                        "select face_revision from memory_collections where id=2"
+                    ).fetchone(),
+                    (4,),
+                )
+            encoder.assert_not_called()
+
+    def test_new_dog_joins_near_duplicate_despite_close_runner_up(self):
+        db = self.db
+        self.seed_animal_groups(-8, 20)
+        db.execute("update face_scans set queued_at=now()-interval '1 day'")
+        with (
+            patch("worker.Encoder") as encoder,
+            patch("worker.storage"),
+            patch("worker.read_preview", return_value=b"preview"),
+        ):
+            encoder.return_value.encode.return_value = [
+                Observation(self.box, "dog", appearance=self.appearance)
+            ]
+            self.assertEqual(run(db, self.cutoff, 1, 1, lambda: True, True), 0)
+            encoder.return_value.encode.assert_called_once()
+        self.assertEqual(
+            db.execute(
+                "select person_id from face_observations order by asset_id"
+            ).fetchall(),
+            [("a",), ("b",), ("a",)],
+        )
+
+    def test_reconciliation_respects_review_and_missing_evidence(self):
+        db = self.db
+        self.seed_animal_groups(0, 0)
+        for change in [
+            "update face_people set placeholder=false where id='a'",
+            "update face_observations set revision=2 where asset_id='b'",
+            "update face_observations set matched_revision=0 where asset_id='b'",
+            "insert into face_rejections select id,'a' from face_observations where asset_id='b'",
+            "update face_observations set appearance_model=null,appearance_embedding=null where asset_id='a'",
+            "update face_observations set appearance_model='other' where asset_id='b'",
+            "update memory_assets set face_revision=1 where id='a'",
+            """update face_observations set person_id=null where asset_id='b';
+               update face_people set category='cat' where id='b';
+               update face_observations set category='cat',person_id='b' where asset_id='b'""",
+        ]:
+            with self.subTest(change=change), db.transaction(force_rollback=True):
+                db.execute(change)
+                reconcile_animals(db, 10, lambda: True)
+                self.assertEqual(
+                    db.execute(
+                        "select person_id from face_observations order by asset_id"
+                    ).fetchall(),
+                    [("a",), ("b",)],
+                )
+
+    def test_reconciliation_discards_stale_plan_and_handles_small_batches(self):
+        db = self.db
+        self.seed_animal_groups(0, 0, 0)
+        with patch("grouping.lock_collection", return_value=(0, 999)):
+            reconcile_animals(db, 1, lambda: True)
+        self.assertEqual(
+            db.execute("select count(*) from face_people").fetchone(), (3,)
+        )
+        # A concurrent change interrupts the second batch. The first merged
+        # group remains eligible and can absorb the third on the next run.
+        with patch("grouping.lock_collection", side_effect=[(0, 3), (0, 999)]):
+            reconcile_animals(db, 1, lambda: True)
+        self.assertEqual(
+            db.execute("select count(*) from face_people").fetchone(), (2,)
+        )
+        reconcile_animals(db, 1, lambda: True)
+        self.assertEqual(
+            db.execute("select count(*) from face_people").fetchone(), (1,)
+        )
+
+    def test_reconciliation_does_not_bridge_dissimilar_animals(self):
+        # Adjacent pairs score 0.97, but the two endpoints score only 0.88.
+        self.seed_animal_groups(-14, 0, 14)
+        for _ in range(2):
+            reconcile_animals(self.db, 1, lambda: True)
+            a, _, c = self.db.execute(
+                "select person_id from face_observations order by asset_id"
+            ).fetchall()
+            self.assertNotEqual(a, c)
 
     def test_grouping_resumes_and_preserves_user_edits_on_a_stale_snapshot(self):
         db = self.db
@@ -219,15 +338,17 @@ class QueueTest(unittest.TestCase):
         discover(db, self.cutoff)
         jobs = pending(db, self.cutoff, 10)
         self.assertEqual([job[2] for job in jobs], ["a", "b"])
+        dog = Observation(self.box, "dog", appearance=self.appearance)
         for job in jobs:
-            publish(db, job, self.faces)
+            publish(db, job, [*self.faces, dog])
         group_observations(db, 10, lambda: True, True)
+        reconcile_animals(db, 10, lambda: True)
         self.assertEqual(
             db.execute("""
-            select count(distinct collection_id),count(distinct person_id)
-            from face_observations
-        """).fetchone(),
-            (2, 2),
+            select category,count(distinct collection_id),count(distinct person_id)
+            from face_observations group by category order by category
+        """).fetchall(),
+            [("dog", 2, 2), ("person", 2, 2)],
         )
         db.execute("update memory_assets set preview_status='READY' where id='c'")
         db.execute("update memories set deleted_at=now() where id=1")
