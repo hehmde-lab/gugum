@@ -65,6 +65,15 @@ public class MemoryController {
                 collectionId, request, RequestActor.from(authentication));
     }
 
+    @GetMapping("/date-bounds")
+    public MemoryDates.CalendarRange dateBounds(
+            @PathVariable Long collectionId,
+            @RequestParam(required = false) String zone,
+            Authentication authentication) {
+        return memoryService.dateBounds(
+                collectionId, MemoryDates.viewerZone(zone), RequestActor.from(authentication));
+    }
+
     @GetMapping("/latest")
     public List<MemoryResponse> latestMemories(
             @PathVariable Long collectionId,

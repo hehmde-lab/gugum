@@ -133,7 +133,7 @@ When EXIF includes an offset, the backend uses it to determine the capture insta
 
 The browser uploads up to two files at a time and retries transient failures with a short delay. Before resuming a batch or retrying an HTTP 403, the platform client confirms the same account, contribution rights and a matching CSRF token. It retries a forbidden operation only once.
 
-The platform backend checks the origin, CSRF token, gateway identity and permissions on each write. The client sends the expected account in `X-Gugum-Upload-Subject` when creating an album or upload draft, sending bytes, checking completion, moving a batch to trash or working in the trash dialog. If supplied, this header must match the authenticated UID. Older clients can omit it.
+The platform backend checks the origin, CSRF token, gateway identity and permissions on each write. The client sends the expected account in `X-Gugum-Upload-Subject` for the upload and trash workflows and when loading the collection's date range. If supplied, this header must match the authenticated UID. Older clients can omit it.
 
 Pause or resume a batch in the same dialog. The client reuses acknowledged IDs, skips completed files and lists rejected files separately. Closing the dialog or reloading the page discards this retry state.
 
@@ -165,6 +165,7 @@ Paths below are relative to `/api` locally or `/gugum/api` through the gateway. 
 | `C/memories/duplicate-candidates`, `C/memories/duplicate-matches` | POST byte sizes to find candidates, then submit size and digest pairs for paged matches. See the [duplicate client](frontend/src/features/memories/duplicates/duplicateApi.ts). |
 | `C/memories/duplicate-link`, `C/memories/duplicate-recheck` | POST to add a matching memory to a named album or to check uploaded asset IDs for concurrent matches. |
 | `C/memories/latest`, `C/memories/selection` | Fetch the latest five or all active IDs, optionally filtered by album |
+| `C/memories/date-bounds` | GET the earliest and latest calendar dates across all browsable memories in the collection. The optional `zone` uses an IANA time zone and defaults to UTC. An empty collection returns null for both `from` and `to`. |
 | `C/memories/previews` | Browse by cursor, album and media type. Pages default to 36 items, maximum 60. |
 | `M`, `M/album-memberships` | GET details, PATCH details, DELETE to trash, or POST membership changes |
 | `M/assets`, `M/assets/{assetId}` | POST to initiate. Append `/upload` for PUT, `/complete` for POST and `/download-url` for GET. |

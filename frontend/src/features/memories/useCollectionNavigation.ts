@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { api, Collection, DateRange, Session, User } from '../../api';
 import { MemoryView, MediaTypeFilter, SavedNavigation } from '../../shared/navigation';
 import { usePeople } from './people/usePeople';
+import { useDateBounds } from './feed/useDateBounds';
 import { BrowseCache, desktopAlbumsPerPage, isAccessFailure } from './useBrowseCache';
 
 function localizeFamilyCollection(collection: Collection) {
@@ -69,6 +70,7 @@ export function useCollectionNavigation(
   const previousCollectionId = useRef(selectedCollectionId);
   const selected = collections.find((collection) => collection.id === selectedCollectionId);
   const people = usePeople(session.accessToken, selected, selectedAlbumId, cache);
+  const calendar = useDateBounds(session, selected?.id, cache);
   const albumPageCount = Math.max(1, Math.ceil(albumSummaryPage.totalItems / desktopAlbumsPerPage));
   const selectAlbum = (albumId: number) => {
     setSelectedAlbumId(albumId);
@@ -159,6 +161,7 @@ export function useCollectionNavigation(
       setMemoryView(next);
     },
     people,
+    calendar,
     range,
     setRange,
     mediaTypeFilter: people.active ? ('IMAGE' as const) : mediaTypeFilter,

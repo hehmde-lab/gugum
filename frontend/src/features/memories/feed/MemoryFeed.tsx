@@ -130,7 +130,7 @@ export function MemoryFeed({
         />
       )}
       {!choosing && (
-        <DateFilter key={selected.id} value={navigation.range} onChange={navigation.setRange} />
+        <DateFilter key={`${selected.id}:${cache.accessRevision}`} navigation={navigation} />
       )}
       {!latest && !person && !choosing && (
         <FeedActions

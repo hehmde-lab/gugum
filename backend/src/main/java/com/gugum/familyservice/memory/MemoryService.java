@@ -12,6 +12,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -173,6 +176,21 @@ public class MemoryService {
                                         assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(
                                                 memory.getId())))
                 .toList();
+    }
+
+    public MemoryDates.CalendarRange dateBounds(
+            Long collectionId, ZoneId viewer, RequestActor actor) {
+        collectionAccess.requireView(collectionId, actor);
+        LocalDate from = null;
+        LocalDate to = null;
+        for (var group : memoryRepository.dateExtremes(collectionId)) {
+            ZoneId zone = group.getWall() ? ZoneOffset.UTC : viewer;
+            var earliest = LocalDate.ofInstant(Instant.from(group.getEarliest()), zone);
+            var latest = LocalDate.ofInstant(Instant.from(group.getLatest()), zone);
+            if (from == null || earliest.isBefore(from)) from = earliest;
+            if (to == null || latest.isAfter(to)) to = latest;
+        }
+        return new MemoryDates.CalendarRange(from, to);
     }
 
     public List<MemoryResponse> latest(

@@ -49,6 +49,29 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             nativeQuery = true)
     List<Memory> findActiveByCollectionOrderByMemoryDate(@Param("collectionId") Long collectionId);
 
+    // Camera wall times and actual instants may fall on different calendar days.
+    @Query(
+            value =
+                    """
+            select (memory.capture_time_unzoned and memory.captured_at is not null) as "wall",
+                   min(coalesce(memory.captured_at, memory.created_at)) at time zone 'UTC' as "earliest",
+                   max(coalesce(memory.captured_at, memory.created_at)) at time zone 'UTC' as "latest"
+            from memories memory
+            where memory.collection_id = :collectionId and memory.deleted_at is null
+            """
+                            + BROWSEABLE_MEMORY
+                            + "group by (memory.capture_time_unzoned and memory.captured_at is not null)",
+            nativeQuery = true)
+    List<DateExtremes> dateExtremes(@Param("collectionId") Long collectionId);
+
+    interface DateExtremes {
+        boolean getWall();
+
+        TemporalAccessor getEarliest();
+
+        TemporalAccessor getLatest();
+    }
+
     List<Memory> findAllByCollectionIdAndDeletedAtIsNotNullOrderByDeletedAtDesc(Long collectionId);
 
     String RECOVERABLE =

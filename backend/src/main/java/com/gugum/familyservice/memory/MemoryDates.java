@@ -20,15 +20,22 @@ record MemoryDates(
     // (including the addition fallback) should be converted to the viewer's day.
     record Bounds(Instant start, Instant end, Instant wallStart, Instant wallEnd) {}
 
+    record CalendarRange(LocalDate from, LocalDate to) {}
+
+    static ZoneId viewerZone(String zone) {
+        if (zone == null) return ZoneOffset.UTC;
+        if (!ZONES.contains(zone)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        return ZoneId.of(zone);
+    }
+
     Bounds bounds() {
-        if ((zone != null && !ZONES.contains(zone))
-                || (from != null && to != null && from.isAfter(to))
+        ZoneId viewer = viewerZone(zone);
+        if ((from != null && to != null && from.isAfter(to))
                 || invalidYear(from)
                 || invalidYear(to)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         if (from == null && to == null) return ALL;
-        ZoneId viewer = zone == null ? ZoneOffset.UTC : ZoneId.of(zone);
         LocalDate until = to == null ? null : to.plusDays(1);
         return new Bounds(
                 startOfDay(from, viewer), startOfDay(until, viewer),

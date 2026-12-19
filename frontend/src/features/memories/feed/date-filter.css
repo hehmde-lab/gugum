@@ -3,7 +3,8 @@
   align-items: center;
   gap: 4px;
   flex-wrap: wrap;
-  padding-block: 5px;
+  padding-block: 4px;
+  font-variant-numeric: tabular-nums;
 }
 .date-filter > button {
   display: inline-flex;
@@ -12,13 +13,14 @@
   text-align: left;
   min-height: 34px;
   padding: 3px;
-  font-size: 13px;
+  font-size: 12px;
   color: var(--soft);
   background: none;
   border: 0;
 }
 .date-filter > button:first-child {
   max-width: calc(100% - 42px);
+  min-width: 34px;
 }
 .date-filter > button[aria-expanded='true'],
 .date-filter > button:hover,
@@ -41,21 +43,38 @@
 .date-filter form {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  align-items: end;
+  gap: 6px 12px;
+  align-items: center;
   flex-basis: 100%;
   min-width: 0;
-  padding-bottom: 10px;
+  max-width: 44rem;
+  padding-bottom: 8px;
   font-size: 13px;
 }
-.date-filter label {
+.date-filter :focus-visible {
+  outline: 2px solid var(--hot);
+  outline-offset: 2px;
+}
+.date-filter .date-apply {
+  padding: 7px 14px;
+  min-height: 36px;
+  border-radius: 9px;
+  margin-left: auto;
+}
+.date-manual {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+.date-manual label {
   display: grid;
   gap: 3px;
   flex: 1 1 122px;
   min-width: 0;
   max-width: 190px;
 }
-.date-filter input {
+.date-manual input {
   padding: 6px;
   min-width: 0;
   height: 40px;
@@ -64,4 +83,116 @@
 .date-filter p {
   flex-basis: 100%;
   margin: 0;
+}
+.date-slider {
+  flex: 1 1 21rem;
+  min-width: 0;
+  margin-inline: 56px;
+}
+.date-rail {
+  position: relative;
+  height: 38px;
+  touch-action: pan-y;
+  user-select: none;
+  cursor: pointer;
+}
+.date-rail::before,
+.date-fill {
+  content: '';
+  position: absolute;
+  inset: 17px 0;
+  border-radius: 4px;
+  background: var(--line);
+}
+.date-fill {
+  background: var(--hot);
+}
+.date-thumb {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 38px;
+  cursor: grab;
+}
+.date-thumb::before {
+  content: '';
+  width: 13px;
+  height: 13px;
+  border: 3px solid var(--print);
+  background: var(--hot);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px var(--hot),
+    0 2px 4px #54221638;
+}
+.date-thumb:focus-within::before {
+  outline: 2px solid var(--hot);
+  outline-offset: 3px;
+}
+.date-thumb input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.date-labels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: -5px;
+}
+.date-label {
+  position: relative;
+  grid-area: 1/1;
+  place-self: start;
+  transform: translateX(-50%);
+  width: 112px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  color: var(--soft);
+  font: 700 12px/1.4 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.date-label:hover {
+  color: var(--hot);
+  text-decoration: underline;
+}
+.date-label input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  padding: 1px;
+  border: none;
+  opacity: 0;
+  text-align: center;
+  cursor: pointer;
+  color: var(--ink);
+}
+.date-label:focus-within span {
+  visibility: hidden;
+}
+.date-label input:focus {
+  opacity: 1;
+  background: var(--print);
+}
+@media (forced-colors: active) {
+  .date-rail::before {
+    background: GrayText;
+    forced-color-adjust: none;
+  }
+  .date-fill,
+  .date-thumb::before {
+    background: Highlight;
+    border-color: Canvas;
+    forced-color-adjust: none;
+  }
+  .date-thumb:focus-within::before {
+    outline-color: CanvasText;
+  }
 }

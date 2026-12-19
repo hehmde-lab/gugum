@@ -759,6 +759,99 @@ it('updates the media filter and result count by keyboard and closes the menu on
   expect(document.activeElement).toBe(filter);
 });
 
+it('uses collection dates for both calendar handles and applies the chosen calendar days once', async () => {
+  const user = userEvent.setup();
+  const bounds = vi.fn(async () => Response.json({ from: '2016-02-28', to: '2016-03-01' }));
+  vi.stubGlobal('fetch', (url: string) =>
+    url.includes('/date-bounds?')
+      ? bounds()
+      : Promise.resolve(Response.json({ people: [], categories: [] })),
+  );
+  await openCachedCollection();
+  const trigger = screen.getByRole('button', { name: 'Дата створення' });
+  expect(trigger.textContent).toContain('28.02.2016 – 01.03.2016');
+  await user.click(trigger);
+  const start = screen.getByRole<HTMLInputElement>('slider', { name: 'Початкова дата' });
+  const end = screen.getByRole<HTMLInputElement>('slider', { name: 'Кінцева дата' });
+  await user.tab();
+  expect(document.activeElement).toBe(start);
+  fireEvent.change(start, { target: { value: start.valueAsNumber + 1 } });
+  expect(start.getAttribute('aria-valuetext')).toContain('29.02.2016');
+  await user.tab();
+  expect(document.activeElement).toBe(end);
+  fireEvent.change(end, { target: { value: end.valueAsNumber - 2 } });
+  expect(end.getAttribute('aria-valuetext')).toContain('29.02.2016');
+  expect(api.listMemoryPreviews).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: 'Застосувати' }));
+  expect(vi.mocked(api.listMemoryPreviews).mock.lastCall?.[2].range).toMatchObject({
+    from: '2016-02-29',
+    to: '2016-02-29',
+  });
+  expect(bounds).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(trigger);
+  await user.click(trigger);
+  screen.getByRole('slider', { name: 'Кінцева дата' }).focus();
+  await user.keyboard('{Delete}{Escape}');
+  expect(document.activeElement).toBe(trigger);
+  expect(trigger.textContent).toBe('29.02.2016 – 29.02.2016');
+  expect(api.listMemoryPreviews).toHaveBeenCalledTimes(2);
+});
+
+it.each([200, 503, 403])(
+  'keeps an icon-only calendar for missing bounds (%s) without retry loops',
+  async (status) => {
+    let resolve!: (response: Response) => void;
+    const bounds = vi.fn(
+      () =>
+        new Promise<Response>((done) => {
+          resolve = done;
+        }),
+    );
+    vi.stubGlobal('fetch', (url: string) =>
+      url.includes('/date-bounds?')
+        ? bounds()
+        : Promise.resolve(Response.json({ people: [], categories: [] })),
+    );
+    await openCachedCollection();
+    const icon = () => screen.getByRole('button', { name: 'Дата створення' });
+    expect(icon().textContent).toBe('');
+    await act(async () => resolve(Response.json({ from: null, to: null }, { status })));
+    expect(icon().textContent).toBe('');
+    expect(icon().hasAttribute('title')).toBe(false);
+    expect(screen.queryByText(/Дата створення/i)).toBeNull();
+    expect(bounds).toHaveBeenCalledTimes(1);
+    if (status === 403) {
+      expect(screen.queryByText(first.title)).toBeNull();
+      expect(screen.getByRole('alert').textContent).toContain('немає дозволу');
+    }
+  },
+);
+
+it('removes calendar bounds on a denied feed read and ignores late bounds responses', async () => {
+  let resolve!: (response: Response) => void;
+  const bounds = vi
+    .fn(
+      () =>
+        new Promise<Response>((done) => {
+          resolve = done;
+        }),
+    )
+    .mockResolvedValueOnce(Response.json({ from: '2019-02-05', to: '2021-12-31' }));
+  vi.stubGlobal('fetch', (url: string) =>
+    url.includes('/date-bounds?')
+      ? bounds()
+      : Promise.resolve(Response.json({ people: [], categories: [] })),
+  );
+  const refresh = await openCachedCollection();
+  expect(await screen.findByText('05.02.2019 – 31.12.2021')).toBeTruthy();
+  vi.mocked(api.listMemoryPreviews).mockRejectedValueOnce(new ApiError(403, 'Доступ відкликано'));
+  await refresh();
+  expect(screen.queryByText('05.02.2019 – 31.12.2021')).toBeNull();
+  await act(async () => resolve(Response.json({ from: '2000-01-01', to: '2021-12-31' })));
+  expect(screen.getByRole('button', { name: 'Дата створення' }).textContent).toBe('');
+  expect(bounds).toHaveBeenCalledTimes(2);
+});
+
 it('validates dates and bounds the latest feed, previews and whole-album selection to the same range', async () => {
   const user = userEvent.setup();
   await openCachedCollection();

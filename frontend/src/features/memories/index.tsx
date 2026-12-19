@@ -119,15 +119,15 @@ export function Workspace({
     new Map(previewItems.map((item) => [item.memory.id, item.memory])).values(),
   );
   const { refresh: refreshPeople } = people;
+  const { refresh: refreshDates } = navigation.calendar;
   const revalidateVisibleData = useCallback(
     (collectionId: number) => {
       refreshPeople();
-      void Promise.all([
-        loadMemories(collectionId, true),
-        loadAlbumSummaries(collectionId, albumPage, true),
-      ]);
+      refreshDates();
+      void loadMemories(collectionId, true);
+      void loadAlbumSummaries(collectionId, albumPage, true);
     },
-    [albumPage, loadAlbumSummaries, loadMemories, refreshPeople],
+    [albumPage, loadAlbumSummaries, loadMemories, refreshPeople, refreshDates],
   );
 
   function refreshWorkspace() {
@@ -301,6 +301,7 @@ export function Workspace({
         onTrashed={(ids, resetPagination) => {
           removeMemoriesFromFeeds(ids, resetPagination);
           refreshPeople();
+          refreshDates();
         }}
       />
     </AccountNames.Provider>

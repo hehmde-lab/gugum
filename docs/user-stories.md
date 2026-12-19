@@ -97,6 +97,7 @@ As a family member, I can open a memory in a focused viewer, so I can enjoy its 
 ### Acceptance criteria
 
 - **Latest** and **All memories** display and sort by capture date, newest first, including within albums. The scroll label follows the same date. When the capture date is unknown, the addition date determines both the label and the order.
+- The date filter shows only a small calendar icon and the current start and end dates in small text on its right. Opening it reveals a horizontal slider with each date under its handle. The full span covers the collection's browsable memories, including dates outside the loaded pages. When the collection is empty, the calendar icon appears alone.
 - A date range limits results and counts to the displayed calendar days, including both endpoints. Either endpoint can be left open. Clearing the range restores all dates.
 - The **Latest** tab shows up to five recent memories as a vertical update list with media preview, title, date, creator, and a short description when provided.
 - The compact count in the memories header reflects the active tab: the displayed Latest entries or the current filtered All memories result, rather than the collection-wide total.
