@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, Asset, Collection, Memory, Session } from '../../../api';
+import { api, Asset, Collection, DateRange, Memory, Session } from '../../../api';
 import { BrowseCache, isAccessFailure } from '../useBrowseCache';
 import { previewAsset, browseUrl, previewUrlIsStillValid } from '../previews';
 import { MediaTypeFilter } from '../../../shared/navigation';
@@ -38,6 +38,7 @@ export function useFocusedMemory(
   mediaTypeFilter: MediaTypeFilter,
   { handleRequestError, accessRevision }: BrowseCache,
   personId?: string,
+  range?: DateRange,
 ) {
   const [memoryToView, setMemoryToView] = useState<{ memory: Memory; assetId?: string }>();
   const [viewerAlbumMemoryIds, setViewerAlbumMemoryIds] = useState<number[]>();
@@ -71,7 +72,7 @@ export function useFocusedMemory(
       setViewerAlbumMemoryIds(undefined);
       return;
     }
-    const key = `${collectionId}:${selectedAlbumId ?? 'all'}`;
+    const key = JSON.stringify([collectionId, selectedAlbumId, range]);
     const cached = viewerAlbumMemoryIdsCache.current.get(key);
     if (cached) {
       setViewerAlbumMemoryIds(cached);
@@ -81,7 +82,13 @@ export function useFocusedMemory(
     const request = new AbortController();
     viewerAlbumMemoryIdsRequest.current = request;
     void api
-      .listAlbumMemorySelection(session.accessToken, collectionId, selectedAlbumId, request.signal)
+      .listAlbumMemorySelection(
+        session.accessToken,
+        collectionId,
+        selectedAlbumId,
+        request.signal,
+        range,
+      )
       .then((memoryIds) => {
         if (request.signal.aborted) return;
         viewerAlbumMemoryIdsCache.current.set(key, memoryIds);
@@ -96,14 +103,22 @@ export function useFocusedMemory(
           viewerAlbumMemoryIdsRequest.current = undefined;
       });
     return () => request.abort();
-  }, [viewing, personId, collectionId, selectedAlbumId, session.accessToken, handleRequestError]);
+  }, [
+    viewing,
+    personId,
+    collectionId,
+    selectedAlbumId,
+    session.accessToken,
+    handleRequestError,
+    range,
+  ]);
   useEffect(
     () => () => {
       focusedMemoryRequest.current?.abort();
       cancelFocusedPrefetches();
       prefetchedFocusedMemories.current.clear();
     },
-    [selected?.id, selectedAlbumId, mediaTypeFilter, personId, accessRevision],
+    [selected?.id, selectedAlbumId, mediaTypeFilter, personId, accessRevision, range],
   );
   const openMemoryViewer = (memory: Memory, asset?: Asset) => {
     if (!selected) return;

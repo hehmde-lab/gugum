@@ -109,6 +109,25 @@ export type DeletedMemory = Memory & {
   purgeAt: string;
 };
 
+export type DeletedPage = {
+  items: DeletedMemory[];
+  page: number;
+  size: number;
+  totalItems: number;
+  hasMore: boolean;
+};
+
+export type DateRange = { from: string; to: string; zone: string };
+
+function feedQuery(albumId?: number, range?: DateRange) {
+  const query = new URLSearchParams();
+  if (albumId !== undefined) query.set('albumId', String(albumId));
+  if (range?.from) query.set('from', range.from);
+  if (range?.to) query.set('to', range.to);
+  if (range) query.set('zone', range.zone);
+  return query;
+}
+
 type UploadUrl = { assetId: string; uploadUrl: string };
 export type MemoryUpload = { memoryId: number; assetId: string };
 export type MemoryDraft = { title: string; description?: string; albumId: number };
@@ -358,10 +377,16 @@ export const api = {
       token,
     );
   },
-  listLatestMemories(token: string, collectionId: number, albumId?: number, signal?: AbortSignal) {
-    const query = albumId === undefined ? '' : `?albumId=${encodeURIComponent(albumId)}`;
+  listLatestMemories(
+    token: string,
+    collectionId: number,
+    albumId?: number,
+    signal?: AbortSignal,
+    range?: DateRange,
+  ) {
+    const query = feedQuery(albumId, range);
     return request<Memory[]>(
-      `/api/collections/${collectionId}/memories/latest${query}`,
+      `/api/collections/${collectionId}/memories/latest${query.size ? '?' + query : ''}`,
       { signal },
       token,
     );
@@ -371,6 +396,7 @@ export const api = {
     collectionId: number,
     options: {
       personId?: string;
+      range?: DateRange;
       albumId?: number;
       mediaType: 'ALL' | 'IMAGE' | 'VIDEO';
       cursor?: string | null;
@@ -378,11 +404,9 @@ export const api = {
     },
     signal?: AbortSignal,
   ) {
-    const query = new URLSearchParams({
-      mediaType: options.mediaType,
-      size: String(options.size ?? 36),
-    });
-    if (options.albumId !== undefined) query.set('albumId', String(options.albumId));
+    const query = feedQuery(options.albumId, options.range);
+    query.set('mediaType', options.mediaType);
+    query.set('size', String(options.size ?? 36));
     if (options.cursor) query.set('cursor', options.cursor);
     if (options.personId) query.set('personId', options.personId);
     return request<MemoryPreviewChunk>(
@@ -396,29 +420,53 @@ export const api = {
     collectionId: number,
     albumId?: number,
     signal?: AbortSignal,
+    range?: DateRange,
   ) {
-    const query = albumId === undefined ? '' : `?albumId=${encodeURIComponent(albumId)}`;
+    const query = feedQuery(albumId, range);
     return request<number[]>(
-      `/api/collections/${collectionId}/memories/selection${query}`,
+      `/api/collections/${collectionId}/memories/selection${query.size ? '?' + query : ''}`,
       { signal },
       token,
     );
   },
-  listDeletedMemories(token: string, collectionId: number) {
-    return request<DeletedMemory[]>(`/api/collections/${collectionId}/memories/deleted`, {}, token);
-  },
-  restoreMemory(token: string, collectionId: number, memoryId: number) {
-    return request<Memory>(
-      `/api/collections/${collectionId}/memories/deleted/${memoryId}/restore`,
-      { method: 'POST' },
-      token,
+  listDeletedMemories(session: Session, collectionId: number, page: number, signal: AbortSignal) {
+    return request<DeletedPage>(
+      `/api/collections/${collectionId}/memories/deleted?page=${page}&size=24`,
+      { signal, headers: uploadHeaders(session) },
+      session.accessToken,
     );
   },
-  permanentlyDeleteMemory(token: string, collectionId: number, memoryId: number) {
+  listDeletedSelection(session: Session, collectionId: number, signal: AbortSignal) {
+    return request<Pick<DeletedMemory, 'id' | 'deletedAt'>[]>(
+      `/api/collections/${collectionId}/memories/deleted/selection`,
+      { signal, headers: uploadHeaders(session) },
+      session.accessToken,
+    );
+  },
+  restoreMemory(
+    session: Session,
+    collectionId: number,
+    memoryId: number,
+    expectedDeletedAt: string,
+    signal: AbortSignal,
+  ) {
+    return request<Memory>(
+      `/api/collections/${collectionId}/memories/deleted/${memoryId}/restore?expectedDeletedAt=${encodeURIComponent(expectedDeletedAt)}`,
+      { method: 'POST', signal, headers: uploadHeaders(session) },
+      session.accessToken,
+    );
+  },
+  permanentlyDeleteMemory(
+    session: Session,
+    collectionId: number,
+    memoryId: number,
+    expectedDeletedAt: string,
+    signal: AbortSignal,
+  ) {
     return request<void>(
-      `/api/collections/${collectionId}/memories/deleted/${memoryId}`,
-      { method: 'DELETE' },
-      token,
+      `/api/collections/${collectionId}/memories/deleted/${memoryId}?expectedDeletedAt=${encodeURIComponent(expectedDeletedAt)}`,
+      { method: 'DELETE', signal, headers: uploadHeaders(session) },
+      session.accessToken,
     );
   },
   createMemory(

@@ -17,11 +17,13 @@ public interface MemoryAssetRepository extends JpaRepository<MemoryAsset, String
     @Modifying(flushAutomatically = true)
     @Query(
             value =
-                    "update memory_assets set sha256 = :digest where id = :assetId and status='READY'",
+                    "update memory_assets set sha256 = :digest, capture_checked = true where id = :assetId and status='READY'",
             nativeQuery = true)
     void recordDigest(@Param("assetId") String assetId, @Param("digest") byte[] digest);
 
     List<MemoryAsset> findAllByMemoryIdOrderByCreatedAtAsc(Long memoryId);
+
+    List<MemoryAsset> findAllByMemoryIdInOrderByCreatedAtAscIdAsc(Collection<Long> memoryIds);
 
     Optional<MemoryAsset> findByIdAndMemoryId(String id, Long memoryId);
 

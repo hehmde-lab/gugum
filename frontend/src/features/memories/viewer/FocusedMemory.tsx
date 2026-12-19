@@ -125,6 +125,8 @@ export function FocusedMemory({
         people.active
           ? {
               ...memoryToView.memory,
+              capturedAt:
+                memoryToView.memory.assets.length === 1 ? memoryToView.memory.capturedAt : null,
               assets: memoryToView.memory.assets.filter((a) => a.id === memoryToView.assetId),
             }
           : memoryToView.memory

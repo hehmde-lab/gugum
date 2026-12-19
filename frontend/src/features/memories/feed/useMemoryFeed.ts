@@ -2,17 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, Memory, MemoryPreviewChunk, Session } from '../../../api';
 import { FeedContext, CachedFeed, BrowseCache, isAccessFailure } from '../useBrowseCache';
 import { retainPreviewUrl, retainChunkPreviewUrls, retainLatestPreviewUrls } from '../previews';
-import { MediaTypeFilter } from '../../../shared/navigation';
+import type { Navigation } from '../useCollectionNavigation';
 
 export function useMemoryFeed(
   cache: BrowseCache,
   session: Session,
-  selectedCollectionId: number | undefined,
-  selectedAlbumId: number | undefined,
-  mediaTypeFilter: MediaTypeFilter,
-  personId?: string,
-  personRevision?: number,
+  { selectedCollectionId, selectedAlbumId, mediaTypeFilter, people, range }: Navigation,
 ) {
+  const personId = people.active?.id;
+  const personRevision = people.active ? people.revision : undefined;
   const {
     latestMemories,
     setLatestMemories,
@@ -38,7 +36,15 @@ export function useMemoryFeed(
   const [loading, setLoading] = useState(true);
   const feedCacheKey = useCallback(
     (request: FeedContext) =>
-      `${session.email}:${request.collectionId}:${request.albumId ?? 'all'}:${request.mediaType}:${request.personId ?? ''}:${request.personRevision ?? ''}`,
+      JSON.stringify([
+        session.email,
+        request.collectionId,
+        request.albumId,
+        request.mediaType,
+        request.personId,
+        request.personRevision,
+        request.range,
+      ]),
     [session.email],
   );
   const applyCachedFeed = useCallback(
@@ -96,6 +102,7 @@ export function useMemoryFeed(
                 collectionId,
                 request.albumId,
                 controller.signal,
+                request.range,
               )
             : Promise.resolve<Memory[] | undefined>(undefined),
           api.listMemoryPreviews(
@@ -103,6 +110,7 @@ export function useMemoryFeed(
             collectionId,
             {
               albumId: request.albumId,
+              range: request.range,
               mediaType: request.mediaType,
               personId: request.personId,
               cursor: cursor || undefined,
@@ -129,6 +137,7 @@ export function useMemoryFeed(
                   collectionId,
                   {
                     albumId: request.albumId,
+                    range: request.range,
                     mediaType: request.mediaType,
                     personId: request.personId,
                     cursor: loadedCursor,
@@ -195,6 +204,7 @@ export function useMemoryFeed(
         mediaType: mediaTypeFilter,
         personId,
         personRevision,
+        range,
       };
       previewContext.current = feedCacheKey(request);
       previewRequest.current = request;
@@ -208,6 +218,7 @@ export function useMemoryFeed(
       selectedAlbumId,
       personId,
       personRevision,
+      range,
     ],
   );
   const loadNextPreviewChunk = useCallback(async () => {
@@ -287,6 +298,7 @@ export function useMemoryFeed(
     setPreviewItems,
     personId,
     personRevision,
+    range,
   ]);
   useEffect(() => {
     if (selectedCollectionId) void loadMemories(selectedCollectionId);

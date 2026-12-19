@@ -2,6 +2,7 @@ import { useAccountName } from '../../../shared/accountNames';
 import { useState } from 'react';
 import { Asset, Memory } from '../../../api';
 import { captureDateTime, formatDate } from '../../../shared/format';
+import { capture } from '../capture';
 
 type DetailsProps = {
   memory: Memory;
@@ -12,8 +13,7 @@ type DetailsProps = {
 };
 export function MemoryDetails({ memory, activeAsset, canEdit, albumName, onUpdate }: DetailsProps) {
   const accountName = useAccountName();
-  const { capturedAt, captureTimeUnzoned } = activeAsset ?? memory;
-  const unzoned = Boolean(captureTimeUnzoned);
+  const { capturedAt, unzoned } = capture(memory, activeAsset);
   const mediaDetails = activeAsset && formatMediaDetails(activeAsset);
   // Edits belong to this memory. Fresh detail responses may replace only untouched fields.
   const [draftTitle, setTitle] = useState<string>();
@@ -59,13 +59,15 @@ export function MemoryDetails({ memory, activeAsset, canEdit, albumName, onUpdat
         ) : (
           <h2>{memory.title}</h2>
         )}
-        {capturedAt && (
-          <p>
+        {capturedAt ? (
+          <p className="capture-date">
             Створено{' '}
             <time dateTime={captureDateTime(capturedAt, unzoned)}>
               {formatDate(capturedAt, unzoned)}
             </time>
           </p>
+        ) : (
+          memory.assets.length > 0 && <p>Дата створення невідома</p>
         )}
         <p>
           Додано <time dateTime={memory.createdAt}>{formatDate(memory.createdAt)}</time> ·{' '}

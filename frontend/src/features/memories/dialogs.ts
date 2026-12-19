@@ -13,8 +13,6 @@ export type ActiveDialog =
   | 'DELETE_ACCESS'
   | 'ALBUM_MEMBERSHIP'
   | 'BULK_ALBUM_MEMBERSHIP'
-  | 'PERMANENTLY_DELETE_MEMORY'
-  | 'PERMANENTLY_DELETE_MEMORIES'
   | undefined;
 
 export type DialogProps = {

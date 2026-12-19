@@ -22,11 +22,16 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
+import java.util.stream.Collectors;
 import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class MemoryService {
@@ -172,6 +177,11 @@ public class MemoryService {
 
     public List<MemoryResponse> latest(
             Long collectionId, Long externalAlbumId, RequestActor actor) {
+        return latest(collectionId, externalAlbumId, MemoryDates.ALL, actor);
+    }
+
+    public List<MemoryResponse> latest(
+            Long collectionId, Long externalAlbumId, MemoryDates.Bounds dates, RequestActor actor) {
         collectionAccess.requireView(collectionId, actor);
         Long albumId =
                 externalAlbumId == null
@@ -180,7 +190,7 @@ public class MemoryService {
                                 ? albums.noAlbumId(collectionId)
                                 : externalAlbumId;
         List<MemoryRepository.MemoryLatestProjection> latest =
-                memoryRepository.findLatestPreviewItems(collectionId, albumId);
+                memoryRepository.findLatestPreviewItems(collectionId, albumId, dates);
         if (latest.isEmpty()) return List.of();
         List<Long> memoryIds =
                 latest.stream().map(MemoryRepository.MemoryLatestProjection::getMemoryId).toList();
@@ -232,6 +242,24 @@ public class MemoryService {
             String cursor,
             int requestedSize,
             RequestActor actor) {
+        return previews(
+                collectionId,
+                externalAlbumId,
+                mediaType,
+                cursor,
+                requestedSize,
+                MemoryDates.ALL,
+                actor);
+    }
+
+    public MemoryPreviewChunkResponse previews(
+            Long collectionId,
+            Long externalAlbumId,
+            MemoryPreviewMediaType mediaType,
+            String cursor,
+            int requestedSize,
+            MemoryDates.Bounds dates,
+            RequestActor actor) {
         collectionAccess.requireView(collectionId, actor);
         int chunkSize = Math.min(Math.max(1, requestedSize), maxPreviewFeedSize);
         PreviewCursor decodedCursor =
@@ -249,6 +277,7 @@ public class MemoryService {
         List<MemoryRepository.MemoryPreviewProjection> loaded =
                 memoryRepository.findPreviewItems(
                         collectionId,
+                        dates,
                         albumId,
                         mediaPrefix,
                         decodedCursor != null,
@@ -285,22 +314,60 @@ public class MemoryService {
                                                 item.getAssetId()))
                         .toList();
         long totalItems =
-                memoryRepository.countReadyPreviewItems(collectionId, albumId, mediaPrefix)
+                memoryRepository.countReadyPreviewItems(collectionId, dates, albumId, mediaPrefix)
                         + memoryRepository.countTextOnlyPreviewItems(
-                                collectionId, albumId, mediaPrefix);
+                                collectionId, dates, albumId, mediaPrefix);
         String nextCursor = hasMore ? PreviewCursor.from(page.getLast()).encode() : null;
         return new MemoryPreviewChunkResponse(items, nextCursor, hasMore, totalItems);
     }
 
     public List<Long> selectionIds(Long collectionId, Long externalAlbumId, RequestActor actor) {
+        return selectionIds(collectionId, externalAlbumId, MemoryDates.ALL, actor);
+    }
+
+    public List<Long> selectionIds(
+            Long collectionId, Long externalAlbumId, MemoryDates.Bounds dates, RequestActor actor) {
         collectionAccess.requireView(collectionId, actor);
-        if (externalAlbumId == null)
-            return memoryRepository.findActiveIdsByCollection(collectionId);
         Long albumId =
-                externalAlbumId == AlbumService.NO_ALBUM_ID
+                externalAlbumId != null && externalAlbumId == AlbumService.NO_ALBUM_ID
                         ? albums.noAlbumId(collectionId)
                         : externalAlbumId;
-        return memoryRepository.findActiveIdsByCollectionAndAlbum(collectionId, albumId);
+        return memoryRepository.findActiveIdsByCollection(collectionId, albumId, dates);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public DeletedMemoryPage deletedPage(
+            Long collectionId, int page, int size, RequestActor actor) {
+        collectionAccess.requireContribute(collectionId, actor);
+        if (page < 0 || size < 1 || size > 60 || (long) page * size > Integer.MAX_VALUE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        var result =
+                memoryRepository.deletedPage(
+                        collectionId, Instant.now(), PageRequest.of(page, size));
+        if (result.isEmpty())
+            return new DeletedMemoryPage(List.of(), page, size, result.getTotalElements(), false);
+        var ids = result.stream().map(Memory::getId).toList();
+        var memberships = externalAlbumIds(ids);
+        var assets =
+                assetRepository.findAllByMemoryIdInOrderByCreatedAtAscIdAsc(ids).stream()
+                        .collect(Collectors.groupingBy(MemoryAsset::getMemoryId));
+        var items =
+                result.stream()
+                        .map(
+                                memory ->
+                                        toDeletedResponse(
+                                                memory,
+                                                memberships.get(memory.getId()),
+                                                assets.getOrDefault(memory.getId(), List.of())))
+                        .toList();
+        return new DeletedMemoryPage(
+                items, page, size, result.getTotalElements(), result.hasNext());
+    }
+
+    public List<DeletedMemorySelection> deletedSelection(Long collectionId, RequestActor actor) {
+        collectionAccess.requireContribute(collectionId, actor);
+        return memoryRepository.deletedSelection(collectionId, Instant.now());
     }
 
     public List<DeletedMemoryResponse> listDeleted(Long collectionId, RequestActor actor) {
@@ -312,6 +379,8 @@ public class MemoryService {
                         memory ->
                                 toDeletedResponse(
                                         memory,
+                                        albums.externalIds(
+                                                memory.getCollectionId(), memory.getAlbumIds()),
                                         assetRepository.findAllByMemoryIdOrderByCreatedAtAsc(
                                                 memory.getId())))
                 .toList();
@@ -632,8 +701,16 @@ public class MemoryService {
 
     @Transactional
     public MemoryResponse restore(Long collectionId, Long memoryId, RequestActor actor) {
+        return restore(collectionId, memoryId, null, actor);
+    }
+
+    @Transactional
+    public MemoryResponse restore(
+            Long collectionId, Long memoryId, Instant expectedDeletedAt, RequestActor actor) {
         collectionAccess.requireContribute(collectionId, actor);
-        Memory memory = deletedMemoryInCollection(collectionId, memoryId);
+        // Visibility changes serialize on the collection before locking individual memories.
+        faces.lockCollection(collectionId);
+        Memory memory = lockDeletedMemory(collectionId, memoryId, expectedDeletedAt);
         if (!memory.getPurgeAt().isAfter(Instant.now())) {
             throw new DeletedMemoryExpiredException();
         }
@@ -648,15 +725,21 @@ public class MemoryService {
 
     @Transactional
     public void permanentlyDelete(Long collectionId, Long memoryId, RequestActor actor) {
+        permanentlyDelete(collectionId, memoryId, null, actor);
+    }
+
+    @Transactional
+    public void permanentlyDelete(
+            Long collectionId, Long memoryId, Instant expectedDeletedAt, RequestActor actor) {
         collectionAccess.requireContribute(collectionId, actor);
-        deletePermanently(deletedMemoryInCollection(collectionId, memoryId));
+        deletePermanently(lockDeletedMemory(collectionId, memoryId, expectedDeletedAt));
     }
 
     @Transactional
     public void purgeExpired(Long memoryId, Instant cleanupTime) {
         Memory memory =
                 memoryRepository
-                        .findByIdAndDeletedAtIsNotNull(memoryId)
+                        .findLockedByIdAndDeletedAtIsNotNull(memoryId)
                         .orElseThrow(MemoryNotFoundException::new);
         if (memory.getPurgeAt().isAfter(cleanupTime)) {
             return;
@@ -872,10 +955,11 @@ public class MemoryService {
         return result;
     }
 
-    private DeletedMemoryResponse toDeletedResponse(Memory memory, List<MemoryAsset> assets) {
+    private DeletedMemoryResponse toDeletedResponse(
+            Memory memory, List<Long> albumIds, List<MemoryAsset> assets) {
         return new DeletedMemoryResponse(
                 memory.getId(),
-                albums.externalIds(memory.getCollectionId(), memory.getAlbumIds()),
+                albumIds,
                 memory.getTitle(),
                 memory.getDescription(),
                 memory.getCreatedByEmail(),
@@ -906,13 +990,13 @@ public class MemoryService {
                 .orElseThrow(MemoryNotFoundException::new);
     }
 
-    private Memory deletedMemoryInCollection(Long collectionId, Long memoryId) {
+    private Memory lockDeletedMemory(Long collectionId, Long memoryId, Instant expectedDeletedAt) {
         Memory memory =
                 memoryRepository
-                        .findByIdAndDeletedAtIsNotNull(memoryId)
+                        .findLockedByCollectionIdAndIdAndDeletedAtIsNotNull(collectionId, memoryId)
                         .orElseThrow(MemoryNotFoundException::new);
-        if (!collectionId.equals(memory.getCollectionId())) {
-            throw new MemoryNotFoundException();
+        if (expectedDeletedAt != null && !expectedDeletedAt.equals(memory.getDeletedAt())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         return memory;
     }

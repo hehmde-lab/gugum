@@ -14,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "memories")
 public class Memory extends org.springframework.data.domain.AbstractAggregateRoot<Memory> {
     public record VisibilityChanged(long collectionId, long memoryId) {}

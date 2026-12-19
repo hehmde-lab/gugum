@@ -8,10 +8,12 @@ const filterNames = { ALL: 'Усі типи', IMAGE: 'Фото', VIDEO: 'Від�
 
 function MediaFilter({
   value,
+  dateFiltered,
   onChange,
   onSelectAll,
 }: {
   value: MediaTypeFilter;
+  dateFiltered: boolean;
   onChange: (value: MediaTypeFilter) => void;
   onSelectAll?: () => void;
 }) {
@@ -44,9 +46,11 @@ function MediaFilter({
       {onSelectAll && (
         <button role="menuitem" type="button" tabIndex={-1} onClick={onSelectAll}>
           <SelectAllIcon />
-          {value === 'ALL'
-            ? 'Вибрати всі спогади в альбомі'
-            : 'Вибрати весь альбом незалежно від фільтра'}
+          {dateFiltered
+            ? 'Вибрати всі типи медіа в альбомі за цей період'
+            : value === 'ALL'
+              ? 'Вибрати всі спогади в альбомі'
+              : 'Вибрати весь альбом незалежно від фільтра'}
         </button>
       )}
     </ShellMenu>
@@ -112,6 +116,7 @@ export function FeedTabs({
       {memoryView === 'ALL' && (
         <MediaFilter
           value={mediaTypeFilter}
+          dateFiltered={!!navigation.range}
           onChange={setMediaTypeFilter}
           onSelectAll={onSelectAll}
         />

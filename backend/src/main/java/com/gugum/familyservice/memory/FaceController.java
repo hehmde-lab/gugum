@@ -55,9 +55,17 @@ class FaceController {
             @RequestParam(defaultValue = "ALL") MemoryPreviewMediaType mediaType,
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "36") int size,
+            MemoryDates dates,
             Authentication auth) {
         return queries.photos(
-                collectionId, albumId, personId, mediaType, cursor, size, RequestActor.from(auth));
+                collectionId,
+                albumId,
+                personId,
+                mediaType,
+                cursor,
+                size,
+                dates.bounds(),
+                RequestActor.from(auth));
     }
 
     @GetMapping("/face-reviews")

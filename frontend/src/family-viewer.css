@@ -215,6 +215,11 @@ body:has(.memory-viewer-backdrop[open]) {
 .memory-viewer-copy p {
   margin: 7px 0 0;
 }
+.memory-viewer-copy .capture-date {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--caption);
+}
 .memory-viewer-caption :is(input, textarea) {
   display: block;
   padding: 0;

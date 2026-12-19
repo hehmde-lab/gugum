@@ -804,31 +804,54 @@ h2 {
 }
 .deleted-memory-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.85rem 1rem;
+  gap: 0.6rem;
+  padding: 0.65rem;
   border: 1px solid #ead7d9;
   border-radius: 0.9rem;
   background: linear-gradient(135deg, #fff9f7, #f8ecec);
 }
-.deleted-memory-toolbar p {
+.trash-progress {
+  position: sticky;
+  top: 0;
+  z-index: 4;
   margin: 0;
-  color: #765e68;
+  padding: 0.8rem;
+  background: #fff9f2;
+  font-weight: 700;
+}
+.trash-pages,
+.trash-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+.trash-pages span {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+.trash-pages button,
+.trash-options button {
+  min-height: 36px;
+  padding: 0.4rem 0.55rem;
+  font-size: 0.84rem;
+}
+.trash-pages button {
+  width: 38px;
+  font-size: 1rem;
 }
 .deleted-memory-selection {
+  flex-basis: 100%;
   display: flex;
   align-items: center;
   gap: 0.65rem;
 }
 .deleted-memory-selection > span {
-  display: grid;
-  width: 2rem;
-  height: 2rem;
-  place-items: center;
-  border-radius: 50%;
+  margin-right: auto;
   color: #7b3045;
-  background: #f4dfe2;
   font-weight: 800;
 }
 .deleted-memory-selection button,
@@ -985,13 +1008,22 @@ h2 {
     overscroll-behavior: contain;
   }
   .deleted-memory-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-items: stretch;
-    flex-direction: column;
   }
   .deleted-memory-selection {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     justify-content: stretch;
+  }
+  .deleted-memory-selection > span {
+    grid-column: 1/-1;
+  }
+  .trash-options button {
+    flex: 1;
+    padding-inline: 0.35rem;
+    font-size: 0.8rem;
   }
   .deleted-memory-selection button {
     min-width: 0;

@@ -125,15 +125,15 @@ A collection contains albums and memories. Each new memory needs an album ID. Th
 4. After checking access, the backend signs reads for the matching configured host. Links last 15 minutes by default. The gateway removes only `/signed-media/gugum` before Silo validates the signature. ZIP downloads stream through the backend.
 5. Deleting a memory hides it for seven days and retains its memberships. Contributors can restore it before expiry or permanently remove it. Hourly cleanup purges expired memories. Permanent deletion removes known objects before their metadata.
 
-During upload the backend samples up to 512 KiB from each end of the stream. It reads the capture time and camera make and model from JPEG EXIF, and creation time and duration from MP4 or MOV headers. It also reads dimensions for these formats, PNG and GIF. Missing or unreadable fields do not block the upload. The database omits GPS coordinates and device serial numbers. The original file retains its embedded metadata.
+During upload the backend samples up to 512 KiB from each end of the stream. For JPEG, PNG and WebP it looks for EXIF `DateTimeOriginal`, then `DateTimeDigitized`, with the corresponding offset. It also reads camera make and model from EXIF, creation time and duration from MP4 or MOV headers, and dimensions for JPEG, PNG, GIF and those video formats. Missing or unreadable fields do not block the upload. The database omits GPS coordinates and device serial numbers. The original file retains its embedded metadata.
 
-The memory API keeps `createdAt` as the addition time. Each memory created through the combined upload endpoint gets its optional `capturedAt` from its initial file. Later attachments retain their own metadata without changing the memory's position. The migration leaves existing files untouched and uses their addition dates for browsing.
+The memory API keeps `createdAt` as the addition time. Each memory created through the combined upload endpoint gets its optional `capturedAt` from its initial file. Later attachments retain their own metadata without changing the memory's position. Browsing, date filters and album selection use the capture date first. When it is unknown, they use the addition date. The viewer keeps the two dates separate.
 
-When EXIF includes an offset, the backend uses it to determine the capture instant. When the offset is missing, it treats the camera time as UTC for ordering and marks it with `captureTimeUnzoned`. The browser then displays the original clock time without converting it to the viewer's time zone.
+When EXIF includes an offset, the backend uses it to determine the capture instant. When the offset is missing, it treats the camera time as UTC for ordering and marks it with `captureTimeUnzoned`. The browser displays the original clock time and filters by the camera's calendar date. For other timestamps the date follows the viewer's time zone.
 
 The browser uploads up to two files at a time and retries transient failures with a short delay. Before resuming a batch or retrying an HTTP 403, the platform client confirms the same account, contribution rights and a matching CSRF token. It retries a forbidden operation only once.
 
-The platform backend checks the origin, CSRF token, gateway identity and permissions on each write. The client sends the expected account in `X-Gugum-Upload-Subject` when creating an album or upload draft, sending bytes, checking completion or moving a batch to trash. If supplied, this header must match the authenticated UID. Older clients can omit it.
+The platform backend checks the origin, CSRF token, gateway identity and permissions on each write. The client sends the expected account in `X-Gugum-Upload-Subject` when creating an album or upload draft, sending bytes, checking completion, moving a batch to trash or working in the trash dialog. If supplied, this header must match the authenticated UID. Older clients can omit it.
 
 Pause or resume a batch in the same dialog. The client reuses acknowledged IDs, skips completed files and lists rejected files separately. Closing the dialog or reloading the page discards this retry state.
 
@@ -145,7 +145,9 @@ The browser checks file sizes in batches of up to 100 before creating an album o
 
 The backend computes the authoritative digest as it streams each upload to Silo. PostgreSQL stores it on the ready asset. Lookups require contribution rights and only return active matches in the selected collection. The digest index allows intentional copies. Concurrent uploads can both pass the initial check, so Gugum checks again after upload and keeps both files.
 
-For earlier uploads, a background worker reads up to eight eligible originals sequentially per pass through the application's private storage client. The interval defaults to 30 seconds (`app.media.digest.interval-ms`). An interrupted claim expires after one hour. After three failed reads the worker skips that original. The browser warns about incomplete coverage while active originals lack a digest. Restored memories with missing digests become eligible again.
+For earlier uploads, a background worker reads up to eight eligible originals sequentially per pass through the application's private storage client. The interval defaults to 30 seconds (`app.media.digest.interval-ms`). An interrupted claim expires after one hour. After three failed reads the worker skips that original. The browser warns about incomplete coverage while active originals lack a digest. Restored memories with missing digests or unchecked photos become eligible again.
+
+The worker checks for missing creation dates while computing digests. For a photo already fingerprinted it reads only the first 512 KiB or less. The first ready attachment supplies a missing memory date. Existing dates are preserved. The worker marks undated files as checked so they stay out of later scans. Older photos can change position in the feed as the worker finds their dates.
 
 ## API overview
 
@@ -168,8 +170,12 @@ Paths below are relative to `/api` locally or `/gugum/api` through the gateway. 
 | `M/assets`, `M/assets/{assetId}` | POST to initiate. Append `/upload` for PUT, `/complete` for POST and `/download-url` for GET. |
 | `C/memories/download-archive` | POST selected memory IDs for a ZIP |
 | `C/memories/trash` | Contributors POST `memoryIds` in [batches of up to 100](frontend/src/features/memories/trash/trashApi.ts). Each batch moves the selected memories to trash in one transaction. Retrying a batch preserves existing deletion dates and recovery deadlines. |
-| `C/memories/deleted` | GET deleted entries, POST `/{memoryId}/restore` or DELETE `/{memoryId}` under this path |
+| `C/memories/deleted?page=0&size=24` | GET a page of recoverable memories, most recently deleted first. Pages start at zero and hold up to 60 memories. |
+| `C/memories/deleted/selection` | GET the ID and deletion timestamp of each recoverable memory in this collection when selecting across pages |
+| `C/memories/deleted/{memoryId}` | POST `/restore` under this path to restore, or DELETE this path to remove permanently. Both actions send the selected entry's exact `deletedAt` as `expectedDeletedAt`. A changed timestamp returns HTTP 409. |
 | `C/people`, `C/face-tags`, `C/face-reviews`, `C/faces/{faceId}/decision` | [Find people and animals, name groups and correct matches](docs/face-recognition.md#api) |
+
+The latest, preview and album selection endpoints accept optional `from` and `to` dates in `YYYY-MM-DD` format. Both dates are inclusive. Supply the browser's IANA time zone in `zone` or omit it for UTC.
 
 ## Configuration
 

@@ -292,6 +292,7 @@ order by case d.category when 'person' then 0 when 'animal' then 1 when 'both' t
             MemoryPreviewMediaType type,
             String cursor,
             int size,
+            MemoryDates.Bounds dates,
             RequestActor actor) {
         var state = access.read(id, actor);
         if (type == MemoryPreviewMediaType.VIDEO
@@ -300,6 +301,7 @@ order by case d.category when 'person' then 0 when 'animal' then 1 when 'both' t
                 || (person.startsWith("category:")
                         && !CATEGORY_LABELS.containsKey(person.substring("category:".length()))))
             throw new InvalidFaceRequest();
-        return feed.load(id, internalAlbum(id, album), person, state.revision(), cursor, size);
+        return feed.load(
+                id, internalAlbum(id, album), person, state.revision(), cursor, size, dates);
     }
 }

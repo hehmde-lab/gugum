@@ -10,11 +10,34 @@ import { MemoryList } from './MemoryList';
 import { MemoryGrid } from './MemoryGrid';
 import { FeedActions } from './FeedActions';
 import { FeedTabs } from './FeedTabs';
+import { DateFilter } from './DateFilter';
 
-function emptyMessage(filter: Navigation['mediaTypeFilter'], album?: number) {
+function gridKey({
+  selectedCollectionId,
+  selectedAlbumId,
+  mediaTypeFilter,
+  people,
+  range,
+}: Navigation) {
+  return JSON.stringify([
+    selectedCollectionId,
+    selectedAlbumId,
+    mediaTypeFilter,
+    people.active?.id,
+    range,
+  ]);
+}
+
+function emptyMessage(
+  { memoryView, mediaTypeFilter, selectedAlbumId, range }: Navigation,
+  choosing: boolean,
+) {
+  if (choosing) return 'В альбомі ще немає готових фото чи відео для обкладинки.';
+  if (range) return 'За цей період спогадів немає.';
+  const filter = memoryView === 'LATEST' ? 'ALL' : mediaTypeFilter;
   if (filter === 'IMAGE') return 'За цим фільтром фото немає.';
   if (filter === 'VIDEO') return 'За цим фільтром відео немає.';
-  return album === undefined
+  return selectedAlbumId === undefined
     ? 'У колекції ще немає спогадів.'
     : 'У вибраному альбомі ще немає спогадів.';
 }
@@ -46,7 +69,7 @@ export function MemoryFeed({
   onUpload: () => void;
   onOpenTrash: () => void;
 }) {
-  const { selectedAlbumId, selectedCollectionId, memoryView, mediaTypeFilter } = navigation;
+  const { selectedAlbumId, memoryView, mediaTypeFilter } = navigation;
   const person = navigation.people.active;
   const { latestMemories, previewItems, error } = cache;
   const {
@@ -106,12 +129,16 @@ export function MemoryFeed({
           refreshing={loadingPreview}
         />
       )}
+      {!choosing && (
+        <DateFilter key={selected.id} value={navigation.range} onChange={navigation.setRange} />
+      )}
       {!latest && !person && !choosing && (
         <FeedActions
           selection={selection}
           canContribute={selected.canContribute}
           album={albumName}
           filtered={filtered}
+          dateFiltered={!!navigation.range}
           onOpen={openSelected}
         />
       )}
@@ -140,18 +167,12 @@ export function MemoryFeed({
             Завантажуємо спогади…
           </p>
         ) : unavailable || (latest ? latestMemories.length : items.length) === 0 ? (
-          !error && (
-            <p className="empty-state">
-              {choosing
-                ? 'В альбомі ще немає готових фото чи відео для обкладинки.'
-                : emptyMessage(latest ? 'ALL' : mediaTypeFilter, selectedAlbumId)}
-            </p>
-          )
+          !error && <p className="empty-state">{emptyMessage(navigation, choosing)}</p>
         ) : latest ? (
           <MemoryList memories={latestMemories} {...actions} />
         ) : (
           <MemoryGrid
-            key={`${selectedCollectionId}-${selectedAlbumId ?? 'all'}-${mediaTypeFilter}-${person?.id}`}
+            key={gridKey(navigation)}
             items={items}
             {...actions}
             selectedMemoryIds={selectedMemoryIds}

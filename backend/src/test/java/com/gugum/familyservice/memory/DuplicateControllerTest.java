@@ -101,6 +101,17 @@ class DuplicateControllerTest {
     }
 
     @Test
+    void duplicateCardsUseTheSameCameraDayAsTheViewer() throws Exception {
+        byte[] bytes = UploadSampleTest.jpeg("2012:02:29 23:30:00", "      ");
+        var draft = upload(1L, bytes);
+        postJson(1, "matches", new MatchRequest(List.of(file("copy", bytes)), 0))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matches[0].assetId").value(draft.assetId()))
+                .andExpect(jsonPath("$.matches[0].capturedAt").value("2012-02-29T23:30:00Z"))
+                .andExpect(jsonPath("$.matches[0].captureTimeUnzoned").value(true));
+    }
+
+    @Test
     void checksAllBytesAndBothUploadPathsWithoutDisclosingDigests() throws Exception {
         byte[] bytes = new byte[2_000_000];
         var original = upload(1L, bytes);

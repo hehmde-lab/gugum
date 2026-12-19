@@ -12,6 +12,7 @@ export function useSelection(
     memoryView,
     mediaTypeFilter,
     people,
+    range,
   }: Navigation,
   { previewItems, error }: BrowseCache,
   { loadAlbums }: ReturnType<typeof useAlbums>,
@@ -37,6 +38,7 @@ export function useSelection(
     mediaTypeFilter,
     memoryView,
     people.active?.id,
+    range,
   ]);
   useEffect(() => {
     if (error && !previewItems.length) clearSelection();
@@ -73,6 +75,7 @@ export function useSelection(
         selected.id,
         selectedAlbumId,
         request.signal,
+        range,
       );
       if (!request.signal.aborted) setSelectedMemoryIds(new Set(ids));
     } catch (reason) {

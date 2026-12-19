@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { api, Collection, Session, User } from '../../api';
+import { api, Collection, DateRange, Session, User } from '../../api';
 import { MemoryView, MediaTypeFilter, SavedNavigation } from '../../shared/navigation';
 import { usePeople } from './people/usePeople';
 import { BrowseCache, desktopAlbumsPerPage, isAccessFailure } from './useBrowseCache';
@@ -40,6 +40,7 @@ export function useCollectionNavigation(
     initialNavigation?.mediaTypeFilter ?? 'ALL',
   );
   const [users, setUsers] = useState<User[]>([]);
+  const [range, setRange] = useState<DateRange>();
   const [usersStale, setUsersStale] = useState(false);
   const userRequest = useRef<symbol>();
   const loadUsers = useCallback(async () => {
@@ -104,6 +105,7 @@ export function useCollectionNavigation(
     previousCollectionId.current = selectedCollectionId;
     setSelectedAlbumId(undefined);
     setMediaTypeFilter('ALL');
+    setRange(undefined);
     setAlbumPage(0);
     setMemoryView('LATEST');
   }, [selectedCollectionId]);
@@ -143,6 +145,7 @@ export function useCollectionNavigation(
     selectedAlbumId,
     showSavedMemories: (albumId: number) => {
       people.clear();
+      setRange(undefined);
       setMediaTypeFilter('ALL');
       setSelectedAlbumId((current) => (current === undefined ? undefined : albumId));
     },
@@ -156,6 +159,8 @@ export function useCollectionNavigation(
       setMemoryView(next);
     },
     people,
+    range,
+    setRange,
     mediaTypeFilter: people.active ? ('IMAGE' as const) : mediaTypeFilter,
     setMediaTypeFilter: (next: MediaTypeFilter) => {
       if (next !== 'IMAGE') people.clear();

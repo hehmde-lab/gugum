@@ -92,7 +92,8 @@ function ReviewRow({
             >
               {group.matches.map((m, i) => (
                 <option key={m.assetId} value={m.assetId}>
-                  {i + 1}. {m.title} · {formatCardDate(m.createdAt)}
+                  {i + 1}. {m.title} ·{' '}
+                  {formatCardDate(m.capturedAt ?? m.createdAt, m.captureTimeUnzoned)}
                 </option>
               ))}
             </select>

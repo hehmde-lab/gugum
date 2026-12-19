@@ -3,6 +3,7 @@ import {
   AlbumSummary,
   AlbumSummaryPage,
   ApiError,
+  DateRange,
   Memory,
   MemoryPreviewChunk,
   MemoryPreviewItem,
@@ -11,6 +12,7 @@ import { MediaTypeFilter } from '../../shared/navigation';
 
 export const desktopAlbumsPerPage = 4;
 export type FeedContext = {
+  range?: DateRange;
   collectionId: number;
   albumId?: number;
   mediaType: MediaTypeFilter;

@@ -69,8 +69,10 @@ public class MemoryController {
     public List<MemoryResponse> latestMemories(
             @PathVariable Long collectionId,
             @RequestParam(required = false) Long albumId,
+            MemoryDates dates,
             Authentication authentication) {
-        return memoryService.latest(collectionId, albumId, RequestActor.from(authentication));
+        return memoryService.latest(
+                collectionId, albumId, dates.bounds(), RequestActor.from(authentication));
     }
 
     @GetMapping("/{memoryId}")
@@ -90,31 +92,60 @@ public class MemoryController {
             @RequestParam(defaultValue = "ALL") MemoryPreviewMediaType mediaType,
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "36") int size,
+            MemoryDates dates,
             Authentication authentication) {
         return memoryService.previews(
-                collectionId, albumId, mediaType, cursor, size, RequestActor.from(authentication));
+                collectionId,
+                albumId,
+                mediaType,
+                cursor,
+                size,
+                dates.bounds(),
+                RequestActor.from(authentication));
     }
 
     @GetMapping("/selection")
     public List<Long> albumMemorySelection(
             @PathVariable Long collectionId,
             @RequestParam(required = false) Long albumId,
+            MemoryDates dates,
             Authentication authentication) {
-        return memoryService.selectionIds(collectionId, albumId, RequestActor.from(authentication));
+        return memoryService.selectionIds(
+                collectionId, albumId, dates.bounds(), RequestActor.from(authentication));
     }
 
-    @GetMapping("/deleted")
+    @GetMapping(
+            value = "/deleted",
+            params = {"!page", "!size"})
     public List<DeletedMemoryResponse> listDeletedMemories(
             @PathVariable Long collectionId, Authentication authentication) {
         return memoryService.listDeleted(collectionId, RequestActor.from(authentication));
+    }
+
+    @GetMapping("/deleted")
+    public DeletedMemoryPage deletedPage(
+            @PathVariable Long collectionId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "24") int size,
+            Authentication authentication) {
+        return memoryService.deletedPage(
+                collectionId, page, size, RequestActor.from(authentication));
+    }
+
+    @GetMapping("/deleted/selection")
+    public List<DeletedMemorySelection> deletedSelection(
+            @PathVariable Long collectionId, Authentication authentication) {
+        return memoryService.deletedSelection(collectionId, RequestActor.from(authentication));
     }
 
     @PostMapping("/deleted/{memoryId}/restore")
     public MemoryResponse restoreMemory(
             @PathVariable Long collectionId,
             @PathVariable Long memoryId,
+            @RequestParam(required = false) Instant expectedDeletedAt,
             Authentication authentication) {
-        return memoryService.restore(collectionId, memoryId, RequestActor.from(authentication));
+        return memoryService.restore(
+                collectionId, memoryId, expectedDeletedAt, RequestActor.from(authentication));
     }
 
     @DeleteMapping("/deleted/{memoryId}")
@@ -122,8 +153,10 @@ public class MemoryController {
     public void permanentlyDeleteMemory(
             @PathVariable Long collectionId,
             @PathVariable Long memoryId,
+            @RequestParam(required = false) Instant expectedDeletedAt,
             Authentication authentication) {
-        memoryService.permanentlyDelete(collectionId, memoryId, RequestActor.from(authentication));
+        memoryService.permanentlyDelete(
+                collectionId, memoryId, expectedDeletedAt, RequestActor.from(authentication));
     }
 
     @PatchMapping("/{memoryId}")
@@ -289,6 +322,11 @@ record MemoryResponse(
         Instant capturedAt,
         boolean captureTimeUnzoned,
         List<MemoryAssetResponse> assets) {}
+
+record DeletedMemorySelection(Long id, Instant deletedAt) {}
+
+record DeletedMemoryPage(
+        List<DeletedMemoryResponse> items, int page, int size, long totalItems, boolean hasMore) {}
 
 record DeletedMemoryResponse(
         Long id,

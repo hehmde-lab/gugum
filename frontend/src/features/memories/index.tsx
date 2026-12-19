@@ -60,15 +60,7 @@ export function Workspace({
   useLayoutEffect(() => () => pendingUpload.current?.abort(), [scope, activeDialog]);
   const { error, setError, handleRequestError, clearCaches, previewItems, albumSummaryPage } =
     cache;
-  const feed = useMemoryFeed(
-    cache,
-    session,
-    selectedCollectionId,
-    selectedAlbumId,
-    mediaTypeFilter,
-    people.active?.id,
-    people.active ? people.revision : undefined,
-  );
+  const feed = useMemoryFeed(cache, session, navigation);
   const { loadMemories, removeMemoriesFromFeeds } = feed;
 
   const albumData = useAlbums(cache, session, selectedCollectionId, albumPage);
@@ -80,6 +72,7 @@ export function Workspace({
     mediaTypeFilter,
     cache,
     people.active?.id,
+    navigation.range,
   );
   function replaceMemoryInFeeds(updated: Memory) {
     feed.replaceMemoryInFeeds(updated);
@@ -237,14 +230,19 @@ export function Workspace({
         bulkAlbumOperation={bulkAlbumOperation}
         setBulkAlbumOperation={setBulkAlbumOperation}
       />
-      <TrashDialogs
-        key={`trash-${scope}`}
-        {...dialogProps}
-        adjustAlbumCounts={adjustAlbumCounts}
-        revalidateVisibleData={revalidateVisibleData}
-        loadAlbumSummaries={loadAlbumSummaries}
-        albumPage={albumPage}
-      />
+      {activeDialog === 'DELETED_MEMORIES' && selected?.canContribute && (
+        <TrashDialogs
+          key={`trash-${scope}`}
+          {...dialogProps}
+          collectionId={selected.id}
+          revalidateVisibleData={(id) => {
+            cache.feedCache.current.clear();
+            viewer.clearAlbumPositions();
+            revalidateVisibleData(id);
+          }}
+          adjustAlbumCounts={adjustAlbumCounts}
+        />
+      )}
       <FocusedMemory
         viewer={viewer}
         people={people}

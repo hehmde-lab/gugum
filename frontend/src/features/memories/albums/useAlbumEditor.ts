@@ -69,6 +69,7 @@ export function useAlbumEditor(
     if (next === 'cover') {
       clearSelection();
       navigation.setMediaTypeFilter('ALL');
+      navigation.setRange(undefined);
       navigation.setMemoryView('ALL');
     }
   }

@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 import com.gugum.familyservice.media.MediaStorage;
+import jakarta.persistence.EntityManager;
 import java.io.ByteArrayInputStream;
 import java.security.MessageDigest;
+import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(
         properties =
@@ -21,13 +24,16 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class DigestBackfillTest {
     @Autowired JdbcTemplate db;
+    @Autowired TransactionTemplate transactions;
+    @Autowired MemoryRepository memories;
+    @Autowired EntityManager entities;
 
     private final MediaStorage storage = mock(MediaStorage.class);
     private DigestBackfill backfill;
 
     @BeforeEach
     void setup() {
-        backfill = new DigestBackfill(db, storage);
+        backfill = new DigestBackfill(db, storage, transactions, entities);
         db.update(
                 """
                 insert into memories (id,collection_id,title,created_by_role) values
@@ -42,6 +48,67 @@ class DigestBackfillTest {
                 ('hidden',50602,'hidden','old.jpg','image/jpeg',3,'READY'),
                 ('pending',50601,'pending','new.jpg','image/jpeg',3,'PENDING_UPLOAD')
                 """);
+    }
+
+    @Test
+    void recoversCaptureDateWithOrWithoutAnExistingDigest() {
+        var jpeg = UploadSampleTest.jpeg("2018:05:02 09:08:07", "      ");
+        db.update(
+                "update memory_assets set expected_size_bytes = ? where status = 'READY'",
+                jpeg.length);
+        db.update("update memory_assets set sha256 = ? where id = 'hidden'", new byte[32]);
+        when(storage.open(anyString())).thenAnswer(call -> new ByteArrayInputStream(jpeg));
+        backfill.processBatch();
+        verify(storage, never()).open("hidden");
+        db.update("update memories set deleted_at = null where id = 50602");
+        backfill.processBatch();
+        backfill.processBatch();
+        verify(storage).open("original");
+        verify(storage).open("hidden");
+        verifyNoMoreInteractions(storage);
+        assertThat(digest("hidden")).isEqualTo(new byte[32]);
+        entities.flush();
+        entities.clear();
+        var expected = Instant.parse("2018-05-02T09:08:07Z");
+        for (long id : new long[] {50601, 50602}) {
+            var memory = memories.findById(id).orElseThrow();
+            assertThat(memory.getCapturedAt()).isEqualTo(expected);
+            assertThat(memory.getCaptureTimeUnzoned()).isTrue();
+        }
+        for (String id : new String[] {"legacy", "hidden"}) {
+            var metadata = entities.find(MemoryAsset.class, id).getMetadata();
+            assertThat(metadata.capturedAt()).isEqualTo(expected);
+            assertThat(metadata.captureTimeUnzoned()).isTrue();
+        }
+    }
+
+    @Test
+    void boundedHeaderScanLeavesAnUndatedOriginalInPlaceWhenAnotherAttachmentHasADate() {
+        byte[] jpeg = UploadSampleTest.jpeg("2019:12:31 22:33:44", "+01:00");
+        db.update(
+                """
+            update memory_assets set sha256 = ?, expected_size_bytes = ?, created_at = timestamp '2018-01-01 00:00:00'
+            where id = 'legacy'
+            """,
+                new byte[32],
+                6_000_000);
+        db.update(
+                "update memory_assets set status = 'READY', expected_size_bytes = ? where id = 'pending'",
+                jpeg.length);
+        var input = new ByteArrayInputStream(new byte[UploadSample.WINDOW * 2]);
+        when(storage.open("original")).thenReturn(input);
+        when(storage.open("pending")).thenReturn(new ByteArrayInputStream(jpeg));
+        backfill.processBatch();
+        backfill.processBatch();
+        verify(storage).open("original");
+        verify(storage).open("pending");
+        verifyNoMoreInteractions(storage);
+        assertThat(input.available()).isEqualTo(UploadSample.WINDOW);
+        entities.flush();
+        entities.clear();
+        assertThat(memories.findById(50601L).orElseThrow().getCapturedAt()).isNull();
+        assertThat(entities.find(MemoryAsset.class, "pending").getMetadata().capturedAt())
+                .isEqualTo(Instant.parse("2019-12-31T21:33:44Z"));
     }
 
     @Test
@@ -109,7 +176,7 @@ class DigestBackfillTest {
         when(storage.open("original"))
                 .thenAnswer(
                         call -> {
-                            new DigestBackfill(db, storage).processBatch();
+                            new DigestBackfill(db, storage, transactions, entities).processBatch();
                             db.update(
                                     "update memory_assets set object_key = 'changed' where id = 'legacy'");
                             return new ByteArrayInputStream(new byte[3]);

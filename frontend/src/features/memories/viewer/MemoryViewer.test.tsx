@@ -60,6 +60,13 @@ it('retains the camera clock when there is no time zone', () => {
   expect(time?.textContent).toMatch(/2020.*23:30/);
 });
 
+it('uses a known memory creation date for a single photo without its own date', () => {
+  const capturedAt = '2016-02-29T23:00:00Z';
+  render(<MemoryViewer {...viewerProps()} memory={{ ...first, capturedAt }} />);
+  expect(screen.getByText(/^Створено/).querySelector('time')?.dateTime).toBe(capturedAt);
+  expect(screen.getByText(/^Додано/).querySelector('time')?.dateTime).toBe(first.createdAt);
+});
+
 it('shows both dates and only the selected file’s metadata', () => {
   const capturedAt = '2014-07-01T12:00:00Z';
   const photo = {
@@ -85,6 +92,7 @@ it('shows both dates and only the selected file’s metadata', () => {
   expect(screen.getByText('4000 × 3000 пікс. · Canon EOS')).toBeTruthy();
   rerender(<MemoryViewer {...props} selectedAssetId={video.id} />);
   expect(screen.queryByText(/^Створено/)).toBeNull();
+  expect(screen.getByText('Дата створення невідома')).toBeTruthy();
   expect(screen.queryByText(/Canon/)).toBeNull();
   expect(screen.getByText('Тривалість 1:02:03')).toBeTruthy();
   expect(screen.getByText(/^Додано/).querySelector('time')?.dateTime).toBe(first.createdAt);

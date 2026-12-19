@@ -6,6 +6,7 @@ import { MemoryTouchDrag } from '../albums/useAlbumDrop';
 import { MediaTypeIndicator, VideoPlayOverlay } from '../MediaLabels';
 import { DownloadIcon, DeleteIcon } from '../icons';
 import { previewAsset, browseUrl, previewPlaceholder } from '../previews';
+import { capture } from '../capture';
 
 // Preload a transparent pixel so the browser never needs to snapshot the card behind the plane.
 const transparentDragImage = new Image(1, 1);
@@ -42,11 +43,14 @@ export function MemoryPreview({
   const displayedAsset = asset ?? previewAsset(memory);
   const accountName = useAccountName();
   const creator = accountName(memory.createdByEmail);
-  const memoryDate = memory.capturedAt ?? memory.createdAt;
-  const unzoned = Boolean(memory.capturedAt && memory.captureTimeUnzoned);
+  const { capturedAt, unzoned } = capture(memory);
+  const memoryDate = capturedAt ?? memory.createdAt;
+  const source = capturedAt ? 'Створено' : 'Додано';
+  const formatted = formatCardDate(memoryDate, unzoned);
   const date = (
-    <time dateTime={captureDateTime(memoryDate, unzoned)}>
-      {formatCardDate(memoryDate, unzoned)}
+    <time dateTime={captureDateTime(memoryDate, unzoned)} title={source + ' ' + formatted}>
+      {latest && source + ' '}
+      {formatted}
     </time>
   );
   const readyForPreview = displayedAsset?.status === 'READY' && browseUrl(displayedAsset);

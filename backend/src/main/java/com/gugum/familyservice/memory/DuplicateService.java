@@ -5,6 +5,7 @@ import com.gugum.familyservice.album.AlbumService;
 import com.gugum.familyservice.collection.CollectionAccessService;
 import com.gugum.familyservice.collection.RequestActor;
 import com.gugum.familyservice.media.MediaStorage;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -29,8 +30,8 @@ class DuplicateService {
     private static final String SIZE = "coalesce(a.uploaded_size_bytes,a.expected_size_bytes)";
     private static final String MATCHES =
             """
-            select files.file_id, memory.id, a.id, memory.title, memory.created_at, memory.captured_at,
-                   memory.capture_time_unzoned,
+            select files.file_id, memory.id, a.id, memory.title, memory.created_at at time zone 'UTC',
+                   memory.captured_at at time zone 'UTC', memory.capture_time_unzoned,
                    (select count(*) from memory_assets s where s.memory_id=memory.id and s.status='READY'),
                    case when a.preview_status='READY' then a.preview_small_object_key end
             from {source} files(file_id,size_bytes,sha256)
@@ -131,14 +132,14 @@ class DuplicateService {
                         params,
                         (row, index) -> {
                             long memoryId = row.getLong(2);
-                            var timestamp = row.getTimestamp(6);
+                            var timestamp = row.getObject(6, OffsetDateTime.class);
                             String key = row.getString(9);
                             return new DuplicateMatch(
                                     row.getString(1),
                                     memoryId,
                                     row.getString(3),
                                     row.getString(4),
-                                    row.getTimestamp(5).toInstant(),
+                                    row.getObject(5, OffsetDateTime.class).toInstant(),
                                     timestamp == null ? null : timestamp.toInstant(),
                                     row.getBoolean(7),
                                     memberships.computeIfAbsent(memoryId, id -> new ArrayList<>()),

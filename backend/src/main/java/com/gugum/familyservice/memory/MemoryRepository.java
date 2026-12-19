@@ -2,8 +2,11 @@ package com.gugum.familyservice.memory;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.time.temporal.TemporalAccessor;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -11,6 +14,18 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface MemoryRepository extends JpaRepository<Memory, Long> {
+    String DATE_FILTER =
+            """
+              and (:#{#dates.start == null} = true or
+                   case when memory.capture_time_unzoned and memory.captured_at is not null
+                        then memory.captured_at >= :#{#dates.wallStart}
+                        else coalesce(memory.captured_at, memory.created_at) >= :#{#dates.start} end)
+              and (:#{#dates.end == null} = true or
+                   case when memory.capture_time_unzoned and memory.captured_at is not null
+                        then memory.captured_at < :#{#dates.wallEnd}
+                        else coalesce(memory.captured_at, memory.created_at) < :#{#dates.end} end)
+            """;
+
     // Existing memories may have pending attachments. Only an initial upload is unpublished.
     String BROWSEABLE_MEMORY =
             " and not exists (select 1 from memory_assets asset where asset.memory_id = memory.id"
@@ -35,6 +50,28 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
     List<Memory> findActiveByCollectionOrderByMemoryDate(@Param("collectionId") Long collectionId);
 
     List<Memory> findAllByCollectionIdAndDeletedAtIsNotNullOrderByDeletedAtDesc(Long collectionId);
+
+    String RECOVERABLE =
+            """
+            from Memory m where m.collectionId = :collectionId and m.deletedAt is not null
+            and m.purgeAt > :now order by m.deletedAt desc, m.id desc
+            """;
+
+    @Query("select m " + RECOVERABLE)
+    Page<Memory> deletedPage(
+            @Param("collectionId") Long collectionId, @Param("now") Instant now, Pageable pageable);
+
+    @Query(
+            "select new com.gugum.familyservice.memory.DeletedMemorySelection(m.id, m.deletedAt) "
+                    + RECOVERABLE)
+    List<DeletedMemorySelection> deletedSelection(
+            @Param("collectionId") Long collectionId, @Param("now") Instant now);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Memory> findLockedByCollectionIdAndIdAndDeletedAtIsNotNull(Long collectionId, Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Memory> findLockedByIdAndDeletedAtIsNotNull(Long id);
 
     @Query(
             value =
@@ -97,10 +134,12 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             value =
                     """
             select item.memory_id as "memoryId", item.title as title, item.description as description,
-                   item.created_by_email as "createdByEmail", item.created_at as "createdAt", item.captured_at as "capturedAt",
+                   item.created_by_email as "createdByEmail", item.created_at at time zone 'UTC' as "createdUtc",
+                   item.captured_at at time zone 'UTC' as "capturedUtc",
                    item.capture_time_unzoned as "captureTimeUnzoned",
                    item.asset_id as "assetId", item.filename as filename, item.content_type as "contentType",
-                   item.size_bytes as "sizeBytes", item.asset_created_at as "assetCreatedAt", item.preview_object_key as "previewObjectKey",
+                   item.size_bytes as "sizeBytes", item.asset_created_at at time zone 'UTC' as "assetCreatedUtc",
+                   item.preview_object_key as "previewObjectKey",
                    item.preview_status as "previewStatus"
             from (
                 select memory.id as memory_id, memory.title, memory.content as description,
@@ -115,6 +154,9 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                   and (cast(:albumId as bigint) is null or exists (select 1 from memory_albums membership
                                                    where membership.memory_id = memory.id and membership.album_id = :albumId))
                   and (cast(:mediaPrefix as varchar) is null or asset.content_type like concat(:mediaPrefix, '%'))
+            """
+                            + DATE_FILTER
+                            + """
                 union all
                 select memory.id as memory_id, memory.title, memory.content as description,
                        memory.created_by_email, memory.created_at, memory.captured_at, memory.capture_time_unzoned,
@@ -128,6 +170,7 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                                                    where membership.memory_id = memory.id and membership.album_id = :albumId))
             """
                             + TEXT_PREVIEW
+                            + DATE_FILTER
                             + """
             ) item
             where :hasCursor = false
@@ -142,6 +185,7 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             nativeQuery = true)
     List<MemoryPreviewProjection> findPreviewItems(
             @Param("collectionId") Long collectionId,
+            @Param("dates") MemoryDates.Bounds dates,
             @Param("albumId") Long albumId,
             @Param("mediaPrefix") String mediaPrefix,
             @Param("hasCursor") boolean hasCursor,
@@ -155,7 +199,8 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             value =
                     """
             select memory.id as "memoryId", memory.title as title, memory.content as description,
-                   memory.created_by_email as "createdByEmail", memory.created_at as "createdAt", memory.captured_at as "capturedAt",
+                   memory.created_by_email as "createdByEmail", memory.created_at at time zone 'UTC' as "createdUtc",
+                   memory.captured_at at time zone 'UTC' as "capturedUtc",
                    memory.capture_time_unzoned as "captureTimeUnzoned"
             from memories memory
             where memory.collection_id = :collectionId and memory.deleted_at is null
@@ -163,13 +208,16 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                                                where membership.memory_id = memory.id and membership.album_id = :albumId))
             """
                             + BROWSEABLE_MEMORY
+                            + DATE_FILTER
                             + """
             order by coalesce(memory.captured_at, memory.created_at) desc, memory.id desc
             limit 5
             """,
             nativeQuery = true)
     List<MemoryLatestProjection> findLatestPreviewItems(
-            @Param("collectionId") Long collectionId, @Param("albumId") Long albumId);
+            @Param("collectionId") Long collectionId,
+            @Param("albumId") Long albumId,
+            @Param("dates") MemoryDates.Bounds dates);
 
     @Query(
             value =
@@ -179,10 +227,12 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
               and (cast(:albumId as bigint) is null or exists (select 1 from memory_albums membership
                                                where membership.memory_id = memory.id and membership.album_id = :albumId))
               and (cast(:mediaPrefix as varchar) is null or asset.content_type like concat(:mediaPrefix, '%'))
-            """,
+            """
+                            + DATE_FILTER,
             nativeQuery = true)
     long countReadyPreviewItems(
             @Param("collectionId") Long collectionId,
+            @Param("dates") MemoryDates.Bounds dates,
             @Param("albumId") Long albumId,
             @Param("mediaPrefix") String mediaPrefix);
 
@@ -194,10 +244,12 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
               and (cast(:albumId as bigint) is null or exists (select 1 from memory_albums membership
                                                where membership.memory_id = memory.id and membership.album_id = :albumId))
             """
-                            + TEXT_PREVIEW,
+                            + TEXT_PREVIEW
+                            + DATE_FILTER,
             nativeQuery = true)
     long countTextOnlyPreviewItems(
             @Param("collectionId") Long collectionId,
+            @Param("dates") MemoryDates.Bounds dates,
             @Param("albumId") Long albumId,
             @Param("mediaPrefix") String mediaPrefix);
 
@@ -206,30 +258,20 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                     """
             select memory.id
             from memories memory
-            join memory_albums membership on membership.memory_id = memory.id
-            where memory.collection_id = :collectionId and memory.deleted_at is null and membership.album_id = :albumId
-            """
-                            + BROWSEABLE_MEMORY
-                            + """
-            order by coalesce(memory.captured_at, memory.created_at) desc, memory.id desc
-            """,
-            nativeQuery = true)
-    List<Long> findActiveIdsByCollectionAndAlbum(
-            @Param("collectionId") Long collectionId, @Param("albumId") Long albumId);
-
-    @Query(
-            value =
-                    """
-            select memory.id
-            from memories memory
             where memory.collection_id = :collectionId and memory.deleted_at is null
+              and (cast(:albumId as bigint) is null or exists (select 1 from memory_albums membership
+                                               where membership.memory_id = memory.id and membership.album_id = :albumId))
             """
                             + BROWSEABLE_MEMORY
+                            + DATE_FILTER
                             + """
             order by coalesce(memory.captured_at, memory.created_at) desc, memory.id desc
             """,
             nativeQuery = true)
-    List<Long> findActiveIdsByCollection(@Param("collectionId") Long collectionId);
+    List<Long> findActiveIdsByCollection(
+            @Param("collectionId") Long collectionId,
+            @Param("albumId") Long albumId,
+            @Param("dates") MemoryDates.Bounds dates);
 
     @Query(
             value =
@@ -252,28 +294,24 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
 
         String getCreatedByEmail();
 
-        Instant getCreatedAt();
+        // PostgreSQL projects timestamp with time zone as Instant, H2 as OffsetDateTime.
+        TemporalAccessor getCreatedUtc();
 
-        Instant getCapturedAt();
+        TemporalAccessor getCapturedUtc();
+
+        default Instant getCreatedAt() {
+            return Instant.from(getCreatedUtc());
+        }
+
+        default Instant getCapturedAt() {
+            var captured = getCapturedUtc();
+            return captured == null ? null : Instant.from(captured);
+        }
 
         Boolean getCaptureTimeUnzoned();
     }
 
-    interface MemoryPreviewProjection {
-        Long getMemoryId();
-
-        String getTitle();
-
-        String getDescription();
-
-        String getCreatedByEmail();
-
-        Instant getCreatedAt();
-
-        Instant getCapturedAt();
-
-        Boolean getCaptureTimeUnzoned();
-
+    interface MemoryPreviewProjection extends MemoryLatestProjection {
         String getAssetId();
 
         String getFilename();
@@ -282,7 +320,11 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
 
         Long getSizeBytes();
 
-        Instant getAssetCreatedAt();
+        TemporalAccessor getAssetCreatedUtc();
+
+        default Instant getAssetCreatedAt() {
+            return Instant.from(getAssetCreatedUtc());
+        }
 
         String getPreviewObjectKey();
 

@@ -206,6 +206,7 @@ it.each([
     collection.id,
     undefined,
     expect.any(AbortSignal),
+    undefined,
   );
 });
 
@@ -455,17 +456,183 @@ it('ignores an upload opener that resolves after losing access to the collection
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+const deletedAt = '2026-04-01T12:00:00.123456Z';
+const trashed = (id: number) => ({ id, deletedAt });
+
+function trashPage(page: number, totalItems: number) {
+  const items = Array.from(
+    { length: Math.min(24, Math.max(0, totalItems - page * 24)) },
+    (_, i) => ({
+      ...first,
+      id: page * 24 + i + 1,
+      title: 'Кадр ' + (page * 24 + i + 1),
+      deletedByEmail: session.email,
+      deletedAt,
+      purgeAt: first.createdAt,
+    }),
+  );
+  return { items, page, size: 24, totalItems, hasMore: (page + 1) * 24 < totalItems };
+}
+
+it('pages trash, keeps selections across pages and confirms a snapshot before permanent deletion', async () => {
+  const user = userEvent.setup();
+  await openCachedCollection();
+  const calls: string[] = [];
+  let total = 25;
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    calls.push(url);
+    if (url.endsWith('/deleted/selection'))
+      return Response.json(Array.from({ length: total }, (_, i) => trashed(i + 1)));
+    if (init.method === 'DELETE') {
+      total--;
+      return new Response(null, { status: 204 });
+    }
+    return Response.json(trashPage(url.includes('page=1') ? 1 : 0, total));
+  });
+  await user.click(screen.getByRole('button', { name: 'Відкрити видалені спогади' }));
+  expect(calls).toEqual(['/api/collections/7/memories/deleted?page=0&size=24']);
+  const dialog = within(await screen.findByRole('dialog'));
+  await user.click(dialog.getByRole('button', { name: 'Вибрати сторінку' }));
+  await user.click(dialog.getByRole('button', { name: 'Наступна сторінка' }));
+  expect(await dialog.findByText('Кадр 25')).toBeTruthy();
+  expect(dialog.getByText('Вибрано 24')).toBeTruthy();
+  await user.click(dialog.getByRole('button', { name: 'Очистити вибір' }));
+  await user.click(dialog.getByRole('button', { name: 'Вибрати всі' }));
+  expect(await dialog.findByText('Вибрано 25')).toBeTruthy();
+  await user.click(dialog.getByRole('button', { name: 'Вибрати спогад Кадр 25' }));
+  await user.click(dialog.getByRole('button', { name: 'Видалити вибрані назавжди' }));
+  expect(calls).toHaveLength(3);
+  expect(screen.getByText('24')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Так, видалити вибрані' }));
+  expect(await screen.findByText('Кадр 1')).toBeTruthy();
+  expect(calls.filter((url) => /deleted\/\d+/.test(url))).toEqual(
+    Array.from(
+      { length: 24 },
+      (_, i) =>
+        '/api/collections/7/memories/deleted/' +
+        (i + 1) +
+        '?expectedDeletedAt=' +
+        encodeURIComponent(deletedAt),
+    ),
+  );
+});
+
+it('stops after a failed restore group and retains only unconfirmed IDs for retry', async () => {
+  const user = userEvent.setup();
+  const page = trashPage(0, 6);
+  const load = vi.spyOn(api, 'listDeletedMemories').mockResolvedValue(page);
+  vi.spyOn(api, 'listDeletedSelection').mockResolvedValue(page.items);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const restore = vi.spyOn(api, 'restoreMemory').mockImplementation(async (_, __, id) => {
+    await pending;
+    if (id === 2) throw new TypeError('Failed to fetch');
+    return first;
+  });
+  await openCachedCollection();
+  await user.click(screen.getByRole('button', { name: 'Відкрити видалені спогади' }));
+  await user.click(await screen.findByRole('button', { name: 'Вибрати всі' }));
+  await user.click(screen.getByRole('button', { name: 'Відновити вибрані' }));
+  expect(restore).toHaveBeenCalledTimes(4);
+  expect(screen.getByText('Відновлено: 0 із 6')).toBeTruthy();
+  load.mockResolvedValue({
+    ...page,
+    items: page.items.filter((m) => [2, 5, 6].includes(m.id)),
+    totalItems: 3,
+  });
+  await act(async () => release());
+  expect(screen.getByRole('alert').textContent).toMatch(/Відновлено: 3 із 6.*з’єднання/);
+  expect(screen.getByText('Вибрано 3')).toBeTruthy();
+  restore.mockResolvedValue(first);
+  load.mockResolvedValue(trashPage(0, 0));
+  await user.click(screen.getByRole('button', { name: 'Відновити вибрані' }));
+  expect(restore.mock.calls.slice(4).map((call) => call[2])).toEqual([2, 5, 6]);
+  expect(await screen.findByText('У видалених спогадах поки порожньо.')).toBeTruthy();
+});
+
+it('drops stale and expired trash IDs without adding a newly deleted memory to a retry', async () => {
+  const user = userEvent.setup();
+  const load = vi.spyOn(api, 'listDeletedMemories').mockResolvedValue(trashPage(0, 5));
+  vi.spyOn(api, 'listDeletedSelection')
+    .mockResolvedValueOnce([1, 2, 3, 4, 5].map(trashed))
+    .mockResolvedValue([
+      trashed(2),
+      { id: 3, deletedAt: '2026-04-01T12:00:00.123457Z' },
+      trashed(5),
+      trashed(6),
+    ]);
+  const restore = vi.spyOn(api, 'restoreMemory').mockImplementation(async (_, __, id) => {
+    if (id === 1) throw new ApiError(404, 'Не знайдено');
+    if (id === 2) throw new ApiError(410, 'Термін відновлення минув.');
+    if (id === 3) throw new TypeError('Failed to fetch');
+    return first;
+  });
+  await openCachedCollection();
+  await user.click(screen.getByRole('button', { name: 'Відкрити видалені спогади' }));
+  await user.click(await screen.findByRole('button', { name: 'Вибрати всі' }));
+  await user.click(screen.getByRole('button', { name: 'Відновити вибрані' }));
+  expect(await screen.findByText('Вибрано 1')).toBeTruthy();
+  load.mockResolvedValue(trashPage(0, 0));
+  await user.click(screen.getByRole('button', { name: 'Відновити вибрані' }));
+  expect(restore.mock.calls.map((call) => call[2])).toEqual([1, 2, 3, 4, 5]);
+});
+
+it('binds restore and permanent deletion to the precise deletion time and drops stale selections', async () => {
+  const user = userEvent.setup();
+  const page = trashPage(0, 1);
+  const later = '2026-04-01T12:00:00.123457Z';
+  const load = vi.spyOn(api, 'listDeletedMemories').mockResolvedValue(page);
+  await openCachedCollection();
+  const writes: string[] = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'DELETE' || init.method === 'POST') writes.push(url);
+    return new Response(null, { status: 409 });
+  });
+  await user.click(screen.getByRole('button', { name: 'Відкрити видалені спогади' }));
+  await user.click(await screen.findByRole('button', { name: 'Вибрати спогад Кадр 1' }));
+  await user.click(screen.getByRole('button', { name: 'Видалити вибрані назавжди' }));
+  load.mockResolvedValue({ ...page, items: [{ ...page.items[0], deletedAt: later }] });
+  await user.click(screen.getByRole('button', { name: 'Так, видалити вибрані' }));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/повторно/);
+  expect(
+    screen.getByRole('button', { name: 'Вибрати спогад Кадр 1' }).getAttribute('aria-pressed'),
+  ).toBe('false');
+  expect(screen.queryByText('Вибрано 1')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Відновити' }));
+  expect(writes).toEqual([
+    '/api/collections/7/memories/deleted/1?expectedDeletedAt=' + encodeURIComponent(deletedAt),
+    '/api/collections/7/memories/deleted/1/restore?expectedDeletedAt=' + encodeURIComponent(later),
+  ]);
+});
+
+it('closes private trash and discards its snapshot if selection access is denied', async () => {
+  const user = userEvent.setup();
+  vi.spyOn(api, 'listDeletedMemories').mockResolvedValue(trashPage(0, 3));
+  vi.spyOn(api, 'listDeletedSelection').mockRejectedValue(new ApiError(403, 'Доступ відкликано'));
+  await openCachedCollection();
+  await user.click(screen.getByRole('button', { name: 'Відкрити видалені спогади' }));
+  await user.click(await screen.findByRole('button', { name: 'Вибрати всі' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('alert').textContent).toBe('Доступ відкликано');
+  expect(screen.queryByText('Кадр 1')).toBeNull();
+});
+
 it('removes deleted content on a delayed downgrade to view-only access', async () => {
   const finish = await delayCollectionRefresh();
-  vi.spyOn(api, 'listDeletedMemories').mockResolvedValue([
-    {
-      ...first,
-      title: 'Видалений кадр',
-      deletedByEmail: session.email,
-      deletedAt: first.createdAt,
-      purgeAt: first.createdAt,
-    },
-  ]);
+  vi.spyOn(api, 'listDeletedMemories').mockResolvedValue({
+    ...trashPage(0, 1),
+    items: [
+      {
+        ...first,
+        title: 'Видалений кадр',
+        deletedByEmail: session.email,
+        deletedAt: first.createdAt,
+        purgeAt: first.createdAt,
+      },
+    ],
+  });
   await userEvent.click(screen.getByRole('button', { name: 'Відкрити видалені спогади' }));
   await screen.findByText('Видалений кадр');
   await finish([{ ...collection, canContribute: false }]);
@@ -590,6 +757,50 @@ it('updates the media filter and result count by keyboard and closes the menu on
   await user.keyboard('{Escape}');
   expect(screen.queryByRole('menu')).toBeNull();
   expect(document.activeElement).toBe(filter);
+});
+
+it('validates dates and bounds the latest feed, previews and whole-album selection to the same range', async () => {
+  const user = userEvent.setup();
+  await openCachedCollection();
+  await user.click(screen.getByText(beach.name));
+  await user.click(screen.getByRole('button', { name: 'Тип медіа · Усі типи' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Вибрати всі спогади в альбомі' }));
+  expect(await screen.findByText('Вибрано 2')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Дата створення' }));
+  const from = '2019-03-05';
+  const to = '2019-03-06';
+  fireEvent.change(screen.getByLabelText('Від'), { target: { value: from } });
+  fireEvent.change(screen.getByLabelText('До'), { target: { value: '2018-01-01' } });
+  await user.click(screen.getByRole('button', { name: 'Застосувати' }));
+  expect(screen.getByRole('alert').textContent).toMatch(/Кінцева дата/);
+  fireEvent.change(screen.getByLabelText('До'), { target: { value: to } });
+  await user.click(screen.getByRole('button', { name: 'Застосувати' }));
+  expect(screen.queryByText('Вибрано 2')).toBeNull();
+  expect(await screen.findByText('За цей період спогадів немає.')).toBeTruthy();
+  const range = { from, to, zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  expect(api.listLatestMemories).toHaveBeenLastCalledWith(
+    session.accessToken,
+    7,
+    beach.id,
+    expect.any(AbortSignal),
+    range,
+  );
+  expect(vi.mocked(api.listMemoryPreviews).mock.lastCall?.[2]).toMatchObject({
+    range,
+    albumId: beach.id,
+  });
+  await user.click(screen.getByRole('button', { name: 'Тип медіа · Усі типи' }));
+  await user.click(screen.getByRole('menuitem', { name: /в альбомі за цей період/ }));
+  expect(api.listAlbumMemorySelection).toHaveBeenLastCalledWith(
+    session.accessToken,
+    7,
+    beach.id,
+    expect.any(AbortSignal),
+    range,
+  );
+  await user.click(screen.getByRole('button', { name: 'Очистити фільтр дат' }));
+  expect(screen.queryByText('Вибрано 2')).toBeNull();
+  expect(vi.mocked(api.listMemoryPreviews).mock.lastCall?.[2].range).toBeUndefined();
 });
 
 it('distinguishes an empty filter from an empty album and explains whole-album selection', async () => {
@@ -1364,14 +1575,17 @@ it('shows platform profile names in the account, latest feed, viewer and removed
   vi.mocked(api.listUsers).mockResolvedValue([author]);
   vi.mocked(api.listLatestMemories).mockResolvedValue([memory]);
   vi.mocked(api.getMemory).mockResolvedValue(memory);
-  vi.spyOn(api, 'listDeletedMemories').mockResolvedValue([
-    {
-      ...memory,
-      deletedByEmail: author.email,
-      deletedAt: first.createdAt,
-      purgeAt: first.createdAt,
-    },
-  ]);
+  vi.spyOn(api, 'listDeletedMemories').mockResolvedValue({
+    ...trashPage(0, 1),
+    items: [
+      {
+        ...memory,
+        deletedByEmail: author.email,
+        deletedAt: first.createdAt,
+        purgeAt: first.createdAt,
+      },
+    ],
+  });
   render(<App />);
   await screen.findByTitle('Марія');
   await user.click(screen.getByRole('button', { name: 'Обліковий запис' }));

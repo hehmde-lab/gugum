@@ -97,11 +97,12 @@ As a family member, I can open a memory in a focused viewer, so I can enjoy its 
 ### Acceptance criteria
 
 - **Latest** and **All memories** display and sort by capture date, newest first, including within albums. The scroll label follows the same date. When the capture date is unknown, the addition date determines both the label and the order.
+- A date range limits results and counts to the displayed calendar days, including both endpoints. Either endpoint can be left open. Clearing the range restores all dates.
 - The **Latest** tab shows up to five recent memories as a vertical update list with media preview, title, date, creator, and a short description when provided.
 - The compact count in the memories header reflects the active tab: the displayed Latest entries or the current filtered All memories result, rather than the collection-wide total.
 - The **All memories** tab shows three memories per row on phones, with up to four rows visible. Each card shows a media preview, title and creation date. A thin edge slider and date label appear during scrolling and disappear when movement ends. A horizontal finger swipe or mouse drag anywhere in the grid changes the page.
 - Opening a preview shows a photocard with the description on a yellow note. The full-display control hides the details to fill the viewport with the media. The reader can return to the same card.
-- The viewer shows the memory description when provided, creator, attached media, and relevant download and deletion actions. It labels the addition date separately and shows the selected file's capture date, dimensions, camera and video duration when available.
+- The viewer shows the memory description when provided, creator, attached media, and relevant download and deletion actions. It shows the selected file's creation date or marks it unknown, and labels the addition date separately. It also shows dimensions, camera and video duration when available.
 - A contributor can update the memory name and optional description directly in the viewer. Changes save when a field loses focus, and a view-only user cannot edit them.
 - The viewer uses left/right navigation controls for neighbouring memories on desktop and a seamless horizontal finger swipe on mobile. Mobile does not show navigation arrows. Blurred previews of neighbouring memories appear beside the current media while swiping.
 - When the viewer is opened from an album, it shows the focused memory's ordered position and the album total (for example, `65 / 120`), including in immersive view.
@@ -116,7 +117,7 @@ As a contributor, I can choose several moments in the **All memories** grid and 
 
 - Each memory preview has a small selection circle in its upper-right corner. Any viewer can use it to download selected ready files. Only contributors can delete selected memories.
 - The action panel appears above the grid only when at least one memory is selected. It shows the count and lets the user clear the selection or download it. With one memory selected the user can also open it in the viewer. Contributors can add the selected memories to another album, move them there or delete them.
-- When viewing a specific album, the action panel also lets the user select every active memory in that album, including ones not yet loaded into the grid. It is not shown for the unfiltered All memories view.
+- When viewing a specific album, the action panel also lets the user select every active memory in that album within the chosen date range, including ones not yet loaded into the grid. It is not shown for the unfiltered All memories view.
 - Bulk album changes follow the drag-and-drop membership rules for every selected memory: adding places it in the selected album, while moving leaves it only in that album.
 - Bulk deletion requires one explicit confirmation, clearly explaining that every selected memory will move to **Видалені спогади**, can be restored for seven days, and will then be permanently removed with its attached media.
 - The backend authorizes every memory and moves it to the bucket through the `CONTRIBUTE`-protected deletion path.
@@ -165,7 +166,8 @@ As a contributor, I can review and restore memories from a collection's deleted-
 ### Acceptance criteria
 
 - A contributor can open **Видалені спогади** from a compact icon in the selected collection header. It opens in a focused dialog. A view-only user cannot see the icon or retrieve its contents through the API.
-- The bucket shows only deleted memories from the selected collection, ordered from most recently deleted to least recently deleted.
+- The bucket loads one page of recoverable memories at a time for the selected collection, starting with the most recently deleted.
+- A contributor can select individual memories, a whole page or all recoverable memories across pages. Selections persist while changing pages. Clearing the selection deselects everything. A selection excludes later arrivals, including memories restored and moved back to the bucket after selection.
 - Each item shows its preview when available, title, deletion date, the family member who deleted it, and the permanent-deletion date.
 - A contributor can restore one memory or several selected memories.
 - Restoring returns the memory to all album memberships it had when deleted. If none remain valid, it is restored to **Спогади без альбому**.

@@ -412,12 +412,23 @@ class MemoryServiceTest {
         when(memory.getCollectionId()).thenReturn(1L);
         when(memory.getAlbumIds()).thenReturn(java.util.Set.of(7L));
         when(memory.getPurgeAt()).thenReturn(Instant.now().plusSeconds(3600));
-        when(memories.findByIdAndDeletedAtIsNotNull(42L)).thenReturn(Optional.of(memory));
+        when(memories.findLockedByCollectionIdAndIdAndDeletedAtIsNotNull(1L, 42L))
+                .thenReturn(Optional.of(memory));
         when(memories.save(memory)).thenReturn(memory);
         when(albums.externalIds(1L, java.util.Set.of(7L))).thenReturn(List.of(7L));
 
         MemoryService service =
-                new MemoryService(memories, assets, storage, collectionAccess, albums, 1_000_000L);
+                new MemoryService(
+                        memories,
+                        assets,
+                        storage,
+                        collectionAccess,
+                        albums,
+                        null,
+                        mock(FaceCommands.class),
+                        1_000_000L,
+                        60,
+                        900);
         MemoryResponse response = service.restore(1L, 42L, actor);
 
         verify(collectionAccess).requireContribute(1L, actor);
@@ -436,10 +447,21 @@ class MemoryServiceTest {
         RequestActor actor = new RequestActor("contributor@gugum.local", UserRole.MEMBER);
         when(memory.getCollectionId()).thenReturn(1L);
         when(memory.getPurgeAt()).thenReturn(Instant.now().minusSeconds(1));
-        when(memories.findByIdAndDeletedAtIsNotNull(42L)).thenReturn(Optional.of(memory));
+        when(memories.findLockedByCollectionIdAndIdAndDeletedAtIsNotNull(1L, 42L))
+                .thenReturn(Optional.of(memory));
 
         MemoryService service =
-                new MemoryService(memories, assets, storage, collectionAccess, albums, 1_000_000L);
+                new MemoryService(
+                        memories,
+                        assets,
+                        storage,
+                        collectionAccess,
+                        albums,
+                        null,
+                        mock(FaceCommands.class),
+                        1_000_000L,
+                        60,
+                        900);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.restore(1L, 42L, actor))
                 .isInstanceOf(MemoryService.DeletedMemoryExpiredException.class);
@@ -458,7 +480,8 @@ class MemoryServiceTest {
         RequestActor actor = new RequestActor("contributor@gugum.local", UserRole.MEMBER);
         when(memory.getId()).thenReturn(42L);
         when(memory.getCollectionId()).thenReturn(1L);
-        when(memories.findByIdAndDeletedAtIsNotNull(42L)).thenReturn(Optional.of(memory));
+        when(memories.findLockedByCollectionIdAndIdAndDeletedAtIsNotNull(1L, 42L))
+                .thenReturn(Optional.of(memory));
         when(assets.findAllByMemoryIdOrderByCreatedAtAsc(42L)).thenReturn(List.of(asset));
         String objectKey = "families/single/memories/42/asset";
         when(asset.getObjectKey()).thenReturn(objectKey);
@@ -488,7 +511,8 @@ class MemoryServiceTest {
         RequestActor actor = new RequestActor("contributor@gugum.local", UserRole.MEMBER);
         when(memory.getId()).thenReturn(42L);
         when(memory.getCollectionId()).thenReturn(1L);
-        when(memories.findByIdAndDeletedAtIsNotNull(42L)).thenReturn(Optional.of(memory));
+        when(memories.findLockedByCollectionIdAndIdAndDeletedAtIsNotNull(1L, 42L))
+                .thenReturn(Optional.of(memory));
         when(assets.findAllByMemoryIdOrderByCreatedAtAsc(42L)).thenReturn(List.of(asset));
         when(asset.getObjectKey()).thenReturn("families/single/memories/42/original");
         when(asset.getPreviewSmallObjectKey())

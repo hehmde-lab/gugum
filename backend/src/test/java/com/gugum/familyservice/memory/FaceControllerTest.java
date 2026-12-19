@@ -2,6 +2,8 @@ package com.gugum.familyservice.memory;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -11,7 +13,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gugum.familyservice.collection.RequestActor;
 import com.gugum.familyservice.media.MediaStorage;
 import com.gugum.familyservice.security.UserRole;
+import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -30,7 +34,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-@SpringBootTest
+@SpringBootTest(
+        properties = "spring.datasource.url=jdbc:h2:mem:faces;DB_CLOSE_DELAY=-1;MODE=PostgreSQL")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @WithMockUser(username = "family@example.org", roles = "MEMBER")
@@ -385,6 +390,120 @@ values(?,?,?,0.2,0.2,0.3,0.3,'model',?,?)
         return post(path + "/memories/trash")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsBytes(Map.of("memoryIds", ids)));
+    }
+
+    @Test
+    void contributorPagesAndSelectsOnlyRecoverableMemoriesInStableOrder() throws Exception {
+        String endpoint = path + "/memories/deleted";
+        long second = created(path + "/memories", "{\"title\":\"Winter\",\"albumId\":0}");
+        long expired = created(path + "/memories", "{\"title\":\"Old\",\"albumId\":0}");
+        created(path + "/memories", "{\"title\":\"Active\",\"albumId\":0}");
+        mvc.perform(trash(List.of(memory, second, expired))).andExpect(status().isNoContent());
+        db.update("update memories set purge_at='2020-01-01' where id=?", expired);
+        grant("viewer@example.org", "VIEW");
+        var viewer = user("viewer@example.org").roles("MEMBER");
+        mvc.perform(get(endpoint + "?page=0").with(viewer)).andExpect(status().isForbidden());
+        mvc.perform(get(endpoint + "/selection").with(viewer)).andExpect(status().isForbidden());
+        mvc.perform(get(endpoint + "?page=0&size=1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(second))
+                .andExpect(jsonPath("$.totalItems").value(2))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(1))
+                .andExpect(jsonPath("$.hasMore").value(true));
+        verify(storage, never()).createViewUrl(anyString());
+        mvc.perform(get(endpoint + "?page=1&size=1"))
+                .andExpect(jsonPath("$.items[0].id").value(memory))
+                .andExpect(jsonPath("$.items[0].assets.length()").value(2))
+                .andExpect(jsonPath("$.items[0].assets[0].previewUrl").value("signed-preview"))
+                .andExpect(jsonPath("$.items[0].albumIds[0]").value(0))
+                .andExpect(jsonPath("$.hasMore").value(false));
+        mvc.perform(get(endpoint + "?page=2&size=1"))
+                .andExpect(jsonPath("$.items").isEmpty())
+                .andExpect(jsonPath("$.totalItems").value(2));
+        mvc.perform(get(endpoint + "/selection"))
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(second))
+                .andExpect(jsonPath("$[1].id").value(memory))
+                .andExpect(jsonPath("$[1].deletedAt").isNotEmpty());
+        mvc.perform(post(endpoint + "/" + expired + "/restore")).andExpect(status().isGone());
+        mvc.perform(get(endpoint + "?page=-1")).andExpect(status().isBadRequest());
+        mvc.perform(get(endpoint + "?size=61")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void oldSelectionCannotRestoreOrPermanentlyDeleteATrashedAgainMemory() throws Exception {
+        String endpoint = path + "/memories/deleted";
+        String item = endpoint + "/" + memory;
+        mvc.perform(trash(List.of(memory))).andExpect(status().isNoContent());
+        var response =
+                mvc.perform(get(endpoint + "/selection"))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse();
+        String first =
+                json.readTree(response.getContentAsByteArray()).get(0).get("deletedAt").asText();
+        mvc.perform(post(item + "/restore").param("expectedDeletedAt", first))
+                .andExpect(status().isOk());
+        mvc.perform(trash(List.of(memory))).andExpect(status().isNoContent());
+        mvc.perform(post(item + "/restore").param("expectedDeletedAt", first))
+                .andExpect(status().isConflict());
+        mvc.perform(delete(item).param("expectedDeletedAt", first))
+                .andExpect(status().isConflict());
+        verify(storage, never()).delete(anyString());
+        var current = memories.findByIdAndDeletedAtIsNotNull(memory).orElseThrow();
+        mvc.perform(delete(item).param("expectedDeletedAt", current.getDeletedAt().toString()))
+                .andExpect(status().isNoContent());
+        assertThat(memories.findById(memory)).isEmpty();
+    }
+
+    @Test
+    void datesUseViewerCalendarForInstantsButKeepCameraClockAndFallBackToAddedDate()
+            throws Exception {
+        var person = group("person", "Anna", false);
+        scan(asset, face, "person", person);
+        String endpoint = path + "/memories";
+        var added = created(endpoint, "{\"title\":\"Text\",\"albumId\":0}");
+        var after = created(endpoint, "{\"title\":\"After\",\"albumId\":0}");
+        db.update(
+                "update memories set captured_at=? where id=?",
+                Timestamp.from(Instant.parse("2024-03-11T03:59:59Z")),
+                memory);
+        db.update(
+                "update memories set created_at=? where id=?",
+                Timestamp.from(Instant.parse("2024-03-10T05:00:00Z")),
+                added);
+        db.update(
+                "update memories set created_at=? where id=?",
+                Timestamp.from(Instant.parse("2024-03-11T04:00:00Z")),
+                after);
+        String filter = "?from=2024-03-10&to=2024-03-10&zone=America/New_York";
+        mvc.perform(get(endpoint + "/latest" + filter))
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(memory));
+        mvc.perform(get(endpoint + "/selection" + filter + "&albumId=0"))
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[1]").value(added));
+        mvc.perform(get(endpoint + "/previews" + filter + "&size=1"))
+                .andExpect(jsonPath("$.totalItems").value(3))
+                .andExpect(jsonPath("$.hasMore").value(true));
+        mvc.perform(get(endpoint + "/previews" + filter + "&personId=" + person))
+                .andExpect(jsonPath("$.items[0].memory.capturedAt").value("2024-03-11T03:59:59Z"))
+                .andExpect(jsonPath("$.totalItems").value(1));
+        db.update("update memories set capture_time_unzoned=true where id=?", memory);
+        mvc.perform(get(endpoint + "/previews" + filter + "&personId=" + person))
+                .andExpect(jsonPath("$.totalItems").value(0));
+        mvc.perform(get(endpoint + "/previews" + filter))
+                .andExpect(jsonPath("$.totalItems").value(1));
+        mvc.perform(get(endpoint + "/selection?from=2024-03-11"))
+                .andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get(endpoint + "/latest?to=2024-03-10"))
+                .andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get(endpoint + "/latest?to=2024-03-10&from=2024-03-11"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(endpoint + "/selection?zone=invalid")).andExpect(status().isBadRequest());
+        mvc.perform(get(endpoint + "/previews?from=2024-02-30")).andExpect(status().isBadRequest());
     }
 
     @Test

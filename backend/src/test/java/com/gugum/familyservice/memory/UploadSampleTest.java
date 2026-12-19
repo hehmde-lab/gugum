@@ -10,6 +10,46 @@ import org.junit.jupiter.api.Test;
 
 class UploadSampleTest {
     @Test
+    void usesExifDigitizedTimeWithItsOwnOffsetWhenOriginalIsMissing() {
+        byte[] data = jpeg("2020:01:01 00:30:00", "+02:00");
+        ByteBuffer.wrap(data).putShort(64, (short) 0x9004).putShort(76, (short) 0x9012);
+        var date = read(data);
+        assertThat(date.capturedAt()).isEqualTo(Instant.parse("2019-12-31T22:30:00Z"));
+        assertThat(date.captureTimeUnzoned()).isFalse();
+    }
+
+    @Test
+    void readsPngAndWebpExifWithoutDecodingTheImage() {
+        byte[] jpeg = jpeg("2019:04:05 06:07:08", "      ");
+        byte[] tiff = java.util.Arrays.copyOfRange(jpeg, 12, 119);
+        var png =
+                ByteBuffer.allocate(45 + tiff.length)
+                        .put(HexFormat.of().parseHex("89504e470d0a1a0a0000000d49484452"))
+                        .putInt(640)
+                        .putInt(480)
+                        .position(33)
+                        .putInt(tiff.length)
+                        .putInt(0x65584966)
+                        .put(tiff);
+        byte[] exif = java.util.Arrays.copyOfRange(jpeg, 6, 119);
+        var webp =
+                ByteBuffer.allocate(20 + exif.length + 1)
+                        .putInt(0x52494646)
+                        .putInt(Integer.reverseBytes(exif.length + 13))
+                        .putInt(0x57454250)
+                        .putInt(0x45584946)
+                        .putInt(Integer.reverseBytes(exif.length))
+                        .put(exif);
+        for (var bytes : new ByteBuffer[] {png, webp}) {
+            assertThat(read(bytes.array()).capturedAt())
+                    .isEqualTo(Instant.parse("2019-04-05T06:07:08Z"));
+        }
+        png.putInt(33, Integer.MAX_VALUE);
+        assertThat(read(png.array()).capturedAt()).isNull();
+        assertThat(read(png.array()).width()).isEqualTo(640);
+    }
+
+    @Test
     void zoneLessPhotoUsesUtcAndInvalidDatesPreserveOtherFields() {
         var unzoned = read(jpeg("2023:12:01 04:05:06", "      "));
         assertThat(unzoned.captureTimeUnzoned()).isTrue();

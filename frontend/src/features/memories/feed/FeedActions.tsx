@@ -43,12 +43,14 @@ export function FeedActions({
   selection,
   album,
   filtered,
+  dateFiltered,
   canContribute,
   onOpen,
 }: {
   selection: Selection;
   album?: string;
   filtered: boolean;
+  dateFiltered: boolean;
   canContribute: boolean;
   onOpen?: () => void;
 }) {
@@ -59,11 +61,13 @@ export function FeedActions({
       <span aria-live="polite">Вибрано {count}</span>
       {album !== undefined && (
         <Action
-          label={filtered ? 'Весь альбом' : 'Вибрати всі'}
+          label={dateFiltered ? 'За період' : filtered ? 'Весь альбом' : 'Вибрати всі'}
           title={
-            filtered
-              ? 'Вибрати весь альбом незалежно від фільтра'
-              : `Вибрати всі спогади в альбомі ${album}`.trim()
+            dateFiltered
+              ? 'Вибрати всі типи медіа в альбомі за цей період'
+              : filtered
+                ? 'Вибрати весь альбом незалежно від фільтра'
+                : `Вибрати всі спогади в альбомі ${album}`.trim()
           }
           onClick={selection.selectCurrentAlbumMemories}
         >
