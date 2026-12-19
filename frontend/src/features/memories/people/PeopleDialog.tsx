@@ -125,7 +125,7 @@ export function ConfirmAction({
     <>
       <p>{description}</p>
       <div className="dialog-actions">
-        <button className="secondary" onClick={cancel} disabled={saving}>
+        <button autoFocus className="secondary" onClick={cancel} disabled={saving}>
           Скасувати
         </button>
         <button className="danger-button" disabled={saving} onClick={action}>

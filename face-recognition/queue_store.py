@@ -49,22 +49,50 @@ def discover(db, cutoff):
     )
 
 
+EXPIRED = """
+    (f.person_id is null or exists (
+        select 1 from face_people p where p.id=f.person_id and p.placeholder))
+    and f.created_at < now() - interval '30 days'
+    and (f.embedding is not null or f.appearance_embedding is not null)
+"""
+
+
 def expire_vectors(db):
-    # Numbering a group is not a human confirmation. Apply the same retention
-    # window to its vectors as to observations still waiting for grouping.
-    db.execute("""
+    # Serialize the loss of evidence with decisions based on that evidence.
+    collections = db.execute(
+        "select distinct f.collection_id from face_observations f where " + EXPIRED
+    ).fetchall()
+    for (collection,) in collections:
+        with db.transaction():
+            if lock_collection(db, collection):
+                expire_collection(db, collection)
+
+
+def expire_collection(db, collection):
+    db.execute(
+        """
         with expired as (
             update face_observations f set embedding=null, appearance_embedding=null,
                 appearance_model=null,suggested_person_id=null,revision=revision+1
-            where (person_id is null or exists (
-                    select 1 from face_people p where p.id=f.person_id and p.placeholder))
-              and created_at < now() - interval '30 days'
-              and (embedding is not null or appearance_embedding is not null)
-            returning id
+            where f.collection_id=%s and """
+        + EXPIRED
+        + """
+            returning id,person_id
         ), cleared as (
             delete from face_candidates where face_id in (select id from expired)
-        ) delete from face_rejections where face_id in (select id from expired)
-    """)
+        ), forgotten as (
+            delete from face_rejections where face_id in (select id from expired)
+        ), invalidated as (
+            delete from animal_group_suggestions where collection_id=%s and
+                (person_id in (select person_id from expired)
+                or target_id in (select person_id from expired))
+            returning collection_id
+        )
+        update memory_collections set face_revision=face_revision+1
+        where id in (select collection_id from invalidated)
+    """,
+        (collection, collection),
+    )
 
 
 def pending(db, started_at, batch, grouping_version=None):

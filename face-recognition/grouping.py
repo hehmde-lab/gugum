@@ -3,12 +3,14 @@
 from collections import defaultdict, deque
 from uuid import uuid4
 
-from animal_groups import NEAR_DUPLICATE, merge_batches, near_duplicate
+from animal_groups import comparison_score, merge_batches, rescore
+from animal_matches import AUTO, LEAD
+from duplicates import deduplicate
 from queue_store import ACTIVE_IMAGE, SOURCES, lock_collection, vectors
-from recognition import identify
+from recognition import MIN_LEAD, identify
 
 # Bump only when existing assignments need another historical pass.
-GROUPING_ALGORITHM_VERSION = 2
+GROUPING_ALGORITHM_VERSION = 3
 
 # Category is an internal matching boundary. Only individual groups get labels.
 LABELS = {
@@ -37,11 +39,16 @@ class Groups:
     def __init__(self, db, collection, include_named):
         self.db = db
         self.collection = collection
-        self.names = {
-            name
-            for (name,) in db.execute(
-                "select name from face_people where collection_id=%s", (collection,)
-            )
+        people = db.execute(
+            "select id,name,placeholder,grouping_version from face_people where collection_id=%s",
+            (collection,),
+        ).fetchall()
+        self.names = {name for _, name, _, _ in people}
+        self.named = {key for key, _, placeholder, _ in people if not placeholder}
+        self.pending = {
+            key
+            for key, _, placeholder, version in people
+            if placeholder and version < GROUPING_ALGORITHM_VERSION
         }
         self.next_number = defaultdict(lambda: 1)
         self.examples = defaultdict(lambda: defaultdict(lambda: deque(maxlen=5)))
@@ -67,10 +74,46 @@ class Groups:
                 self.names.add(name)
                 return name
 
+    def animal(self, visual, references, changed):
+        scores = defaultdict(lambda: -1.0)
+        for key, _, sample in references:
+            if sample is not None:
+                scores[key] = max(scores[key], float(visual @ sample))
+        ranked = sorted(scores, key=lambda key: (-scores[key], key))
+        if not ranked or scores[ranked[0]] < AUTO:
+            # Include unresolved new groups in the joint ranking after commit.
+            return None, 0
+        target = ranked[0]
+        gap = scores[target] - scores[ranked[1]] if len(ranked) > 1 else 1
+        if target in self.named:
+            # A named pet still needs the normal lead. Never promote a runner-up.
+            return (target if gap >= MIN_LEAD else None), GROUPING_ALGORITHM_VERSION
+        if len(ranked) > 1 and scores[ranked[1]] >= AUTO and gap < LEAD:
+            if all(key in self.pending for key in ranked if scores[key] >= AUTO):
+                return None, 0
+            return None, GROUPING_ALGORITHM_VERSION
+        if target in self.pending:
+            return None, 0
+        score = comparison_score(
+            self.db,
+            self.collection,
+            GROUPING_ALGORITHM_VERSION,
+            target,
+            visual,
+            gap >= MIN_LEAD,
+            changed.get(target, []),
+        )
+        if score is None:
+            # The leading candidate is protected or missing evidence.
+            return None, GROUPING_ALGORITHM_VERSION
+        if score < AUTO:
+            return None, 0
+        return target, GROUPING_ALGORITHM_VERSION
+
     def assign(self, rows):
         decisions = []
         used = defaultdict(set)
-        changed = set()
+        changed = defaultdict(list)
         for asset, face, category, *data, rejected, present, single in rows:
             facial, visual = vectors(*data)
             examples = self.examples[category]
@@ -81,43 +124,26 @@ class Groups:
                 if person not in used[asset]
                 for f, a in samples
             ]
-            person = identify(facial, visual, references, rejected).suggestion
+            person = None
             version = GROUPING_ALGORITHM_VERSION
-            if (
-                person is None
-                and category != "person"
-                and single
-                and not rejected
-                and visual is not None
-            ):
-                # Never promote a runner-up over a named or manually assigned
-                # group. Verify a sole near match against its entire membership.
-                close = {
-                    key
-                    for key, _, sample in references
-                    if sample is not None and visual @ sample >= NEAR_DUPLICATE
-                }
-                if len(close) == 1:
-                    target = close.pop()
-                    if target in changed:
-                        # Only this case needs an incremental check: the full
-                        # group isn't visible to SQL until this batch commits.
-                        version = 0
-                    else:
-                        person = near_duplicate(
-                            self.db, self.collection, version, target, visual
-                        )
+            if category == "person":
+                person = identify(facial, visual, references, rejected).suggestion
+            elif single and not rejected and visual is not None:
+                person, version = self.animal(visual, references, changed)
             name = None
             if person is None:
                 person = str(uuid4())
                 name = self.placeholder(category)
+                if version == 0:
+                    self.pending.add(person)
+            elif category != "person" and person not in self.named:
+                changed[person].append(visual)
             used[asset].add(person)
-            changed.add(person)
             # Make each new group usable immediately, even within the first batch.
             if facial is not None or visual is not None:
                 examples[person].append((facial, visual))
             decisions.append((face, category, person, name, version))
-        return decisions
+        return decisions, changed
 
 
 def group_observations(db, batch, remaining, include_named):
@@ -148,12 +174,16 @@ def group_observations(db, batch, remaining, include_named):
             ).fetchall()
             if not rows:
                 break
-            decisions = groups.assign(rows)
+            decisions, changed = groups.assign(rows)
+            refresh, offers = rescore(
+                db, collection, GROUPING_ALGORITHM_VERSION, changed, []
+            )
             with db.transaction():
                 # A rename, manual correction or trash can invalidate the examples.
                 # Discard the entire stale plan and reload on a later pass.
                 if lock_collection(db, collection) != (generation, revision):
                     break
+                store_suggestions(db, collection, refresh, offers)
                 for face, category, person, name, version in decisions:
                     if name is not None:
                         db.execute(
@@ -181,7 +211,7 @@ def reconcile_animals(db, batch, remaining):
     version = GROUPING_ALGORITHM_VERSION
     collections = db.execute(
         """
-        select c.id,c.face_generation,c.face_revision from memory_collections c
+        select c.id,c.face_generation,c.face_revision,c.grouping_version from memory_collections c
         where c.grouping_version<%s or (c.grouping_version=%s and exists (
             select 1 from face_people p where p.collection_id=c.id and p.grouping_version<%s
               and p.placeholder and p.category<>'person'
@@ -189,17 +219,34 @@ def reconcile_animals(db, batch, remaining):
         """,
         (version, version, version),
     ).fetchall()
-    for collection, generation, revision in collections:
+    for collection, generation, revision, applied in collections:
         if not remaining():
             return
-        for checked, moves, complete in merge_batches(
+        if applied < version:
+            if not deduplicate(db, collection, batch, remaining):
+                continue
+            current = db.execute(
+                "select face_generation,face_revision from memory_collections where id=%s",
+                (collection,),
+            ).fetchone()
+            if not current:
+                continue
+            generation, revision = current
+        for checked, moves, suggestions, complete in merge_batches(
             db, collection, batch, remaining, version
         ):
+            refresh, offers = rescore(db, collection, version, {}, moves)
             with db.transaction():
                 if lock_collection(db, collection) != (generation, revision):
                     break
                 if moves:
                     apply_moves(db, collection, moves)
+                store_suggestions(db, collection, refresh, offers + suggestions)
+                if moves or suggestions:
+                    db.execute(
+                        "update memory_collections set face_revision=face_revision+1 where id=%s",
+                        (collection,),
+                    )
                     revision += 1
                 if checked:
                     db.execute(
@@ -215,6 +262,23 @@ def reconcile_animals(db, batch, remaining):
                     )
 
 
+def store_suggestions(db, collection, refresh, offers):
+    if refresh:
+        db.execute(
+            """delete from animal_group_suggestions where collection_id=%s
+               and (person_id=any(%s) or target_id=any(%s))""",
+            (collection, refresh, refresh),
+        )
+    if offers:
+        with db.cursor() as cursor:
+            cursor.executemany(
+                """insert into animal_group_suggestions(collection_id,person_id,target_id,score)
+                   values (%s,%s,%s,%s) on conflict (collection_id,person_id,target_id)
+                   do update set score=excluded.score""",
+                offers,
+            )
+
+
 def apply_moves(db, collection, moves):
     with db.cursor() as cursor:
         cursor.executemany(
@@ -226,8 +290,4 @@ def apply_moves(db, collection, moves):
     db.execute(
         "delete from face_people where collection_id=%s and placeholder and id=any(%s)",
         (collection, [source for _, _, source in moves]),
-    )
-    db.execute(
-        "update memory_collections set face_revision=face_revision+1 where id=%s",
-        (collection,),
     )

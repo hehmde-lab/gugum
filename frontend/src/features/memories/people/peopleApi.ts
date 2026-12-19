@@ -24,10 +24,12 @@ export type Face = FacePhoto & {
   category: string;
   person: Person | null;
 };
+export type AnimalSuggestion = { personId: string; targetId: string; score: number };
 export type PeopleSummary = {
   revision: number;
   people: Person[];
   categories: Pick<Person, 'id' | 'name' | 'count'>[];
+  suggestions?: AnimalSuggestion[];
 };
 type Page = { items: Face[]; hasMore: boolean; total: number };
 type Decision =
@@ -52,6 +54,16 @@ export function peopleApi(token: string, collectionId: number) {
       read<Face[]>('/face-tags?assetId=' + encodeURIComponent(assetId), signal),
     updateGroup: (id: string, revision: number, change: { name: string } | { personId: string }) =>
       write('/people/' + encodeURIComponent(id), { revision, ...change }),
+    decideSuggestion: (
+      { personId, targetId }: AnimalSuggestion,
+      revision: number,
+      accept: boolean,
+    ) =>
+      write('/people/' + encodeURIComponent(personId) + '/suggestion', {
+        revision,
+        targetId,
+        accept,
+      }),
     decide: (face: Face, decision: Decision) =>
       write('/faces/' + encodeURIComponent(face.id) + '/decision', {
         revision: face.revision,

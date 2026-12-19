@@ -17,11 +17,13 @@ class FaceCommands {
     private final JdbcTemplate db;
     private final NamedParameterJdbcTemplate named;
     private final FaceAccess access;
+    private final AnimalSuggestions suggestions;
 
-    FaceCommands(JdbcTemplate db, FaceAccess access) {
+    FaceCommands(JdbcTemplate db, FaceAccess access, AnimalSuggestions suggestions) {
         this.db = db;
         this.named = new NamedParameterJdbcTemplate(db);
         this.access = access;
+        this.suggestions = suggestions;
     }
 
     void editGroup(long id, String person, GroupEdit edit, RequestActor actor) {
@@ -30,6 +32,7 @@ class FaceCommands {
         if ((edit.name() == null) == (edit.personId() == null)) throw new InvalidFaceRequest();
         String category = requirePerson(id, person);
         if (edit.name() != null) {
+            suggestions.invalidate(id, person);
             db.update(
                     "update face_people set name=?,placeholder=false where collection_id=? and"
                             + " id=?",
@@ -41,6 +44,26 @@ class FaceCommands {
         }
 
         requireCompatible(id, edit.personId(), category, person);
+        merge(id, person, edit.personId());
+    }
+
+    void reviewSuggestion(long id, String person, SuggestionReview review, RequestActor actor) {
+        var state = access.review(id, actor);
+        if (state.revision() != review.revision()) throw new StaleFaceException();
+        String target = review.targetId();
+        suggestions.requireCurrent(id, person, target);
+        requireCompatible(id, target, requirePerson(id, person), person);
+        if (review.accept()) {
+            merge(id, person, target);
+        } else {
+            suggestions.reject(id, person, target);
+            advanceRevision(id);
+        }
+    }
+
+    private void merge(long id, String person, String target) {
+        suggestions.invalidate(id, person);
+        suggestions.invalidate(id, target);
         // Both manual transfers and confirmations must break the worker's
         // matched_revision = -revision marker, even at the first assignment.
         db.update(
@@ -48,7 +71,7 @@ class FaceCommands {
                 update face_observations set person_id=?,revision=revision+1,matched_revision=0
                 where collection_id=? and person_id=?
                 """,
-                edit.personId(),
+                target,
                 id,
                 person);
         referencesChanged(id);
@@ -73,6 +96,7 @@ class FaceCommands {
                         .findFirst()
                         .orElseThrow(FaceNotFound::new);
         if (current.revision() != decision.revision()) throw new StaleFaceException();
+        suggestions.invalidate(id, current.person());
 
         if (decision.action() == FaceDecision.Action.DISMISS) {
             db.update("delete from face_observations where collection_id=? and id=?", id, face);
@@ -91,6 +115,7 @@ class FaceCommands {
                 if (decision.groupRevision() != state.revision()) throw new StaleFaceException();
                 target = decision.personId();
                 requireCompatible(id, target, current.category(), current.person());
+                suggestions.invalidate(id, target);
             }
             db.update(
                     """
@@ -145,6 +170,7 @@ where collection_id=? and id=?
 
     @Transactional(propagation = Propagation.MANDATORY)
     void clearScans(long id, List<Long> memoryIds) {
+        suggestions.invalidateMemories(id, memoryIds);
         var params = Map.of("collectionId", id, "ids", memoryIds);
         named.update(
                 "update memory_assets set face_revision=face_revision+1 where memory_id in (:ids)",

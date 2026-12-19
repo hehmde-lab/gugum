@@ -1,14 +1,16 @@
 """Reconcile near-duplicate anonymous animal groups without re-reading photos."""
 
+from collections import defaultdict
+from itertools import groupby
+
 import numpy as np
 
+from animal_matches import AUTO, MAX_MEMBERS, REVIEW, plan_matches
 from queue_store import ACTIVE, APPEARANCE_FORMAT, decode_vector
 
-# A much stricter check than normal assignment. Every cross-group pair must
-# qualify, so a chain of individually good matches can't join dissimilar pets.
-NEAR_DUPLICATE = 0.95
-MAX_MEMBERS = 64
-HISTORY = 2048
+WINDOW = 8192
+VECTOR_LIMIT = 24576
+HISTORY = 4096
 
 # Only consider complete, active groups. In particular, never transfer a group
 # with a missing vector, a manual decision or an ambiguous multi-animal photo.
@@ -19,10 +21,14 @@ GROUPS = (
     select p.category,p.id,p.grouping_version,min(f.created_at) as first_seen,
       case when count(f.id) between 1 and %(limit)s
       and not exists (select 1 from face_rejections r where r.person_id=p.id)
+      and (%(receiving)s or not exists (
+          select 1 from animal_group_rejections r where r.collection_id=p.collection_id
+            and (r.person_id=p.id or r.target_id=p.id)))
       and not exists (select 1 from face_observations o where o.suggested_person_id=p.id)
       and not exists (select 1 from face_candidates k where k.person_id=p.id)
       and bool_and(
-        f.revision>0 and f.matched_revision=-f.revision
+        f.revision>0 and (f.matched_revision=-f.revision
+                          or (%(receiving)s and f.matched_revision=0))
         and f.appearance_embedding is not null
         and f.appearance_model is not distinct from %(model)s
         and not exists (select 1 from face_rejections r where r.face_id=f.id)
@@ -45,6 +51,7 @@ def parameters(collection, version):
         version=version,
         limit=MAX_MEMBERS,
         model=APPEARANCE_FORMAT,
+        receiving=False,
     )
 
 
@@ -57,67 +64,91 @@ def decode_samples(embeddings):
     return np.stack(vectors)
 
 
-def near_duplicate(db, collection, version, target, visual):
+def comparison_score(db, collection, version, target, visual, decisive, added):
     """Confirm all members of a promising target before the first assignment."""
     row = db.execute(
         GROUPS + " and p.id=%(target)s group by p.id",
-        dict(parameters(collection, version), target=target),
+        dict(parameters(collection, version), target=target, receiving=decisive),
     ).fetchone()
     samples = decode_samples(row[-1]) if row else None
-    if (
-        samples is not None
-        and len(samples) < MAX_MEMBERS
-        and (samples @ visual >= NEAR_DUPLICATE).all()
-    ):
-        return target
+    if samples is not None and len(samples) + len(added) < MAX_MEMBERS:
+        if added:
+            samples = np.vstack((samples, added))
+        return float((samples @ visual).min())
     return None
 
 
-class AnimalGroups:
-    """Bound comparisons to recent groups of one species in one collection."""
+def rescore(db, collection, version, added, moves):
+    """Refresh affected offers against planned membership before taking locks."""
+    sources = {source: target for target, _, source in moves}
+    changed = list(set(added) | set(sources.values()))
+    if not changed:
+        return [], []
+    pairs = db.execute(
+        """select person_id,target_id from animal_group_suggestions
+           where collection_id=%s and (person_id=any(%s) or target_id=any(%s))""",
+        (collection, changed, changed),
+    ).fetchall()
+    if not pairs:
+        return [], []
+    ids = {key for pair in pairs for key in pair} | set(sources)
+    rows = db.execute(
+        GROUPS + " and p.id=any(%(ids)s) group by p.id",
+        dict(parameters(collection, version), ids=list(ids)),
+    )
+    samples = {}
+    for _, key, _, _, embeddings in rows:
+        group = decode_samples(embeddings)
+        if group is not None:
+            samples[key] = np.vstack((group, added[key])) if key in added else group
+    for source, target in sources.items():
+        group = samples.pop(source, None)
+        if group is None:
+            samples.pop(target, None)
+        elif target in samples:
+            samples[target] = np.vstack((samples[target], group))
+    refreshed = []
+    for left, right in pairs:
+        if left not in samples or right not in samples:
+            continue
+        a, b = samples[left], samples[right]
+        if len(a) + len(b) <= MAX_MEMBERS:
+            score = float((a @ b.T).min())
+            if REVIEW <= score < AUTO:
+                refreshed.append((collection, left, right, score))
+    return changed, refreshed
 
-    def __init__(self):
-        self.first = np.empty((HISTORY, 384), dtype=np.float32)
-        self.targets = {}
-        self.slot = 0
 
-    def remember(self, person, samples):
-        self.targets[self.slot] = person, samples
-        self.first[self.slot] = samples[0]
-        self.slot = (self.slot + 1) % HISTORY
+def plan_window(samples, pending, collection, batch, remaining):
+    if not pending:
+        return
+    moves, offers = plan_matches(samples, pending, remaining)
+    if not remaining():
+        return
+    # Finish transfers before checkpointing survivors and their suggestions.
+    # A retry sees the committed membership of each unfinished group.
+    transfers = [(owner, collection, key) for key, owner in sorted(moves.items())]
+    for start in range(0, len(transfers), batch):
+        if not remaining():
+            return
+        yield [], transfers[start : start + batch], [], False
 
-    def add(self, person, embeddings):
-        samples = decode_samples(embeddings)
-        if samples is None:
-            return None
-        # The first pair is a cheap necessary condition. Check every member
-        # of surviving candidates, including merges planned earlier this pass.
-        scores = self.first[: len(self.targets)] @ samples[0]
-        match = None
-        for index in np.flatnonzero(scores >= NEAR_DUPLICATE):
-            target, previous = self.targets[index]
-            if len(previous) + len(samples) > MAX_MEMBERS:
-                continue
-            if (previous @ samples.T >= NEAR_DUPLICATE).all():
-                if match is not None:
-                    match = None
-                    break
-                match = (index, target, previous)
-        if match is not None:
-            index, target, previous = match
-            self.targets[index] = target, np.concatenate((previous, samples))
-            return target
-        self.remember(person, samples)
-        return None
+    by_group = defaultdict(list)
+    for (left, right), score in offers.items():
+        source = left if left in pending else right
+        by_group[source].append((collection, left, right, score))
+    survivors = sorted(pending - moves.keys())
+    for start in range(0, len(survivors), batch):
+        if not remaining():
+            return
+        checked = survivors[start : start + batch]
+        yield checked, [], [row for key in checked for row in by_group[key]], False
 
 
 def merge_batches(db, collection, batch, remaining, version):
-    # A held cursor keeps a single ordered snapshot across short publication
-    # transactions without loading an entire collection of vectors into RAM.
+    # A held cursor keeps one ordered snapshot across publication transactions.
     with db.cursor(name="animal_groups", withhold=True) as rows:
         rows.itersize = 32
-        # Only species with pending work need references. Completed groups
-        # seed the rolling window, never becoming merge sources again.
         rows.execute(
             "with candidates as ("
             + GROUPS
@@ -134,29 +165,33 @@ def merge_batches(db, collection, batch, remaining, version):
             )
             select category,id,grouping_version,embeddings from ranked
             where grouping_version<%(version)s or position<=%(history)s
-            order by category,first_seen,id""",
+            order by category,(grouping_version=%(version)s) desc,id""",
             dict(parameters(collection, version), history=HISTORY),
         )
-        category = None
-        checked, moves = [], []
-        for species, person, applied, embeddings in rows:
-            if not remaining():
-                if checked:
-                    yield checked, moves, False
-                return
-            if species != category:
-                groups = AnimalGroups()
-                category = species
-            if applied == version:
-                samples = decode_samples(embeddings)
-                if samples is not None:
-                    groups.remember(person, samples)
-                continue
-            checked.append(person)
-            target = groups.add(person, embeddings)
-            if target is not None:
-                moves.append((target, collection, person))
-            if len(checked) == batch:
-                yield checked, moves, False
-                checked, moves = [], []
-        yield checked, moves, True
+        for _, species in groupby(rows, key=lambda row: row[0]):
+            samples, pending = {}, set()
+            size = 0
+            for _, person, applied, embeddings in species:
+                if not remaining():
+                    return
+                if max(len(pending), len(samples)) >= WINDOW or size >= VECTOR_LIMIT:
+                    yield from plan_window(
+                        samples, pending, collection, batch, remaining
+                    )
+                    if not remaining():
+                        return
+                    # Retain a bounded overlap for the next window.
+                    samples = dict(list(samples.items())[-HISTORY:])
+                    size = sum(map(len, samples.values()))
+                    while size > VECTOR_LIMIT // 2:
+                        size -= len(samples.pop(next(iter(samples))))
+                    pending = set()
+                if applied != version:
+                    pending.add(person)
+                vectors = decode_samples(embeddings)
+                if vectors is not None:
+                    samples[person] = vectors
+                    size += len(vectors)
+            yield from plan_window(samples, pending, collection, batch, remaining)
+        if remaining():
+            yield [], [], [], True

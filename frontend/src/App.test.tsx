@@ -1286,6 +1286,102 @@ const placeholder = { ...pet, id: 'dog2', name: 'Собака 1', placeholder: t
 const grouped = { ...withPet, people: [grandma, pet, placeholder] };
 const member = { ...dog, person: placeholder };
 
+async function openAnimalPairs(status = 204) {
+  const other = { ...placeholder, id: 'dog3', name: 'Собака 2', count: 1 };
+  const third = { ...other, id: 'dog4', name: 'Собака 3' };
+  const suggestions = [
+    { personId: 'dog2', targetId: 'dog3', score: 0.86 },
+    { personId: 'dog2', targetId: 'dog4', score: 0.8 },
+  ];
+  const writes: unknown[] = [];
+  const { user, fetch } = openPeople(false, (path, init) => {
+    if (init.method === 'PUT') {
+      const decision = JSON.parse(String(init.body));
+      writes.push([path, decision]);
+      if (status === 204) {
+        if (decision.accept) suggestions.splice(0);
+        else
+          suggestions.splice(
+            suggestions.findIndex((pair) => pair.targetId === decision.targetId),
+            1,
+          );
+      }
+      return new Response(null, { status });
+    }
+    if (path.includes('/face-reviews')) {
+      if (status === 403) return new Response(null, { status });
+      const more = path.includes('dog2') && path.includes('page=0');
+      return Response.json({ items: [member], hasMore: more, total: more ? 2 : 1 });
+    }
+    return Response.json({
+      ...grouped,
+      revision: 5 + writes.length,
+      people: [placeholder, other, third],
+      suggestions,
+    });
+  });
+  await user.click(await screen.findByRole('button', { name: 'Знайомі' }));
+  const button = await screen.findByRole('button', { name: 'Схожі тварини · 2' });
+  button.focus();
+  await user.keyboard('{Enter}');
+  return { user, fetch, writes };
+}
+
+it('compares suggested groups across pages and confirms a collection-wide merge explicitly', async () => {
+  const { user, fetch, writes } = await openAnimalPairs();
+  const dialog = within(await screen.findByRole('dialog', { name: 'Це та сама тварина?' }));
+  await user.click(await dialog.findByRole('button', { name: 'Наступне фото · Собака 1' }));
+  expect(dialog.getByText('2/2')).toBeTruthy();
+  expect(
+    fetch.mock.calls.some(([path]) => path.endsWith('/face-reviews?page=1&personId=dog2')),
+  ).toBe(true);
+  await user.click(dialog.getByRole('button', { name: 'Та сама тварина' }));
+  expect(dialog.getByText(/У всій колекції.*Собака 1.*Собака 2/)).toBeTruthy();
+  await user.click(dialog.getByRole('button', { name: 'Скасувати' }));
+  expect(writes).toEqual([]);
+  await user.click(dialog.getByRole('button', { name: 'Та сама тварина' }));
+  await user.click(dialog.getByRole('button', { name: 'Об’єднати групи' }));
+  await screen.findByText('Групи об’єднано.');
+  expect(writes).toEqual([
+    ['/api/collections/7/people/dog2/suggestion', { revision: 5, targetId: 'dog3', accept: true }],
+  ]);
+  expect(screen.queryByRole('button', { name: /Схожі тварини/ })).toBeNull();
+});
+
+it('rejects only the selected pair, refreshes remaining suggestions and closes with Escape', async () => {
+  const { user, writes } = await openAnimalPairs();
+  await user.click(await screen.findByRole('button', { name: 'Наступна пара' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await dialog.findByText('Собака 3');
+  await user.click(dialog.getByRole('button', { name: 'Різні тварини' }));
+  expect(writes).toEqual([
+    ['/api/collections/7/people/dog2/suggestion', { revision: 5, targetId: 'dog4', accept: false }],
+  ]);
+  await user.click(await screen.findByRole('button', { name: 'Схожі тварини · 1' }));
+  const close = await screen.findByRole('button', { name: 'Закрити вікно' });
+  close.focus();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(writes).toHaveLength(1);
+});
+
+it.each([404, 409])('blocks stale animal decisions after %s until refresh', async (status) => {
+  const { user, writes } = await openAnimalPairs(status);
+  await user.click(await screen.findByRole('button', { name: 'Різні тварини' }));
+  await screen.findByText(/Дані змінилися/);
+  expect(screen.queryByRole('button', { name: 'Та сама тварина' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Оновити позначки' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(writes).toHaveLength(1);
+});
+
+it('removes private comparisons if access is revoked while loading photos', async () => {
+  const { writes } = await openAnimalPairs(403);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByText('Собака 1')).toBeNull();
+  expect(writes).toHaveLength(0);
+});
+
 function groupPage(start: number, nextCursor: string | null) {
   const items = Array.from({ length: nextCursor ? 36 : 1 }, (_, i) => {
     const id = start + i;

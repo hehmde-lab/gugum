@@ -7,7 +7,8 @@
 1. Open a collection, including Family memories. Ready photos are processed automatically. There is no photo selection or enablement step.
 2. Select «Знайомі» beside «Альбоми» to browse people and pets. A label such as «Людина 1» or «Собака 1» identifies an unnamed group. You can also browse photos with people, animals or both. Album filters narrow the gallery. Each photo counts once per filter.
 3. Review a group's photos and give the group a name. A rename or merge affects the whole collection, including other albums. Names need not be unique. After a grouping algorithm upgrade, the worker checks existing unnamed animal groups once, even when there are no new photos. Reload an open page after the run to see updated groups and counts. If several groups still show the same individual, check the photos before combining them manually.
-4. Correct individual detections that belong to someone else or dismiss a mistaken detection. Similar clothing, markings or backgrounds can cause mistakes.
+4. When «Схожі тварини» appears, compare the two groups side by side. Browse each group's photos, including photos outside the selected album. Choose «Різні тварини» to dismiss that pair or «Та сама тварина» and then «Об’єднати групи» to combine them across the collection. An album filter shows only pairs with both groups visible.
+5. Correct individual detections that belong to someone else or dismiss a mistaken detection. Similar clothing, markings or backgrounds can cause mistakes.
 
 Everyone with [view access](../backend/src/main/java/com/gugum/familyservice/memory/FaceAccess.java) can review and edit groups. This includes future viewers. Names confer no account privileges. Only people with permission to edit memories can trash them. Trashing removes recognition results immediately. Restored images are eligible for fresh processing. Existing signed reads expire on their normal schedule.
 
@@ -25,10 +26,17 @@ Both paths use the same PostgreSQL session advisory lock. A second worker exits 
 - PostgreSQL stores normalized boxes, categories, names, rejection pairs, revisions and recognition vectors. The worker writes face and appearance vectors as unencrypted little-endian float32 values. Anyone with read access to these columns or an unprotected database export can read the vectors. Restrict database access and protect storage and backup copies separately. The API does not return the vectors.
 - After 30 days the next cleanup removes comparison vectors for unassigned detections and unnamed groups. The group and photo links remain. Naming an expired group cannot recover those vectors. Named examples retain their vectors until removal.
 - [Grouping](../face-recognition/grouping.py) uses up to five recent examples per individual within one collection and detected category. New unnamed groups become available as references immediately. Two detections in one photo cannot automatically join the same group.
-- [Comparison](../face-recognition/recognition.py) normally requires a cosine similarity of 0.55 for faces or 0.78 for appearance and a lead of at least 0.10. When a new animal has a single near match but lacks that lead, the worker checks the entire candidate group before assigning it. Unresolved detections receive separate numbered groups. The model can miss or misclassify subjects. No model trains on family photos.
-- [Regrouping](../face-recognition/animal_groups.py) checks unnamed animal groups of the same species within a collection using stored appearance vectors. It needs no new uploads or preview reads. The worker considers up to 2,048 previous groups and merges only when exactly one eligible group fits. Every comparison across the groups must score at least 0.95 and the combined group may have at most 64 detections. This prevents a chain of similar photos from joining dissimilar animals.
-- Regrouping skips people, named groups, recorded manual moves and rejections, groups with missing or expired evidence and photos with multiple detections of the same species. The API marks manual moves and merges so the worker can distinguish them from automatic assignments. An older manual move made before the worker assigned a detection for the first time can be indistinguishable from an automatic assignment.
+- [Human matching](../face-recognition/recognition.py) normally requires a cosine similarity of 0.55 for faces or 0.78 for appearance and a lead of at least 0.10. Unresolved detections receive separate numbered groups. The model can miss or misclassify subjects. No model trains on family photos.
 - `FACE_SUGGESTIONS_ENABLED` controls whether already named groups are reference examples. The application sets it to `true`. Turning it off still groups new detections with unnamed individuals.
+
+### Animal grouping v3
+
+- [Duplicate suppression](../face-recognition/duplicates.py) keeps the larger box when same-species detections in one photo overlap heavily or one is largely contained in the other, and appearance similarity reaches 0.85. Every pair in an overlapping set must qualify. The upgrade can remove redundant automatic singleton tags or unassigned detections. It preserves reviewed tags and multi-photo groups. No photo is deleted.
+- A new single animal needs at least **0.90** cosine similarity for automatic assignment. Named pets also require a lead of 0.10. A close tie between established pets stays separate. Unresolved new groups can enter the same comparison pass as existing groups.
+- [Regrouping](../face-recognition/animal_groups.py) uses stored appearance vectors for unnamed animals of the same species in one collection. It needs no new uploads or preview reads. The [matcher](../face-recognition/animal_matches.py) ranks the strongest links first, checks every cross-group pair against 0.90, then ranks the survivors again until no more merges qualify. Combined groups are limited to 64 detections. This guards against a chain of intermediate matches joining dissimilar animals.
+- Within each comparison window, stable ID ordering makes the ranking independent of row order. Windows cover up to 8,192 groups with a vector budget of 24,576 and carry forward up to 4,096 groups. Window boundaries, later uploads and incomplete evidence can still affect results.
+- The worker saves the best eligible matches scoring **at least 0.80 and below 0.90** for review, collapsing reciprocal pairs. Scores describe similarity, not the probability of a shared identity. The API reads stored suggestions. Opening the gallery does not run the matcher.
+- Regrouping skips people, named groups, recorded manual moves and rejections, groups with missing or expired evidence and photos with multiple detections of the same species. The API marks manual moves and merges so the worker can distinguish them from automatic assignments. An older manual move made before the worker assigned a detection for the first time can be indistinguishable from an automatic assignment.
 
 ## Deployment
 
@@ -36,7 +44,7 @@ Both paths use the same PostgreSQL session advisory lock. A second worker exits 
 
 Use the [Gugum release procedure](../README.md#gugum-release-inputs) and a Home Platform application chart supporting `cronJob.allowManualRun`. Verify the selected chart renders `gugum-face-recognition` as a CronJob with no Deployment or Service. Older charts can reject the new field or ignore the schedule and restart the worker continuously. Keep the three image digests together. Start from a verified database and media backup. Stop the previous worker before upgrading. The backend applies the Flyway migrations. Never run migrations in the worker.
 
-Wait for [Flyway V29](../backend/src/main/resources/db/migration/V29__grouping_algorithm_version.sql) and every backend replica before starting this worker. The first scheduled run or **Run now** starts the historical pass automatically. No separate command, re-upload or collection selection is required.
+Wait for [Flyway V30](../backend/src/main/resources/db/migration/V30__animal_group_review.sql) and every backend replica before starting the v3 worker. The first scheduled run or **Run now** starts the historical pass automatically. No separate command, re-upload or collection selection is required.
 
 The Python worker owns [`GROUPING_ALGORITHM_VERSION`](../face-recognition/grouping.py). Increase it only when existing groups need another pass. The database starts at zero. Each committed batch records progress in `face_people.grouping_version`, including groups that remain separate. The worker updates `memory_collections.grouping_version` only after finishing the collection. Interrupted runs resume from committed progress. Subsequent runs use completed groups as references for new detections and check any pending animal groups. With no pending work they skip similarity calculations. Version tracking alone does not change the gallery revision.
 
@@ -61,7 +69,8 @@ Paths are relative to [Gugum's API prefix](../README.md#api-overview). `C` means
 
 | Operation | Scope |
 | --- | --- |
-| `GET C/people?albumId=…`, `GET C/face-tags?assetId=…` | Browse groups and inspect detections on a photo. |
+| `GET C/people?albumId=…`, `GET C/face-tags?assetId=…` | Browse groups and stored animal suggestions or inspect detections on a photo. |
+| `PUT C/people/{personId}/suggestion` | Send the collection `revision`, the suggested `targetId` and a Boolean `accept`. Refresh after a stale revision (409) or missing pair (404). |
 | `GET C/memories/previews?personId=…` | Use a group ID, `category:person`, `category:animal` or `category:both`. Cursors are scoped to the collection, filter, revision and album. |
 | `GET C/face-reviews?page=…&personId=…` | Review photos belonging to an individual. |
 | `PUT C/people/{personId}` | Send the collection revision and either a name or a target group ID. |
@@ -83,3 +92,9 @@ docker run --rm --cpus=2 --memory=1g --entrypoint python \
 Without `TEST_FACE_DSN` the database tests skip. The host-only suite also skips model loading when the files are absent. Test an authenticated image upload, signed download, automatic grouping, viewer edits, denied access across collections, filtering, trash and restore in an isolated stack.
 
 Synthetic tests check the integration. To measure accuracy, evaluate a consented holdout set on the target CPU, keeping examples from the same occasion together. Include different ages, lighting, clothing changes, groups, similar pets and individuals absent from the references. Record missed detections, incorrect categories, precision and abstentions separately for faces, people without faces and animals. Measure peak memory, time per photo, queue recovery and browsing under the 2 CPU and 1 GiB worker limits. ARM64 build success alone cannot establish Raspberry Pi throughput.
+
+### Pet identity models to evaluate
+
+V3 keeps DINOv2 Small and its existing vectors. The first candidate for a separate benchmark is [Open Noodle pet-recognition-small](https://huggingface.co/open-noodle/pet-recognition-small). It offers ONNX inference on whole-animal crops with a pet-specific 512-dimensional projection. This fits the current detector and runtime. A second candidate, [AvitoTech DINOv2-Small for animal identification](https://huggingface.co/AvitoTech/DINO-v2-small-for-animal-identification), fine-tunes the encoder for dogs and cats and would need a validated ONNX export.
+
+Neither candidate has been benchmarked in Gugum. Compare false merges, missed matches and review volume on the same labeled photos, including similar-looking pets from different households and the same pet on different occasions. Check redistribution terms and ARM64 resource use before adoption. Either change needs a distinct model ID, fresh embeddings and recalibrated thresholds, even when the vector length matches.

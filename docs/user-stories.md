@@ -212,6 +212,7 @@ As a family member, I can find photos of the same person or pet together and nam
 
 - The nightly job at 03:00 UTC and manual runs from Atlas automatically discover ready images in all collections. No one selects photos for processing. Videos and deleted memories are excluded.
 - Recognition groups similar detections from different photos within the same collection before anyone has named them. Unnamed groups have individual labels such as «Людина 1» or «Собака 1». There are no species filters.
+- Overlapping detections of the same animal can collapse into one tag. Viewers can compare suggested animal groups side by side, reject a pair or confirm a collection-wide merge.
 - Anyone who can view a collection can review a group's photos, name or rename the whole group, combine groups, move individual detections or dismiss mistakes. These edits apply across the collection and do not change access to memories.
 - The album panel switches between «Альбоми» and «Знайомі». Switching back to albums keeps the selected filter, count and clear action visible. The filter intersects with albums, counts each photo once and suppresses whole-memory bulk actions.
 - Trashing a memory removes its recognition data. Restoring the photos makes them eligible for a new scan. Removing an album membership preserves groups. See [processing, retention and operations](face-recognition.md).

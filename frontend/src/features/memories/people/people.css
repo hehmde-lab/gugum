@@ -248,3 +248,60 @@ dialog.people-dialog {
 .people-dialog .form-stack {
   grid-template-columns: minmax(0, 1fr);
 }
+.people-tools,
+.animal-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.people-tools .review-pairs {
+  min-height: 44px;
+  margin: 6px;
+  border-radius: 24px;
+  font: 750 14px var(--sans);
+}
+.animal-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 10px;
+  text-align: center;
+}
+.animal-pair .person-portrait {
+  width: min(100%, 13rem);
+  margin: 0 auto;
+  border-radius: 10px;
+}
+.animal-pair strong {
+  display: block;
+  margin: 10px 0 4px;
+  font: 650 16px var(--ser);
+}
+.animal-pager {
+  justify-content: center;
+  gap: 4px;
+}
+.people-dialog .animal-pager button {
+  width: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 23px;
+}
+.animal-pager button:disabled {
+  cursor: default;
+}
+.animal-pair .people-count {
+  display: inline-grid;
+  align-items: center;
+  min-height: 44px;
+}
+@media (max-width: 360px) {
+  .animal-pair .animal-pager {
+    gap: 0;
+    justify-content: space-between;
+  }
+  .animal-pair .people-count {
+    font-size: 13px;
+  }
+}

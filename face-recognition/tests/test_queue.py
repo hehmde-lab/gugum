@@ -146,13 +146,16 @@ class QueueTest(unittest.TestCase):
         for job in pending(db, self.cutoff, 10):
             publish(db, job, [dog, cat])
         group_observations(db, 10, lambda: True, False)
-        self.assertEqual(
-            db.execute("""
+        reconcile_animals(db, 10, lambda: True)
+        cat, dog = db.execute("""
             select p.name,p.placeholder,count(*) from face_people p join face_observations f
             on p.id=f.person_id group by p.id order by p.category
-        """).fetchall(),
-            [("Кіт 1", True, 2), ("Собака 1", True, 2)],
-        )
+        """).fetchall()
+        # The retained placeholder depends on stable IDs, not scan order.
+        self.assertIn(cat[0], ("Кіт 1", "Кіт 2"))
+        self.assertIn(dog[0], ("Собака 1", "Собака 2"))
+        self.assertEqual(cat[1:], (True, 2))
+        self.assertEqual(dog[1:], (True, 2))
         db.execute("""
             update face_people set name='Pip',placeholder=false where category='dog';
             update face_observations set created_at=now()-interval '31 days'
@@ -170,7 +173,9 @@ class QueueTest(unittest.TestCase):
         db = self.db
         a, b = pending(db, self.cutoff, 10)
         dog = Observation(self.box, "dog", appearance=self.appearance)
-        publish(db, a, [dog, dog])
+        left = Observation((0, 0, 0.25, 0.5), "dog", appearance=self.appearance)
+        right = Observation((0.6, 0, 0.25, 0.5), "dog", appearance=self.appearance)
+        publish(db, a, [left, right])
         publish(db, b, [dog])
         group_observations(db, 1, lambda: True, True)
         reconcile_animals(db, 1, lambda: True)
@@ -226,11 +231,18 @@ class QueueTest(unittest.TestCase):
         self.assertCountEqual([a[1], b[1]], [1, 2])
         self.assertEqual(c, ("c", 1))
         self.assertEqual(self.grouping_versions(), (version, [version] * 2))
+        # The two surviving groups have a weaker minimum score of 0.88.
+        self.assertEqual(
+            db.execute(
+                "select person_id,target_id from animal_group_suggestions"
+            ).fetchall(),
+            [("a", "c")],
+        )
         self.assertEqual(
             db.execute(
                 "select face_revision from memory_collections where id=2"
             ).fetchone(),
-            (4,),
+            (5,),
         )
         # The global collection has no groups. Its pass is complete too.
         self.assertEqual(
@@ -370,12 +382,12 @@ class QueueTest(unittest.TestCase):
             db.execute("select count(*) from face_people").fetchone(), (4,)
         )
 
-    def test_changed_target_can_be_checked_after_batch_commit(self):
+    def test_changed_target_includes_earlier_members_of_batch(self):
         db = self.db
         self.seed_animal_groups(0, 28)
         self.seed_new_dogs(26, 22)
         group_observations(db, 2, lambda: True, True)
-        self.assertIn(0, self.grouping_versions()[1])
+        self.assertNotIn(0, self.grouping_versions()[1])
         self.assertEqual(run(db, self.cutoff, 2, 1, lambda: True, True), 0)
         self.assertEqual(
             db.execute(
@@ -383,6 +395,83 @@ class QueueTest(unittest.TestCase):
             ).fetchall(),
             [("a",), ("b",), ("b",), ("b",)],
         )
+
+    def test_review_range_never_auto_assigns_a_new_animal(self):
+        db = self.db
+        self.seed_animal_groups(0, 31)
+        db.execute(
+            "update face_observations set person_id=null,revision=0 where asset_id='b'"
+        )
+        db.execute("delete from face_people where id='b'")
+        db.execute(
+            "update face_people set grouping_version=%s", (GROUPING_ALGORITHM_VERSION,)
+        )
+        group_observations(db, 10, lambda: True, True)
+        reconcile_animals(db, 10, lambda: True)
+        self.assertEqual(
+            db.execute("select count(*) from face_people").fetchone(), (2,)
+        )
+        (score,) = db.execute("select score from animal_group_suggestions").fetchone()
+        self.assertAlmostEqual(score, np.cos(np.radians(31)), places=6)
+        db.execute(
+            "update face_observations set created_at=now()-interval '31 days' where asset_id='a'"
+        )
+        expire_vectors(db)
+        self.assertEqual(
+            db.execute("select count(*) from animal_group_suggestions").fetchone(), (0,)
+        )
+
+    def test_new_members_refresh_an_existing_offer(self):
+        db = self.db
+        self.seed_animal_groups(0, 31)
+        self.seed_new_dogs(-2, -4)
+        for batch in (1, 2):
+            with self.subTest(batch=batch), db.transaction(force_rollback=True):
+                group_observations(db, batch, lambda: True, True)
+                (score,) = db.execute(
+                    "select score from animal_group_suggestions"
+                ).fetchone()
+                self.assertAlmostEqual(score, np.cos(np.radians(35)), places=6)
+
+    def test_partial_near_match_offers_review_of_whole_group(self):
+        db = self.db
+        self.seed_animal_groups(0, 14, -16)
+        db.execute("update face_observations set person_id='a' where asset_id='b'")
+        db.execute(
+            "update face_observations set person_id=null,revision=0 where asset_id='c'"
+        )
+        db.execute("delete from face_people where id<>'a'")
+        db.execute(
+            "update face_people set grouping_version=%s", (GROUPING_ALGORITHM_VERSION,)
+        )
+        group_observations(db, 10, lambda: True, True)
+        reconcile_animals(db, 10, lambda: True)
+        (score,) = db.execute("select score from animal_group_suggestions").fetchone()
+        self.assertAlmostEqual(score, np.cos(np.radians(30)), places=6)
+
+    def test_reviewed_groups_can_receive_a_clear_new_match(self):
+        db = self.db
+        self.seed_animal_groups(0, 32, 0)
+        db.execute(
+            "update face_observations set person_id=null,revision=0 where asset_id='c'"
+        )
+        db.execute("delete from face_people where id='c'")
+        db.execute(
+            "update face_people set grouping_version=%s", (GROUPING_ALGORITHM_VERSION,)
+        )
+        for decision in [
+            "insert into animal_group_rejections values(2,'b','a')",
+            "update face_observations set matched_revision=0 where asset_id='a'",
+        ]:
+            with self.subTest(decision=decision), db.transaction(force_rollback=True):
+                db.execute(decision)
+                group_observations(db, 10, lambda: True, True)
+                self.assertEqual(
+                    db.execute(
+                        "select person_id from face_observations where asset_id='c'"
+                    ).fetchone(),
+                    ("a",),
+                )
 
     def test_reconciliation_respects_review_and_missing_evidence(self):
         db = self.db
@@ -392,6 +481,7 @@ class QueueTest(unittest.TestCase):
             "update face_observations set revision=2 where asset_id='b'",
             "update face_observations set matched_revision=0 where asset_id='b'",
             "insert into face_rejections select id,'a' from face_observations where asset_id='b'",
+            "insert into animal_group_rejections values(2,'b','a')",
             "update face_observations set appearance_model=null,appearance_embedding=null where asset_id='a'",
             "update face_observations set appearance_model='other' where asset_id='b'",
             "update memory_assets set face_revision=1 where id='a'",
@@ -428,7 +518,9 @@ class QueueTest(unittest.TestCase):
             reconcile_animals(db, 1, lambda: True)
         collection, groups = self.grouping_versions()
         self.assertEqual(collection, 0)
-        self.assertCountEqual(groups, [version, 0])
+        # Survivors are checked only after all planned moves, so a stale
+        # snapshot cannot leave a partially updated group marked complete.
+        self.assertEqual(groups, [0, 0])
         reconcile_animals(db, 1, lambda: True)
         self.assertEqual(self.grouping_versions(), (version, [version]))
 

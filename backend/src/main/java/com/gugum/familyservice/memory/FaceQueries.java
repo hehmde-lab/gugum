@@ -44,18 +44,21 @@ class FaceQueries {
     private final MediaStorage storage;
     private final AlbumService albums;
     private final FacePreviewFeed feed;
+    private final AnimalSuggestions suggestions;
 
     FaceQueries(
             FaceAccess access,
             JdbcTemplate db,
             MediaStorage storage,
             AlbumService albums,
-            FacePreviewFeed feed) {
+            FacePreviewFeed feed,
+            AnimalSuggestions suggestions) {
         this.access = access;
         this.db = db;
         this.storage = storage;
         this.albums = albums;
         this.feed = feed;
+        this.suggestions = suggestions;
     }
 
     private Long internalAlbum(long id, Long album) {
@@ -68,6 +71,7 @@ class FaceQueries {
         var resolvedAlbum = internalAlbum(id, album);
         var people = portraits(id, resolvedAlbum, List.of());
         var categories = categories(id, resolvedAlbum);
+        var matches = suggestions.visible(id, people);
         long pending = people.stream().filter(Person::placeholder).count();
         return db.queryForObject(
                 """
@@ -83,6 +87,7 @@ class FaceQueries {
                                 state.revision(),
                                 people,
                                 categories,
+                                matches,
                                 pending,
                                 r.getLong(1),
                                 r.getLong(2),

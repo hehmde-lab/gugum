@@ -3,6 +3,7 @@ import type { PeopleSummary } from './peopleApi';
 import { People } from './usePeople';
 import { Portrait } from './PeopleDialog';
 import { ReviewDialog } from './ReviewDialog';
+import { AnimalSuggestions } from './AnimalSuggestions';
 import './people.css';
 
 type PanelProps = {
@@ -37,7 +38,7 @@ export function PeoplePanel({ people, visible, total, toggle }: PanelProps) {
           ) : !data ? (
             <p role="status">Завантажуємо…</p>
           ) : (
-            <Filters people={people} data={data} />
+            <Filters people={people} data={data} done={done} />
           )}
         </div>
       )}
@@ -80,25 +81,46 @@ export function PeoplePanel({ people, visible, total, toggle }: PanelProps) {
     </section>
   );
 }
-function Filters({ people, data }: { people: People; data: PeopleSummary }) {
+function Filters({
+  people,
+  data,
+  done,
+}: {
+  people: People;
+  data: PeopleSummary;
+  done: (message: string) => void;
+}) {
   if (!data.people.length && !data.categories.length)
     return <p>Тут ще немає позначок. Gugum щодня перевіряє нові фото.</p>;
   return (
     <>
-      {data.categories.length > 0 && (
-        <div className="category-filters" role="group" aria-label="Автоматичні категорії">
-          <span className="people-count">Визначено автоматично</span>
-          {data.categories.map((item) => (
-            <button
-              key={item.id}
-              aria-pressed={people.active?.id === item.id}
-              onClick={() => (people.active?.id === item.id ? people.clear() : people.select(item))}
-            >
-              {item.name} · {item.count}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="people-tools">
+        {data.categories.length > 0 && (
+          <div className="category-filters" role="group" aria-label="Автоматичні категорії">
+            <span className="people-count">Визначено автоматично</span>
+            {data.categories.map((item) => (
+              <button
+                key={item.id}
+                aria-pressed={people.active?.id === item.id}
+                onClick={() =>
+                  people.active?.id === item.id ? people.clear() : people.select(item)
+                }
+              >
+                {item.name} · {item.count}
+              </button>
+            ))}
+          </div>
+        )}
+        {people.api && !!data.suggestions?.length && (
+          <AnimalSuggestions
+            key={data.revision}
+            data={data}
+            api={people.api}
+            people={people}
+            done={done}
+          />
+        )}
+      </div>
       {data.people.length > 0 && (
         <div className="people-portraits" role="group" aria-label="Фільтр за іменем">
           {data.people.map((person) => (

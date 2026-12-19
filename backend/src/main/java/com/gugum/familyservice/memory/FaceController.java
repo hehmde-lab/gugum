@@ -2,6 +2,7 @@ package com.gugum.familyservice.memory;
 
 import com.gugum.familyservice.collection.RequestActor;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
@@ -94,6 +95,16 @@ class FaceController {
         commands.editGroup(collectionId, personId, edit, RequestActor.from(auth));
     }
 
+    @PutMapping("/people/{personId}/suggestion")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void reviewSuggestion(
+            @PathVariable long collectionId,
+            @PathVariable String personId,
+            @Valid @RequestBody SuggestionReview review,
+            Authentication auth) {
+        commands.reviewSuggestion(collectionId, personId, review, RequestActor.from(auth));
+    }
+
     @PutMapping("/faces/{faceId}/decision")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void decide(
@@ -109,6 +120,13 @@ record GroupEdit(
         @NotNull @PositiveOrZero Long revision,
         @Size(max = 36) String personId,
         @Size(max = 100) String name) {}
+
+record SuggestionReview(
+        @NotNull @PositiveOrZero Long revision,
+        @NotBlank @Size(max = 36) String targetId,
+        @NotNull Boolean accept) {}
+
+record GroupSuggestion(String personId, String targetId, double score) {}
 
 record FaceDecision(
         @NotNull @PositiveOrZero Long revision,
@@ -151,6 +169,7 @@ record People(
         long revision,
         List<Person> people,
         List<Category> categories,
+        List<GroupSuggestion> suggestions,
         long pending,
         long queued,
         long failed,

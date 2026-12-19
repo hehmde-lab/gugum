@@ -9,6 +9,7 @@ import boto3
 from botocore.config import Config
 import psycopg
 
+from duplicates import deduplicate_new
 from grouping import GROUPING_ALGORITHM_VERSION, group_observations, reconcile_animals
 from queue_store import discover, eligible, expire_vectors, pending, publish
 from recognition import Encoder, MAX_BYTES
@@ -70,7 +71,7 @@ def run(db, cutoff, batch, threads, remaining, suggestions):
                 data = read_preview(client, job[4])
                 if not eligible(db, job):
                     continue
-                results = encoder.encode(data)
+                results = deduplicate_new(encoder.encode(data))
             except Exception:
                 # S3 exceptions may contain keys, URLs or other private data.
                 results = None

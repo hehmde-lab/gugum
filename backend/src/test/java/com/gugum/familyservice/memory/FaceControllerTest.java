@@ -199,6 +199,146 @@ values(?,?,?,0.2,0.2,0.3,0.3,'model',?,?)
                 observation);
     }
 
+    private record SuggestedPair(String person, String target) {}
+
+    private SuggestedPair suggestDogs() {
+        String person = group("dog", "Собака 1", true);
+        String target = group("dog", "Собака 2", true);
+        scan(asset, face, "dog", person);
+        scan(other, UUID.randomUUID().toString(), "dog", target);
+        db.update(
+                """
+                update face_observations set revision=1,appearance_model='model',appearance_embedding=?
+                where collection_id=?
+                """,
+                new byte[] {1},
+                id);
+        db.update(
+                """
+                insert into animal_group_suggestions(collection_id,person_id,target_id,score)
+                values(?,?,?,0.86)
+                """,
+                id,
+                person,
+                target);
+        return new SuggestedPair(person, target);
+    }
+
+    private MockHttpServletRequestBuilder review(SuggestedPair pair, int revision, boolean accept)
+            throws Exception {
+        return put(path + "/people/" + pair.person() + "/suggestion")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                        json.writeValueAsBytes(
+                                Map.of(
+                                        "revision",
+                                        revision,
+                                        "targetId",
+                                        pair.target(),
+                                        "accept",
+                                        accept)));
+    }
+
+    @Test
+    void viewersCanAcceptCurrentSuggestionsForVisibleAnimalGroups() throws Exception {
+        var pair = suggestDogs();
+        grant("viewer@example.org", "VIEW");
+        var viewer = user("viewer@example.org").roles("MEMBER");
+        mvc.perform(get(path + "/people?albumId=0").with(viewer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.suggestions.length()").value(1))
+                .andExpect(jsonPath("$.suggestions[0].personId").value(pair.person()))
+                .andExpect(jsonPath("$.suggestions[0].targetId").value(pair.target()))
+                .andExpect(jsonPath("$.suggestions[0].score").value(0.86))
+                .andExpect(jsonPath("$.suggestions[0].embedding").doesNotExist());
+        mvc.perform(get(path + "/people?albumId=999999").with(viewer))
+                .andExpect(jsonPath("$.suggestions").isEmpty());
+        mvc.perform(review(pair, 1, true).with(viewer)).andExpect(status().isConflict());
+        mvc.perform(review(pair, 0, true).with(viewer)).andExpect(status().isNoContent());
+        mvc.perform(review(pair, 0, true).with(viewer)).andExpect(status().isConflict());
+        mvc.perform(get(path + "/people"))
+                .andExpect(jsonPath("$.revision").value(1))
+                .andExpect(jsonPath("$.people.length()").value(1))
+                .andExpect(jsonPath("$.people[0].id").value(pair.target()))
+                .andExpect(jsonPath("$.people[0].count").value(2))
+                .andExpect(jsonPath("$.suggestions").isEmpty());
+        assertThat(matchedRevision(face)).isZero();
+        assertThat(count("animal_group_suggestions")).isZero();
+    }
+
+    @Test
+    void rejectionKeepsBothGroupsAndBlocksReplayInEitherDirection() throws Exception {
+        var pair = suggestDogs();
+        mvc.perform(review(pair, 0, false)).andExpect(status().isNoContent());
+        assertThat(count("face_people")).isEqualTo(2);
+        assertThat(count("animal_group_rejections")).isOne();
+        assertThat(count("animal_group_suggestions")).isZero();
+        db.update(
+                "insert into animal_group_suggestions(collection_id,person_id,target_id,score) values(?,?,?,0.86)",
+                id,
+                pair.target(),
+                pair.person());
+        mvc.perform(get(path + "/people"))
+                .andExpect(jsonPath("$.revision").value(1))
+                .andExpect(jsonPath("$.suggestions").isEmpty());
+        mvc.perform(review(new SuggestedPair(pair.target(), pair.person()), 1, true))
+                .andExpect(status().isNotFound());
+        assertThat(count("face_people")).isEqualTo(2);
+    }
+
+    @Test
+    void inaccessibleOrForgedSuggestionsCannotChangeMembership() throws Exception {
+        var pair = suggestDogs();
+        var outsider = user("outsider@example.org").roles("OWNER");
+        mvc.perform(get(path + "/people").with(outsider)).andExpect(status().isForbidden());
+        for (boolean accept : new boolean[] {true, false}) {
+            mvc.perform(review(pair, 0, accept).with(outsider)).andExpect(status().isForbidden());
+            mvc.perform(review(new SuggestedPair(pair.target(), pair.person()), 0, accept))
+                    .andExpect(status().isNotFound());
+        }
+        String original = path;
+        path = "/api/collections/" + created("/api/collections", "{\"name\":\"Other\"}");
+        mvc.perform(review(pair, 0, true)).andExpect(status().isNotFound());
+        path = original;
+        assertThat(count("animal_group_suggestions")).isOne();
+        assertThat(count("animal_group_rejections")).isZero();
+        assertThat(count("face_people")).isEqualTo(2);
+        mvc.perform(get(path + "/people")).andExpect(jsonPath("$.revision").value(0));
+    }
+
+    @Test
+    void staleOrExpiredEvidenceCannotBeAcceptedAndNamingRetiresTheSuggestion() throws Exception {
+        var pair = suggestDogs();
+        db.update("update memory_assets set face_revision=1 where id=?", asset);
+        mvc.perform(get(path + "/people")).andExpect(jsonPath("$.suggestions").isEmpty());
+        mvc.perform(review(pair, 0, true)).andExpect(status().isNotFound());
+        db.update("update memory_assets set face_revision=0 where id=?", asset);
+        db.update(
+                "update face_observations set appearance_embedding=null,appearance_model=null where id=?",
+                face);
+        mvc.perform(get(path + "/people")).andExpect(jsonPath("$.suggestions").isEmpty());
+        mvc.perform(review(pair, 0, true)).andExpect(status().isNotFound());
+        mvc.perform(edit(pair.target(), Map.of("revision", 0, "name", "Рекс")))
+                .andExpect(status().isNoContent());
+        assertThat(count("animal_group_suggestions")).isZero();
+        assertThat(count("face_people")).isEqualTo(2);
+    }
+
+    @Test
+    void trashInvalidatesSuggestionsEvenWhenBothGroupsSurvive() throws Exception {
+        var pair = suggestDogs();
+        long removed = memory;
+        memory = created(path + "/memories", "{\"title\":\"Winter\",\"albumId\":0}");
+        for (String person : List.of(pair.person(), pair.target())) {
+            String key = UUID.randomUUID().toString();
+            image(key);
+            scan(key, UUID.randomUUID().toString(), "dog", person);
+        }
+        mvc.perform(delete(path + "/memories/" + removed)).andExpect(status().isNoContent());
+        assertThat(count("animal_group_suggestions")).isZero();
+        assertThat(count("face_people")).isEqualTo(2);
+    }
+
     @Test
     void confirmingAnUnassignedDogDoesNotLookLikeAnAutomaticFirstMatch() throws Exception {
         String dog = group("dog", "Собака 1", true);
