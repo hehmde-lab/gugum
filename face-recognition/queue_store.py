@@ -67,7 +67,7 @@ def expire_vectors(db):
     """)
 
 
-def pending(db, started_at, batch):
+def pending(db, started_at, batch, grouping_version=None):
     # Manual runs pick up new photos without spending another retry
     # before the next scheduled pass. Both limits stay fixed across batches.
     retry_before = started_at.astimezone(timezone.utc).replace(
@@ -81,9 +81,9 @@ def pending(db, started_at, batch):
         + ACTIVE
         + """ and (s.status in ('QUEUED','FAILED') or s.needs_expansion) and s.queued_at <= %s
           and (s.last_attempt_at is null or s.last_attempt_at < %s)
-          and a.preview_status='READY'
+          and a.preview_status='READY' and c.grouping_version=coalesce(%s,c.grouping_version)
           order by s.last_attempt_at nulls first,s.queued_at,s.asset_id limit %s""",
-        (started_at, retry_before, batch),
+        (started_at, retry_before, grouping_version, batch),
     ).fetchall()
 
 

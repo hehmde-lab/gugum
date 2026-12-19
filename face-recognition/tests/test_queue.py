@@ -11,8 +11,8 @@ import numpy as np
 import psycopg
 from psycopg import sql
 
-from grouping import group_observations, reconcile_animals
-from queue_store import discover, expire_vectors, pending, publish
+from grouping import GROUPING_ALGORITHM_VERSION, group_observations, reconcile_animals
+from queue_store import discover, expire_vectors, lock_collection, pending, publish
 from subjects import Observation
 from worker import run
 
@@ -198,30 +198,111 @@ class QueueTest(unittest.TestCase):
             update face_observations set person_id=asset_id,revision=1
         """)
 
+    def grouping_versions(self):
+        return self.db.execute("""
+            select c.grouping_version,
+                array(select p.grouping_version from face_people p
+                      where p.collection_id=c.id order by p.id)
+            from memory_collections c where c.id=2
+        """).fetchone()
+
     def test_empty_queue_reconciles_close_dogs_once_without_rescanning(self):
         db = self.db
         # B matches A at 0.99 and C at 0.94. A and C score only 0.88.
         self.seed_animal_groups(-8, 0, 20)
+        version = GROUPING_ALGORITHM_VERSION
+        self.assertEqual(self.grouping_versions(), (0, [0, 0, 0]))
         with patch("worker.Encoder") as encoder:
-            for _ in range(2):
+            self.assertEqual(run(db, self.cutoff, 1, 1, lambda: True, True), 0)
+            with patch("grouping.merge_batches") as history:
                 self.assertEqual(run(db, self.cutoff, 1, 1, lambda: True, True), 0)
-                a, b, c = db.execute("""
-                    select person_id,revision from face_observations order by asset_id
-                """).fetchall()
-                self.assertEqual(a[0], b[0])
-                self.assertNotEqual(b[0], c[0])
-                self.assertCountEqual([a[1], b[1]], [1, 2])
-                self.assertEqual(c, ("c", 1))
-                self.assertEqual(
-                    db.execute("select count(*) from face_people").fetchone(), (2,)
-                )
-                self.assertEqual(
-                    db.execute(
-                        "select face_revision from memory_collections where id=2"
-                    ).fetchone(),
-                    (4,),
-                )
+                history.assert_not_called()
             encoder.assert_not_called()
+        a, b, c = db.execute("""
+            select person_id,revision from face_observations order by asset_id
+        """).fetchall()
+        self.assertEqual(a[0], b[0])
+        self.assertNotEqual(b[0], c[0])
+        self.assertCountEqual([a[1], b[1]], [1, 2])
+        self.assertEqual(c, ("c", 1))
+        self.assertEqual(self.grouping_versions(), (version, [version] * 2))
+        self.assertEqual(
+            db.execute(
+                "select face_revision from memory_collections where id=2"
+            ).fetchone(),
+            (4,),
+        )
+        # The global collection has no groups. Its pass is complete too.
+        self.assertEqual(
+            db.execute(
+                "select grouping_version from memory_collections where id=1"
+            ).fetchone(),
+            (version,),
+        )
+
+    def test_reconciliation_resumes_nonmatching_groups_after_budget_cutoff(self):
+        db = self.db
+        version = GROUPING_ALGORITHM_VERSION
+        self.seed_animal_groups(0, 45, 90)
+        previous = version - 1
+        db.execute("update memory_collections set grouping_version=%s", (previous,))
+        db.execute("update face_people set grouping_version=%s", (previous,))
+        reconcile_animals(db, 1, lambda: version not in self.grouping_versions()[1])
+        collection, groups = self.grouping_versions()
+        self.assertEqual(collection, previous)
+        self.assertCountEqual(groups, [version, previous, previous])
+        # A stale retry cannot publish the next checkpoint, even without merges.
+        with patch("grouping.lock_collection", return_value=(0, 999)):
+            reconcile_animals(db, 1, lambda: True)
+        self.assertEqual(self.grouping_versions(), (collection, groups))
+        reconcile_animals(db, 1, lambda: True)
+        self.assertEqual(self.grouping_versions(), (version, [version] * 3))
+        self.assertEqual(
+            db.execute(
+                "select face_revision from memory_collections where id=2"
+            ).fetchone(),
+            (3,),
+        )
+
+    def test_incremental_reconciliation_never_merges_two_current_groups(self):
+        db = self.db
+        version = GROUPING_ALGORITHM_VERSION
+        self.seed_animal_groups(0, 0, 90)
+        db.execute("update memory_collections set grouping_version=%s", (version,))
+        db.execute(
+            "update face_people set grouping_version=%s where id<>'c'", (version,)
+        )
+        reconcile_animals(db, 1, lambda: True)
+        self.assertEqual(self.grouping_versions(), (version, [version] * 3))
+
+    def test_newer_collection_is_never_downgraded(self):
+        db = self.db
+        future = GROUPING_ALGORITHM_VERSION + 1
+        self.seed_animal_groups(0, 0)
+        db.execute("update memory_collections set grouping_version=%s", (future,))
+        db.execute("update face_people set grouping_version=%s where id='a'", (future,))
+        reconcile_animals(db, 1, lambda: True)
+        self.assertEqual(self.grouping_versions(), (future, [future, 0]))
+
+    def test_empty_queue_picks_up_new_group_after_interrupted_scan(self):
+        db = self.db
+        version = GROUPING_ALGORITHM_VERSION
+        # The prior scan published C but stopped before reconciling it.
+        self.seed_animal_groups(-8, 20, 0)
+        db.execute("update memory_collections set grouping_version=%s", (version,))
+        db.execute(
+            "update face_people set grouping_version=%s where id<>'c'", (version,)
+        )
+        self.assertEqual(pending(db, self.cutoff, 10), [])
+        self.assertCountEqual(self.grouping_versions()[1], [version, version, 0])
+        self.assertEqual(run(db, self.cutoff, 1, 1, lambda: True, True), 0)
+        self.assertEqual(self.grouping_versions(), (version, [version] * 2))
+        self.assertEqual(
+            db.execute(
+                "select person_id from face_observations where asset_id='c'"
+            ).fetchone(),
+            ("a",),
+        )
 
     def test_new_dog_joins_near_duplicate_despite_close_runner_up(self):
         db = self.db
@@ -239,9 +320,68 @@ class QueueTest(unittest.TestCase):
             encoder.return_value.encode.assert_called_once()
         self.assertEqual(
             db.execute(
+                "select person_id,revision from face_observations order by asset_id"
+            ).fetchall(),
+            [("a", 1), ("b", 1), ("a", 1)],
+        )
+
+    def seed_new_dogs(self, first, second):
+        db = self.db
+        db.execute("""
+            insert into memory_assets(id,memory_id,object_key,original_filename,content_type,
+                                      expected_size_bytes,status,preview_status,preview_medium_object_key)
+                values('d',1,'d','d','image/jpeg',10,'READY','READY','d.preview-1280.webp');
+        """)
+        reconcile_animals(db, 10, lambda: True)
+        discover(db, self.cutoff)
+        db.execute("update face_scans set queued_at=now()-interval '1 day'")
+        for job, angle in zip(
+            pending(db, self.cutoff, 10), np.radians([first, second]), strict=True
+        ):
+            vector = self.appearance.copy()
+            vector[:2] = np.cos(angle), np.sin(angle)
+            publish(db, job, [Observation(self.box, "dog", appearance=vector)])
+
+    def test_same_batch_assignment_never_promotes_a_named_dogs_runner_up(self):
+        db = self.db
+        self.seed_animal_groups(0, 28)
+        db.execute("update face_people set placeholder=false where id='a'")
+        # C confidently joins B. D is close to both, with A slightly ahead.
+        # Rechecking placeholders alone would incorrectly give D to B.
+        self.seed_new_dogs(26, 12)
+        for batch in (1, 2):
+            with self.subTest(batch=batch), db.transaction(force_rollback=True):
+                group_observations(db, batch, lambda: True, True)
+                reconcile_animals(db, batch, lambda: True)
+                a, b, c, d = db.execute(
+                    "select person_id from face_observations order by asset_id"
+                ).fetchall()
+                self.assertEqual(c, b)
+                self.assertNotIn(d, (a, b, (None,)))
+
+    def test_later_ambiguous_dog_cannot_absorb_an_earlier_new_dog(self):
+        db = self.db
+        self.seed_animal_groups(0, 50)
+        db.execute("update face_people set placeholder=false")
+        self.seed_new_dogs(28, 12)
+        group_observations(db, 2, lambda: True, True)
+        reconcile_animals(db, 2, lambda: True)
+        self.assertEqual(
+            db.execute("select count(*) from face_people").fetchone(), (4,)
+        )
+
+    def test_changed_target_can_be_checked_after_batch_commit(self):
+        db = self.db
+        self.seed_animal_groups(0, 28)
+        self.seed_new_dogs(26, 22)
+        group_observations(db, 2, lambda: True, True)
+        self.assertIn(0, self.grouping_versions()[1])
+        self.assertEqual(run(db, self.cutoff, 2, 1, lambda: True, True), 0)
+        self.assertEqual(
+            db.execute(
                 "select person_id from face_observations order by asset_id"
             ).fetchall(),
-            [("a",), ("b",), ("a",)],
+            [("a",), ("b",), ("b",), ("b",)],
         )
 
     def test_reconciliation_respects_review_and_missing_evidence(self):
@@ -271,23 +411,26 @@ class QueueTest(unittest.TestCase):
 
     def test_reconciliation_discards_stale_plan_and_handles_small_batches(self):
         db = self.db
+        version = GROUPING_ALGORITHM_VERSION
         self.seed_animal_groups(0, 0, 0)
         with patch("grouping.lock_collection", return_value=(0, 999)):
             reconcile_animals(db, 1, lambda: True)
-        self.assertEqual(
-            db.execute("select count(*) from face_people").fetchone(), (3,)
-        )
-        # A concurrent change interrupts the second batch. The first merged
+        self.assertEqual(self.grouping_versions(), (0, [0, 0, 0]))
+
+        def stale_after_merge(connection, collection):
+            if collection == 2 and len(self.grouping_versions()[1]) == 2:
+                return (0, 999)
+            return lock_collection(connection, collection)
+
+        # A concurrent change interrupts the next batch. The first merged
         # group remains eligible and can absorb the third on the next run.
-        with patch("grouping.lock_collection", side_effect=[(0, 3), (0, 999)]):
+        with patch("grouping.lock_collection", side_effect=stale_after_merge):
             reconcile_animals(db, 1, lambda: True)
-        self.assertEqual(
-            db.execute("select count(*) from face_people").fetchone(), (2,)
-        )
+        collection, groups = self.grouping_versions()
+        self.assertEqual(collection, 0)
+        self.assertCountEqual(groups, [version, 0])
         reconcile_animals(db, 1, lambda: True)
-        self.assertEqual(
-            db.execute("select count(*) from face_people").fetchone(), (1,)
-        )
+        self.assertEqual(self.grouping_versions(), (version, [version]))
 
     def test_reconciliation_does_not_bridge_dissimilar_animals(self):
         # Adjacent pairs score 0.97, but the two endpoints score only 0.88.

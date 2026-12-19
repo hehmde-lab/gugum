@@ -3,9 +3,12 @@
 from collections import defaultdict, deque
 from uuid import uuid4
 
-from animal_groups import merge_batches
+from animal_groups import NEAR_DUPLICATE, merge_batches, near_duplicate
 from queue_store import ACTIVE_IMAGE, SOURCES, lock_collection, vectors
 from recognition import identify
+
+# Bump only when existing assignments need another historical pass.
+GROUPING_ALGORITHM_VERSION = 2
 
 # Category is an internal matching boundary. Only individual groups get labels.
 LABELS = {
@@ -32,6 +35,8 @@ OBSERVATIONS = (
 
 class Groups:
     def __init__(self, db, collection, include_named):
+        self.db = db
+        self.collection = collection
         self.names = {
             name
             for (name,) in db.execute(
@@ -65,7 +70,8 @@ class Groups:
     def assign(self, rows):
         decisions = []
         used = defaultdict(set)
-        for asset, face, category, *data, rejected, present in rows:
+        changed = set()
+        for asset, face, category, *data, rejected, present, single in rows:
             facial, visual = vectors(*data)
             examples = self.examples[category]
             used[asset].update(present)
@@ -76,15 +82,41 @@ class Groups:
                 for f, a in samples
             ]
             person = identify(facial, visual, references, rejected).suggestion
+            version = GROUPING_ALGORITHM_VERSION
+            if (
+                person is None
+                and category != "person"
+                and single
+                and not rejected
+                and visual is not None
+            ):
+                # Never promote a runner-up over a named or manually assigned
+                # group. Verify a sole near match against its entire membership.
+                close = {
+                    key
+                    for key, _, sample in references
+                    if sample is not None and visual @ sample >= NEAR_DUPLICATE
+                }
+                if len(close) == 1:
+                    target = close.pop()
+                    if target in changed:
+                        # Only this case needs an incremental check: the full
+                        # group isn't visible to SQL until this batch commits.
+                        version = 0
+                    else:
+                        person = near_duplicate(
+                            self.db, self.collection, version, target, visual
+                        )
             name = None
             if person is None:
                 person = str(uuid4())
                 name = self.placeholder(category)
             used[asset].add(person)
+            changed.add(person)
             # Make each new group usable immediately, even within the first batch.
             if facial is not None or visual is not None:
                 examples[person].append((facial, visual))
-            decisions.append((face, category, person, name))
+            decisions.append((face, category, person, name, version))
         return decisions
 
 
@@ -92,8 +124,8 @@ def group_observations(db, batch, remaining, include_named):
     collections = db.execute(
         "select distinct c.id,c.face_generation,c.face_revision "
         + OBSERVATIONS
-        + " and f.person_id is null order by c.id",
-        (),
+        + " and f.person_id is null and c.grouping_version<=%s order by c.id",
+        (GROUPING_ALGORITHM_VERSION,),
     ).fetchall()
     for collection, generation, revision in collections:
         if not remaining():
@@ -105,7 +137,10 @@ def group_observations(db, batch, remaining, include_named):
                           f.appearance_model,f.appearance_embedding,
                           array(select person_id from face_rejections where face_id=f.id),
                           array(select person_id from face_observations other
-                                where other.asset_id=f.asset_id and other.person_id is not null) """
+                                where other.asset_id=f.asset_id and other.person_id is not null),
+                          not exists (select 1 from face_observations other
+                                      where other.asset_id=f.asset_id and other.category=f.category
+                                        and other.id<>f.id) """
                 + OBSERVATIONS
                 + """ and f.collection_id=%s and f.person_id is null
                       order by f.created_at,f.asset_id,f.id limit %s""",
@@ -119,12 +154,12 @@ def group_observations(db, batch, remaining, include_named):
                 # Discard the entire stale plan and reload on a later pass.
                 if lock_collection(db, collection) != (generation, revision):
                     break
-                for face, category, person, name in decisions:
+                for face, category, person, name, version in decisions:
                     if name is not None:
                         db.execute(
-                            """insert into face_people(collection_id,id,name,category,placeholder)
-                               values (%s,%s,%s,%s,true)""",
-                            (collection, person, name, category),
+                            """insert into face_people(collection_id,id,name,category,placeholder,grouping_version)
+                               values (%s,%s,%s,%s,true,%s)""",
+                            (collection, person, name, category, version),
                         )
                     db.execute("delete from face_candidates where face_id=%s", (face,))
                     db.execute(
@@ -143,34 +178,56 @@ def group_observations(db, batch, remaining, include_named):
 def reconcile_animals(db, batch, remaining):
     if not remaining():
         return
-    collections = db.execute("""
-        select c.id,c.face_generation,c.face_revision
-        from memory_collections c where exists (
-            select 1 from face_people p where p.collection_id=c.id
+    version = GROUPING_ALGORITHM_VERSION
+    collections = db.execute(
+        """
+        select c.id,c.face_generation,c.face_revision from memory_collections c
+        where c.grouping_version<%s or (c.grouping_version=%s and exists (
+            select 1 from face_people p where p.collection_id=c.id and p.grouping_version<%s
               and p.placeholder and p.category<>'person'
-            group by p.category having count(*)>1
-        ) order by c.id
-    """).fetchall()
+        )) order by c.id
+        """,
+        (version, version, version),
+    ).fetchall()
     for collection, generation, revision in collections:
         if not remaining():
             return
-        for moves in merge_batches(db, collection, batch, remaining):
+        for checked, moves, complete in merge_batches(
+            db, collection, batch, remaining, version
+        ):
             with db.transaction():
                 if lock_collection(db, collection) != (generation, revision):
                     break
-                with db.cursor() as cursor:
-                    cursor.executemany(
-                        """update face_observations
-                           set person_id=%s,revision=revision+1,matched_revision=-(revision+1)
-                           where collection_id=%s and person_id=%s""",
-                        moves,
+                if moves:
+                    apply_moves(db, collection, moves)
+                    revision += 1
+                if checked:
+                    db.execute(
+                        """update face_people set grouping_version=%s where collection_id=%s
+                           and id=any(%s) and grouping_version<%s""",
+                        (version, collection, checked, version),
                     )
-                db.execute(
-                    "delete from face_people where collection_id=%s and placeholder and id=any(%s)",
-                    (collection, [source for _, _, source in moves]),
-                )
-                db.execute(
-                    "update memory_collections set face_revision=face_revision+1 where id=%s",
-                    (collection,),
-                )
-                revision += 1
+                if complete:
+                    db.execute(
+                        """update memory_collections set grouping_version=%s
+                           where id=%s and grouping_version<%s""",
+                        (version, collection, version),
+                    )
+
+
+def apply_moves(db, collection, moves):
+    with db.cursor() as cursor:
+        cursor.executemany(
+            """update face_observations
+               set person_id=%s,revision=revision+1,matched_revision=-(revision+1)
+               where collection_id=%s and person_id=%s""",
+            moves,
+        )
+    db.execute(
+        "delete from face_people where collection_id=%s and placeholder and id=any(%s)",
+        (collection, [source for _, _, source in moves]),
+    )
+    db.execute(
+        "update memory_collections set face_revision=face_revision+1 where id=%s",
+        (collection,),
+    )
