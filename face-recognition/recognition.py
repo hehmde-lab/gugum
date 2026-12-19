@@ -1,8 +1,5 @@
-"""Local, CPU-only detection and comparison. No service or database access."""
+"""Local, CPU-only detection and encoding. No service or database access."""
 
-from collections import defaultdict
-from dataclasses import dataclass
-from itertools import zip_longest
 import math
 from pathlib import Path
 
@@ -15,8 +12,6 @@ MAX_BYTES = 8 * 1024 * 1024
 MAX_FACES = 64
 MIN_SCORE = 0.55
 MIN_LEAD = 0.10
-MIN_APPEARANCE = 0.78
-MAX_CANDIDATES = 3
 
 
 class Encoder:
@@ -35,7 +30,17 @@ class Encoder:
         image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
         if image is None or max(image.shape[:2]) > 1280:
             raise ValueError("Invalid dimensions")
-        return self.subjects.encode(image, self.faces(image))
+        faces = self.faces(image)
+        if not faces:
+            self.detector.setScoreThreshold(0.75)
+            try:
+                retry = self.faces(image)
+            finally:
+                self.detector.setScoreThreshold(0.9)
+            if len(retry) == 1:
+                retry[0].fallback = True
+                faces = retry
+        return self.subjects.encode(image, faces)
 
     def faces(self, image):
         height, width = image.shape[:2]
@@ -72,61 +77,3 @@ class Encoder:
             box = (left / width, top / height, w / width, h / height)
             results.append(Observation(box, face=vector / length))
         return results
-
-
-@dataclass(frozen=True)
-class Match:
-    level: str
-    candidates: tuple[str, ...] = ()
-
-    @property
-    def suggestion(self):
-        return self.candidates[0] if self.level == "STRONG" else None
-
-
-@dataclass(frozen=True)
-class Ranking:
-    comparable: bool
-    candidates: tuple[str, ...] = ()
-    decisive: bool = False
-
-
-def rank(vector, references, minimum):
-    """Compare the best example per identity within one model's score scale."""
-    if vector is None:
-        return Ranking(False)
-    scores = defaultdict(lambda: -1.0)
-    for person, reference in references:
-        if reference is not None:
-            scores[person] = max(scores[person], float(vector @ reference))
-    if not scores:
-        return Ranking(False)
-    ranked = sorted(scores, key=lambda person: (-scores[person], person))
-    best = scores[ranked[0]]
-    if best < minimum:
-        return Ranking(True)
-    close = tuple(
-        p for p in ranked if scores[p] >= minimum and best - scores[p] < MIN_LEAD
-    )
-    decisive = len(ranked) == 1 or best - scores[ranked[1]] >= MIN_LEAD
-    return Ranking(True, close, decisive)
-
-
-def identify(face, appearance, references, rejected):
-    """Preserve both leads on conflict. Rejections cannot promote a runner-up."""
-    facial = rank(face, ((p, f) for p, f, _ in references), MIN_SCORE)
-    visual = rank(appearance, ((p, a) for p, _, a in references), MIN_APPEARANCE)
-    primary = facial if facial.comparable else visual
-    # Interleave so neither model can crowd out the other's leading candidate.
-    ordered = dict.fromkeys(
-        person
-        for pair in zip_longest(facial.candidates, visual.candidates)
-        for person in pair
-        if person is not None
-    )
-    candidates = tuple(p for p in ordered if p not in rejected)[:MAX_CANDIDATES]
-    if not candidates:
-        return Match("UNKNOWN")
-    if primary.decisive and len(ordered) == 1:
-        return Match("STRONG", candidates)
-    return Match("UNCERTAIN", candidates)

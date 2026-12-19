@@ -4,6 +4,7 @@ import { People } from './usePeople';
 import { Portrait } from './PeopleDialog';
 import { ReviewDialog } from './ReviewDialog';
 import { AnimalSuggestions } from './AnimalSuggestions';
+import { PendingReviews } from './PendingReviews';
 import './people.css';
 
 type PanelProps = {
@@ -90,7 +91,7 @@ function Filters({
   data: PeopleSummary;
   done: (message: string) => void;
 }) {
-  if (!data.people.length && !data.categories.length)
+  if (!data.people.length && !data.categories.length && !data.reviewCount)
     return <p>Тут ще немає позначок. Gugum щодня перевіряє нові фото.</p>;
   return (
     <>
@@ -110,6 +111,9 @@ function Filters({
               </button>
             ))}
           </div>
+        )}
+        {people.api && data.reviewCount > 0 && (
+          <PendingReviews people={people} api={people.api} count={data.reviewCount} done={done} />
         )}
         {people.api && !!data.suggestions?.length && (
           <AnimalSuggestions

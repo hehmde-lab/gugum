@@ -7,12 +7,15 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,15 +27,36 @@ class FaceQueries {
     private static final Map<String, String> CATEGORY_LABELS =
             Map.of("person", "Люди", "animal", "Тварини", "both", "Люди й тварини");
 
-    private static final String ACTIVE_ASSETS =
-            """
- join face_scans s on s.collection_id=f.collection_id and s.asset_id=f.asset_id
- join memory_assets a on a.id=f.asset_id
- join memories m on a.memory_id=m.id and m.collection_id=f.collection_id
- where f.collection_id=? and m.deleted_at is null and a.status='READY'
-    and s.status='DONE' and a.face_revision=s.revision and lower(a.content_type) like 'image/%'
-""";
+    // Shared by the current detection and the collection-wide search for another
+    // active member. Both arguments are fixed SQL identifiers or placeholders.
+    private static String activeAssets(String face, String collection) {
+        return """
+ join face_scans s on s.collection_id=%1$s.collection_id and s.asset_id=%1$s.asset_id
+ join memory_assets a on a.id=%1$s.asset_id
+ join memories m on a.memory_id=m.id and m.collection_id=%1$s.collection_id
+ where %1$s.collection_id=%2$s and m.deleted_at is null and a.status='READY'
+    and s.status='DONE' and a.face_revision=s.revision and lower(a.content_type) like 'image/%%'
+"""
+                .formatted(face, collection);
+    }
+
+    private static final String ACTIVE_ASSETS = activeAssets("f", "?");
     static final String ACTIVE = " from face_observations f " + ACTIVE_ASSETS;
+
+    // A worker placeholder can lose its last peer between passes. Manual
+    // assignments and names survive even when only one detection remains.
+    static final String NEEDS_REVIEW =
+            """
+            ((f.person_id is null and f.review_pending) or
+             (f.person_id is not null and f.revision>0 and f.matched_revision=-f.revision
+              and exists (select 1 from face_people g
+                          where g.collection_id=f.collection_id and g.id=f.person_id and g.placeholder)
+              and not exists (select 1 from face_observations peer
+            """
+                    + activeAssets("peer", "f.collection_id")
+                    + " and peer.person_id=f.person_id and peer.id<>f.id)))";
+    private static final String PENDING = " and " + NEEDS_REVIEW;
+    static final String VISIBLE_GROUP = " and f.person_id is not null and not " + NEEDS_REVIEW;
     static final String IN_ALBUM =
             """
              and (cast(? as bigint) is null or exists
@@ -73,6 +97,7 @@ class FaceQueries {
         var categories = categories(id, resolvedAlbum);
         var matches = suggestions.visible(id, people);
         long pending = people.stream().filter(Person::placeholder).count();
+        long reviewCount = db.queryForObject("select count(*)" + ACTIVE + PENDING, Long.class, id);
         return db.queryForObject(
                 """
                 select count(case when status='QUEUED' then 1 end),
@@ -89,6 +114,7 @@ class FaceQueries {
                                 categories,
                                 matches,
                                 pending,
+                                reviewCount,
                                 r.getLong(1),
                                 r.getLong(2),
                                 r.getLong(3)),
@@ -103,7 +129,7 @@ class FaceQueries {
         parameters.addAll(groups);
         String filter =
                 groups.isEmpty()
-                        ? " and f.person_id is not null"
+                        ? ""
                         : " and f.person_id in ("
                                 + String.join(",", Collections.nCopies(groups.size(), "?"))
                                 + ")";
@@ -117,6 +143,7 @@ select p.id,p.name,p.category,p.placeholder,t.* from face_people p join (
       row_number() over(partition by f.person_id,f.asset_id order by f.id) as occurrence
 """
                         + ACTIVE
+                        + VISIBLE_GROUP
                         + IN_ALBUM
                         + filter
                         + """
@@ -185,23 +212,28 @@ order by case d.category when 'person' then 0 when 'animal' then 1 when 'both' t
     private static final String FOR_REVIEW =
             ACTIVE + IN_ALBUM + " and (cast(? as varchar) is null or f.person_id=?)";
 
-    ReviewPage reviews(long id, int page, String personId, Long albumId, RequestActor actor) {
+    ReviewPage reviews(
+            long id, int page, boolean pending, String personId, Long albumId, RequestActor actor) {
         var state = access.read(id, actor);
+        if (pending && (personId != null || albumId != null)) throw new InvalidFaceRequest();
         if (personId != null
                 && (personId.isBlank()
                         || personId.length() > 36
-                        || db.queryForObject(
-                                        "select count(*) from face_people where collection_id=? and"
-                                                + " id=?",
-                                        Long.class,
+                        || db.queryForList(
+                                        "select 1"
+                                                + ACTIVE
+                                                + VISIBLE_GROUP
+                                                + " and f.person_id=? limit 1",
+                                        Integer.class,
                                         id,
                                         personId)
-                                != 1)) throw new FaceNotFound();
+                                .isEmpty())) throw new FaceNotFound();
         Long album = internalAlbum(id, albumId);
         long start = offset(page);
+        String filter = pending ? FOR_REVIEW + PENDING : FOR_REVIEW;
         long total =
                 db.queryForObject(
-                        "select count(*) " + FOR_REVIEW,
+                        "select count(*) " + filter,
                         Long.class,
                         id,
                         album,
@@ -213,7 +245,7 @@ order by case d.category when 'person' then 0 when 'animal' then 1 when 'both' t
                         ? List.<Face>of()
                         : faces(
                                 id,
-                                FOR_REVIEW + " order by f.created_at,f.id limit ? offset ?",
+                                filter + " order by f.created_at,f.id limit ? offset ?",
                                 id,
                                 album,
                                 album,
@@ -221,7 +253,8 @@ order by case d.category when 'person' then 0 when 'animal' then 1 when 'both' t
                                 personId,
                                 PAGE_SIZE,
                                 start);
-        return new ReviewPage(state.generation(), rows, start + rows.size() < total, total);
+        return new ReviewPage(
+                state.generation(), state.revision(), rows, start + rows.size() < total, total);
     }
 
     List<Face> tags(long id, String asset, RequestActor actor) {
@@ -235,15 +268,45 @@ order by case d.category when 'person' then 0 when 'animal' then 1 when 'both' t
             Photo photo,
             String person,
             String category,
-            boolean hasFace) {}
+            boolean hasFace,
+            boolean pending) {}
+
+    private Map<String, List<String>> candidates(long id, List<Observation> rows) {
+        var pending = rows.stream().filter(Observation::pending).map(Observation::id).toList();
+        if (pending.isEmpty()) return Map.of();
+        // The source page is already restricted to active scans in this snapshot.
+        // Resolve all targets through the same authorized portrait query as assigned groups.
+        Map<String, List<String>> ranked = new HashMap<>();
+        new NamedParameterJdbcTemplate(db)
+                .query(
+                        """
+                select c.face_id,c.person_id from face_candidates c
+                join face_observations f on f.collection_id=c.collection_id and f.id=c.face_id
+                    and f.category=c.category and f.revision=c.observation_revision
+                where c.collection_id=:collection and c.face_id in (:faces)
+                    and (f.embedding is not null or f.appearance_embedding is not null)
+                    and not exists (select 1 from face_rejections r
+                        where r.face_id=f.id and r.person_id=c.person_id)
+                    and not exists (select 1 from face_observations other
+                        where other.asset_id=f.asset_id and other.person_id=c.person_id)
+                order by c.face_id,c.position_index
+                """,
+                        Map.of("collection", id, "faces", pending),
+                        r -> {
+                            ranked.computeIfAbsent(r.getString(1), key -> new ArrayList<>())
+                                    .add(r.getString(2));
+                        });
+        return ranked;
+    }
 
     private List<Face> faces(long id, String filter, Object... parameters) {
         List<Observation> rows =
                 db.query(
                         """
                         select f.id,f.revision,f.asset_id,a.memory_id,a.preview_medium_object_key,
-                               f.x,f.y,f.w,f.h,f.person_id,f.category,f.embedding is not null
+                               f.x,f.y,f.w,f.h,f.person_id,f.category,f.embedding is not null,
                         """
+                                + NEEDS_REVIEW
                                 + filter,
                         (r, n) ->
                                 new Observation(
@@ -257,13 +320,19 @@ order by case d.category when 'person' then 0 when 'animal' then 1 when 'both' t
                                                 r.getFloat(7),
                                                 r.getFloat(8),
                                                 r.getFloat(9)),
-                                        r.getString(10),
+                                        r.getBoolean(13) ? null : r.getString(10),
                                         r.getString(11),
-                                        r.getBoolean(12)),
+                                        r.getBoolean(12),
+                                        r.getBoolean(13)),
                         parameters);
         if (rows.isEmpty()) return List.of();
+        var ranked = candidates(id, rows);
         var groups =
-                rows.stream().map(Observation::person).filter(Objects::nonNull).distinct().toList();
+                Stream.concat(
+                                rows.stream().map(Observation::person).filter(Objects::nonNull),
+                                ranked.values().stream().flatMap(List::stream))
+                        .distinct()
+                        .toList();
         Map<String, Person> people =
                 groups.isEmpty()
                         ? Collections.emptyMap()
@@ -285,7 +354,11 @@ order by case d.category when 'person' then 0 when 'animal' then 1 when 'both' t
                                     photo.h(),
                                     people.get(row.person()),
                                     row.category(),
-                                    row.hasFace());
+                                    row.hasFace(),
+                                    ranked.getOrDefault(row.id(), List.of()).stream()
+                                            .map(people::get)
+                                            .filter(Objects::nonNull)
+                                            .toList());
                         })
                 .toList();
     }

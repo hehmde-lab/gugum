@@ -27,15 +27,17 @@ export type Face = FacePhoto & {
 export type AnimalSuggestion = { personId: string; targetId: string; score: number };
 export type PeopleSummary = {
   revision: number;
+  reviewCount: number;
   people: Person[];
   categories: Pick<Person, 'id' | 'name' | 'count'>[];
   suggestions?: AnimalSuggestion[];
 };
-type Page = { items: Face[]; hasMore: boolean; total: number };
-type Decision =
+type Page<T = Face> = { items: T[]; hasMore: boolean; total: number; revision: number };
+export type PendingFace = Face & { candidates: Person[] };
+export type Decision =
   | { action: 'CONFIRM'; personId: string; groupRevision: number }
-  | { action: 'NAME'; name: string }
-  | { action: 'DISMISS' };
+  | { action: 'NAME'; name: string; groupRevision?: number }
+  | { action: 'DISMISS'; groupRevision?: number };
 
 export function peopleApi(token: string, collectionId: number) {
   const url = '/api/collections/' + collectionId;
@@ -50,6 +52,8 @@ export function peopleApi(token: string, collectionId: number) {
       read<PeopleSummary>('/people' + (albumId === undefined ? '' : '?albumId=' + albumId), signal),
     reviews: (signal: AbortSignal, page: number, personId: string) =>
       read<Page>('/face-reviews?' + new URLSearchParams({ page: String(page), personId }), signal),
+    pending: (signal: AbortSignal, page: number) =>
+      read<Page<PendingFace>>('/face-reviews?pending=true&page=' + page, signal),
     tags: (signal: AbortSignal, assetId: string) =>
       read<Face[]>('/face-tags?assetId=' + encodeURIComponent(assetId), signal),
     updateGroup: (id: string, revision: number, change: { name: string } | { personId: string }) =>

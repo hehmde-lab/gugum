@@ -25,7 +25,7 @@ GROUPS = (
           select 1 from animal_group_rejections r where r.collection_id=p.collection_id
             and (r.person_id=p.id or r.target_id=p.id)))
       and not exists (select 1 from face_observations o where o.suggested_person_id=p.id)
-      and not exists (select 1 from face_candidates k where k.person_id=p.id)
+      and not exists (select 1 from face_candidates k join face_observations src on src.id=k.face_id where k.person_id=p.id and not src.review_pending)
       and bool_and(
         f.revision>0 and (f.matched_revision=-f.revision
                           or (%(receiving)s and f.matched_revision=0))

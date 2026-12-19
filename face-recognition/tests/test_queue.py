@@ -77,6 +77,177 @@ class QueueTest(unittest.TestCase):
             [("Людина 1", True, 2)],
         )
 
+    def test_people_and_pet_in_two_photos_never_share_the_same_photo_twice(self):
+        a, b = pending(self.db, self.cutoff, 10)
+        left = Observation(self.box, face=self.vector)
+        right = Observation((0.6, 0, 0.3, 0.3), face=np.roll(self.vector, 1))
+        dog = Observation(self.box, "dog", appearance=self.appearance)
+        publish(self.db, a, [left, right, dog])
+        publish(self.db, b, [right, dog, left])
+        group_observations(self.db, 1, lambda: True, True)
+        reconcile_animals(self.db, 1, lambda: True)
+        result = self.db.execute("""
+        select p.category,count(*),count(distinct f.asset_id),count(distinct f.x)
+        from face_people p join face_observations f on f.person_id=p.id group by p.id order by p.category
+        """).fetchall()
+        self.assertEqual(
+            result, [("dog", 2, 2, 1), ("person", 2, 2, 1), ("person", 2, 2, 1)]
+        )
+
+    def test_review_resumes_with_new_evidence_and_survives_an_idle_pass(self):
+        db = self.db
+        a, b = pending(db, self.cutoff, 10)
+        publish(db, a, self.faces)
+        group_observations(db, 1, lambda: True, True)
+        self.assertEqual(
+            db.execute(
+                "select person_id is not null,review_pending,revision from face_observations"
+            ).fetchone(),
+            (True, True, 1),
+        )
+        group_observations(db, 1, lambda: True, True)
+        self.assertEqual(
+            db.execute("select revision from face_observations").fetchone(), (1,)
+        )
+        publish(db, b, [Observation(self.box, face=self.vector, fallback=True)])
+        group_observations(db, 1, lambda: True, True)
+        self.assertEqual(
+            db.execute("""
+          select count(distinct person_id),count(person_id),bool_or(review_pending),bool_or(fallback_face)
+          from face_observations""").fetchone(),
+            (1, 2, False, True),
+        )
+
+    def test_old_people_recluster_while_manual_membership_is_preserved(self):
+        db = self.db
+        db.execute("update face_scans set queued_at=now()-interval '1 day'")
+        for job in pending(db, self.cutoff, 10):
+            publish(db, job, self.faces)
+        db.execute("""
+        insert into face_people(collection_id,id,name,placeholder,grouping_version)
+          select 2,asset_id,asset_id,true,3 from face_observations;
+        update face_observations set person_id=asset_id,revision=1;
+        update face_observations set matched_revision=0,embedding=null where asset_id='c';
+        update memory_collections set grouping_version=3;
+        """)
+        with patch("worker.Encoder") as encoder:
+            run(db, self.cutoff, 1, 1, lambda: True, True)
+            encoder.assert_not_called()
+        a, b, c = db.execute(
+            "select person_id from face_observations order by asset_id"
+        ).fetchall()
+        self.assertEqual(a, b)
+        self.assertIn(a, [("a",), ("b",)])
+        self.assertEqual(c, ("c",))
+        self.assertEqual(
+            db.execute("select count(*) from face_people").fetchone(), (2,)
+        )
+
+    def test_review_choices_are_ranked_and_skip_present_or_rejected_people(self):
+        db = self.db
+        a, b = pending(db, self.cutoff, 10)
+        basis = np.eye(128, dtype=np.float32)
+        publish(db, a, [Observation(self.box, face=v) for v in basis[:5]])
+        query = np.zeros(128, dtype=np.float32)
+        query[:5] = [0.4, 0.3, 0.2, 0.5, 0.6]
+        query[5] = np.sqrt(1 - query @ query)
+        publish(
+            db,
+            b,
+            [
+                Observation(self.box, face=basis[4]),
+                Observation((0.6, 0, 0.3, 0.3), face=query),
+            ],
+        )
+        for j in range(5):
+            db.execute(
+                "insert into face_people(collection_id,id,name) values (2,%s,%s)",
+                (str(j), str(j)),
+            )
+            db.execute(
+                "update face_observations set person_id=%s where embedding=%s",
+                (str(j), basis[j].tobytes()),
+            )
+        db.execute(
+            "insert into face_rejections select id,'3' from face_observations where person_id is null"
+        )
+        group_observations(db, 10, lambda: True, True)
+        self.assertEqual(
+            db.execute("""
+          select c.person_id from face_candidates c join face_observations f on f.id=c.face_id
+          where f.person_id is not null and f.review_pending and f.revision=c.observation_revision
+          order by c.position_index""").fetchall(),
+            [("0",), ("1",), ("2",)],
+        )
+        db.execute(
+            "update face_observations set created_at=now()-interval '31 days' where review_pending"
+        )
+        expire_vectors(db)
+        self.assertEqual(
+            db.execute("select count(*) from face_candidates").fetchone(), (0,)
+        )
+        self.assertEqual(
+            db.execute(
+                "select count(*) from face_observations where review_pending"
+            ).fetchone(),
+            (1,),
+        )
+
+    def test_preexisting_work_finishes_when_no_time_to_start_a_scan(self):
+        db = self.db
+        a, b = pending(db, self.cutoff, 10)
+        publish(db, a, self.faces)
+        run(db, self.cutoff, 1, 1, lambda: True, True, scan_remaining=lambda: False)
+        self.assertEqual(
+            db.execute(
+                "select person_id is not null,review_pending from face_observations"
+            ).fetchone(),
+            (True, True),
+        )
+        self.assertEqual(pending(db, self.cutoff, 10), [b])
+
+    def test_same_photo_strongest_face_wins_a_named_match_and_near_ties_wait(self):
+        db = self.db
+        a, b = pending(db, self.cutoff, 10)
+        publish(db, a, self.faces)
+        db.execute("""insert into face_people(collection_id,id,name) values(2,'p','Name');
+                    update face_observations set person_id='p'""")
+        for value in (0.56, 0.97):
+            with db.transaction(force_rollback=True):
+                v = self.vector.copy()
+                v[:2] = value, np.sqrt(1 - value**2)
+                publish(db, b, [Observation((0.6, 0, 0.3, 0.3), face=v), *self.faces])
+                group_observations(db, 10, lambda: True, True)
+                self.assertEqual(
+                    db.execute("""
+                  select person_id='p',review_pending from face_observations where asset_id='b' order by x
+                """).fetchall(),
+                    [(True, False) if value < 0.9 else (False, True), (False, True)],
+                )
+                if value < 0.9:
+                    self.assertEqual(
+                        db.execute("select count(*) from face_candidates").fetchone(),
+                        (0,),
+                    )
+
+    def test_expiry_before_upgrade_keeps_automatic_and_manual_owners_distinct(self):
+        db = self.db
+        for job in pending(db, self.cutoff, 10):
+            publish(db, job, self.faces)
+        db.execute("""
+        insert into face_people(collection_id,id,name,placeholder,grouping_version)
+          select 2,asset_id,asset_id,true,3 from face_observations;
+        update face_observations set person_id=asset_id,revision=1,created_at=now()-interval '31 days';
+        update face_observations set matched_revision=0 where asset_id='b'
+        """)
+        expire_vectors(db)
+        group_observations(db, 10, lambda: True, True)
+        self.assertEqual(
+            db.execute("""
+           select person_id,review_pending from face_observations order by asset_id""").fetchall(),
+            [("a", True), ("b", False)],
+        )
+
     def test_vector_storage_and_legacy_rows(self):
         db = self.db
         a, b = pending(db, self.cutoff, 10)
@@ -134,7 +305,7 @@ class QueueTest(unittest.TestCase):
         group_observations(db, 10, lambda: True, True)
         self.assertEqual(
             db.execute(
-                "select count(*) from face_observations where person_id<>'p'"
+                "select count(*) from face_observations where person_id<>'p' and review_pending"
             ).fetchone(),
             (1,),
         )
@@ -229,7 +400,13 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(a[0], b[0])
         self.assertNotEqual(b[0], c[0])
         self.assertCountEqual([a[1], b[1]], [1, 2])
-        self.assertEqual(c, ("c", 1))
+        self.assertEqual(c, ("c", 2))
+        self.assertEqual(
+            db.execute(
+                """select f.asset_id,c.person_id from face_candidates c join face_observations f on f.id=c.face_id where f.review_pending and f.revision=c.observation_revision"""
+            ).fetchall(),
+            [("c", "a")],
+        )
         self.assertEqual(self.grouping_versions(), (version, [version] * 2))
         # The two surviving groups have a weaker minimum score of 0.88.
         self.assertEqual(
@@ -242,7 +419,7 @@ class QueueTest(unittest.TestCase):
             db.execute(
                 "select face_revision from memory_collections where id=2"
             ).fetchone(),
-            (5,),
+            (6,),
         )
         # The global collection has no groups. Its pass is complete too.
         self.assertEqual(
@@ -334,7 +511,7 @@ class QueueTest(unittest.TestCase):
             db.execute(
                 "select person_id,revision from face_observations order by asset_id"
             ).fetchall(),
-            [("a", 1), ("b", 1), ("a", 1)],
+            [("a", 1), ("b", 2), ("a", 1)],
         )
 
     def seed_new_dogs(self, first, second):

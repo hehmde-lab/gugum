@@ -41,7 +41,7 @@ def read_preview(client, key):
         return body.read(MAX_BYTES + 1)
 
 
-def run(db, cutoff, batch, threads, remaining, suggestions):
+def run(db, cutoff, batch, threads, remaining, suggestions, scan_remaining=None):
     # Session lock auto-releases on disconnect. Each write is separately fenced
     # by the collection generation, source revision and current queue state.
     if not db.execute("select pg_try_advisory_lock(724927102189)").fetchone()[0]:
@@ -52,15 +52,19 @@ def run(db, cutoff, batch, threads, remaining, suggestions):
     # Upgrade existing collections and resume interrupted incremental work
     # before a large import can exhaust the time budget.
     reconcile_animals(db, batch, remaining)
-    group_observations(db, batch, remaining, suggestions)
+    # Resume interrupted grouping even if another import is already queued.
+    if db.execute("""select 1 from face_observations
+            where person_id is null and not review_pending limit 1""").fetchone():
+        group_observations(db, batch, remaining, suggestions)
+    scanning = scan_remaining or remaining
     encoder = client = None
     scanned = failures = 0
-    while remaining():
+    while scanning():
         jobs = pending(db, cutoff, batch, GROUPING_ALGORITHM_VERSION)
         if not jobs:
             break
         for job in jobs:
-            if not remaining():
+            if not scanning():
                 break
             if encoder is None:
                 encoder = Encoder(threads)
@@ -78,8 +82,8 @@ def run(db, cutoff, batch, threads, remaining, suggestions):
                 failures += 1
             publish(db, job, results)
             scanned += 1
-        # Finish groups throughout large imports, and resume interrupted batches next run.
-        group_observations(db, batch, remaining, suggestions)
+    # One batch plan across all completed photos, independent of scan order.
+    group_observations(db, batch, remaining, suggestions)
     # Newly numbered animals are pending even when an earlier scan published
     # its detections but stopped before assigning them.
     reconcile_animals(db, batch, remaining)
@@ -108,6 +112,7 @@ def main():
             threads,
             lambda: time.monotonic() < end,
             os.getenv("FACE_SUGGESTIONS_ENABLED", "true") == "true",
+            scan_remaining=lambda: time.monotonic() < end - 300,
         )
 
 

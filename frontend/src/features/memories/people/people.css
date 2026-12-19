@@ -296,6 +296,45 @@ dialog.people-dialog {
   align-items: center;
   min-height: 44px;
 }
+.pending-photo {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+.pending-photo .person-portrait {
+  width: 100%;
+  border-radius: 10px;
+  margin: 0;
+}
+.pending-photo .face-image {
+  justify-self: center;
+  max-width: 100%;
+}
+.pending-photo .face-image img {
+  width: auto;
+  max-width: 100%;
+  max-height: 32dvh;
+  margin: auto;
+}
+.pending-photo .face-image div {
+  width: fit-content;
+  margin: auto;
+}
+.pending-target {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.pending-target .person-portrait {
+  flex: none;
+  border-radius: 10px;
+  width: min(32%, 8rem);
+}
+.pending-matches .people-portraits {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 @media (max-width: 360px) {
   .animal-pair .animal-pager {
     gap: 0;

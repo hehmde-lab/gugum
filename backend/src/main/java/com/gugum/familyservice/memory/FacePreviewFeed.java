@@ -52,7 +52,7 @@ class FacePreviewFeed {
                         + (category
                                 ? " and f.id in (select id from detection_categories where"
                                         + " category=?)"
-                                : " and f.person_id=?");
+                                : " and f.person_id=?" + FaceQueries.VISIBLE_GROUP);
         var params = new ArrayList<Object>(Arrays.asList(id, album, album, filter));
         if (dates.start() != null) {
             matches +=

@@ -124,6 +124,28 @@ values(?,?,?,0.2,0.2,0.3,0.3,'model',?,?)
                 "select count(*) from " + table + " where collection_id=?", Integer.class, id);
     }
 
+    private void pending(String key, String observation, String category) {
+        scan(key, observation, category, null);
+        db.update(
+                """
+                update face_observations set review_pending=true,revision=1,matched_revision=-1,
+                    appearance_model='model',appearance_embedding=? where id=?
+                """,
+                new byte[] {1},
+                observation);
+    }
+
+    private void candidate(String observation, String person, int position) {
+        db.update(
+                """
+                insert into face_candidates(collection_id,face_id,person_id,category,position_index,level,observation_revision)
+                select collection_id,id,?,category,?,'UNCERTAIN',revision from face_observations where id=?
+                """,
+                person,
+                position,
+                observation);
+    }
+
     private MockHttpServletRequestBuilder edit(String person, Map<String, ?> body)
             throws Exception {
         return put(path + "/people/" + person)
@@ -206,6 +228,11 @@ values(?,?,?,0.2,0.2,0.3,0.3,'model',?,?)
         String target = group("dog", "Собака 2", true);
         scan(asset, face, "dog", person);
         scan(other, UUID.randomUUID().toString(), "dog", target);
+        for (String group : List.of(person, target)) {
+            var key = UUID.randomUUID().toString();
+            image(key);
+            scan(key, UUID.randomUUID().toString(), "dog", group);
+        }
         db.update(
                 """
                 update face_observations set revision=1,appearance_model='model',appearance_embedding=?
@@ -260,7 +287,7 @@ values(?,?,?,0.2,0.2,0.3,0.3,'model',?,?)
                 .andExpect(jsonPath("$.revision").value(1))
                 .andExpect(jsonPath("$.people.length()").value(1))
                 .andExpect(jsonPath("$.people[0].id").value(pair.target()))
-                .andExpect(jsonPath("$.people[0].count").value(2))
+                .andExpect(jsonPath("$.people[0].count").value(4))
                 .andExpect(jsonPath("$.suggestions").isEmpty());
         assertThat(matchedRevision(face)).isZero();
         assertThat(count("animal_group_suggestions")).isZero();
@@ -337,6 +364,278 @@ values(?,?,?,0.2,0.2,0.3,0.3,'model',?,?)
         mvc.perform(delete(path + "/memories/" + removed)).andExpect(status().isNoContent());
         assertThat(count("animal_group_suggestions")).isZero();
         assertThat(count("face_people")).isEqualTo(2);
+    }
+
+    @Test
+    void internalSingletonsAreUnassignedAndOnlyVisibleGroupsCanReceiveThem() throws Exception {
+        String source = group("person", "Людина 1", true);
+        String hidden = group("person", "Людина 2", true);
+        String target = group("person", "Олена", false);
+        var legacy = UUID.randomUUID().toString();
+        scan(asset, face, "person", source);
+        scan(other, legacy, "person", hidden);
+        String key = UUID.randomUUID().toString();
+        image(key);
+        scan(key, UUID.randomUUID().toString(), "person", target);
+        db.update(
+                "update face_observations set revision=1,embedding=? where collection_id=?",
+                new byte[] {1},
+                id);
+        db.update("update face_observations set review_pending=true where id=?", face);
+        candidate(face, hidden, 1);
+        candidate(face, target, 2);
+        mvc.perform(get(path + "/people"))
+                .andExpect(jsonPath("$.reviewCount").value(2))
+                .andExpect(jsonPath("$.pending").value(0))
+                .andExpect(jsonPath("$.people.length()").value(1))
+                .andExpect(jsonPath("$.people[0].id").value(target));
+        mvc.perform(get(path + "/face-tags?assetId=" + asset))
+                .andExpect(jsonPath("$[0].person").doesNotExist())
+                .andExpect(jsonPath("$[0].candidates.length()").value(1))
+                .andExpect(jsonPath("$[0].candidates[0].id").value(target));
+        mvc.perform(get(path + "/face-reviews?pending=true"))
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.items[0].person").doesNotExist())
+                .andExpect(jsonPath("$.items[1].person").doesNotExist());
+        mvc.perform(get(path + "/face-reviews?personId=" + hidden))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(path + "/memories/previews?personId=" + hidden))
+                .andExpect(jsonPath("$.totalItems").value(0));
+        mvc.perform(edit(hidden, Map.of("revision", 0, "name", "Анна")))
+                .andExpect(status().isNotFound());
+        var invalid =
+                Map.of("action", "CONFIRM", "revision", 1, "personId", hidden, "groupRevision", 0);
+        mvc.perform(decide(face, invalid)).andExpect(status().isNotFound());
+        var confirm =
+                Map.of("action", "CONFIRM", "revision", 1, "personId", target, "groupRevision", 0);
+        mvc.perform(decide(face, confirm)).andExpect(status().isNoContent());
+        mvc.perform(decide(face, confirm)).andExpect(status().isConflict());
+        assertThat(count("face_people")).isEqualTo(2);
+        assertThat(count("face_candidates")).isZero();
+        mvc.perform(decide(legacy, Map.of("action", "NAME", "revision", 1, "name", "Анна")))
+                .andExpect(status().isNoContent());
+        assertThat(count("face_people")).isEqualTo(2);
+        mvc.perform(get(path + "/people"))
+                .andExpect(jsonPath("$.reviewCount").value(0))
+                .andExpect(jsonPath("$.people.length()").value(2));
+    }
+
+    @Test
+    void placeholderVisibilityFollowsActiveMembershipAcrossPhotosAndManualDecisions()
+            throws Exception {
+        var group = group("dog", "Собака 1", true);
+        scan(asset, face, "dog", group);
+        long removed = memory;
+        memory = created(path + "/memories", "{\"title\":\"Winter\",\"albumId\":0}");
+        var second = UUID.randomUUID().toString();
+        var key = UUID.randomUUID().toString();
+        image(key);
+        scan(key, second, "dog", group);
+        db.update(
+                "update face_observations set revision=1,review_pending=true where collection_id=?",
+                id);
+        mvc.perform(get(path + "/people"))
+                .andExpect(jsonPath("$.reviewCount").value(0))
+                .andExpect(jsonPath("$.people[0].count").value(2));
+        db.update("update memory_assets set face_revision=1 where id=?", asset);
+        mvc.perform(get(path + "/people"))
+                .andExpect(jsonPath("$.reviewCount").value(1))
+                .andExpect(jsonPath("$.people").isEmpty());
+        db.update("update memory_assets set face_revision=0 where id=?", asset);
+        db.update("update face_observations set review_pending=false where collection_id=?", id);
+        mvc.perform(delete(path + "/memories/" + removed)).andExpect(status().isNoContent());
+        mvc.perform(get(path + "/face-reviews?pending=true"))
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(second));
+        var dismiss = Map.of("action", "DISMISS", "revision", 1, "groupRevision", 0);
+        var name = Map.of("action", "NAME", "revision", 1, "groupRevision", 0, "name", "Рекс");
+        mvc.perform(decide(second, dismiss)).andExpect(status().isConflict());
+        mvc.perform(decide(second, name)).andExpect(status().isConflict());
+        db.update("update face_observations set matched_revision=0 where id=?", second);
+        mvc.perform(get(path + "/people"))
+                .andExpect(jsonPath("$.reviewCount").value(0))
+                .andExpect(jsonPath("$.people[0].id").value(group));
+    }
+
+    @Test
+    void singletonAnimalsCannotBeMergedThroughHiddenSuggestions() throws Exception {
+        var pair = suggestDogs();
+        db.update("delete from face_observations where person_id=? and id<>?", pair.person(), face);
+        mvc.perform(get(path + "/people"))
+                .andExpect(jsonPath("$.reviewCount").value(1))
+                .andExpect(jsonPath("$.suggestions").isEmpty());
+        mvc.perform(review(pair, 0, true)).andExpect(status().isNotFound());
+        mvc.perform(decide(face, Map.of("action", "DISMISS", "revision", 1)))
+                .andExpect(status().isNoContent());
+        assertThat(count("face_people")).isOne();
+        assertThat(count("animal_group_suggestions")).isZero();
+    }
+
+    @Test
+    void viewerReviewsRankedPeopleAndOtherDetectionsKeepTheirSuggestions() throws Exception {
+        grant("guest@example.org", "VIEW");
+        var viewer = user("guest@example.org").roles("MEMBER");
+        var first = group("person", "Олена", false);
+        var second = group("person", "Людина 1", true);
+        for (String person : List.of(first, second)) {
+            String key = UUID.randomUUID().toString();
+            image(key);
+            scan(key, UUID.randomUUID().toString(), "person", person);
+        }
+        pending(asset, face, "person");
+        candidate(face, second, 2);
+        candidate(face, first, 1);
+        String queue = path + "/face-reviews?pending=true";
+        mvc.perform(get(path + "/people?albumId=999999").with(viewer))
+                .andExpect(jsonPath("$.people").isEmpty())
+                .andExpect(jsonPath("$.reviewCount").value(1));
+        mvc.perform(get(queue).with(viewer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revision").value(0))
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(face))
+                .andExpect(jsonPath("$.items[0].person").doesNotExist())
+                .andExpect(jsonPath("$.items[0].candidates[0].id").value(first))
+                .andExpect(jsonPath("$.items[0].candidates[1].id").value(second))
+                .andExpect(
+                        jsonPath("$.items[0].candidates[0].portrait.previewUrl")
+                                .value("signed-preview"))
+                .andExpect(jsonPath("$.items[0].candidates[0].embedding").doesNotExist())
+                .andExpect(jsonPath("$.items[0].appearanceEmbedding").doesNotExist());
+        mvc.perform(get(queue + "&page=1")).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get(queue + "&albumId=0")).andExpect(status().isBadRequest());
+        mvc.perform(get(queue + "&personId=" + first)).andExpect(status().isBadRequest());
+        var next = UUID.randomUUID().toString();
+        pending(other, next, "person");
+        candidate(next, first, 1);
+        var decision =
+                Map.of("action", "CONFIRM", "revision", 1, "personId", first, "groupRevision", 0);
+        mvc.perform(decide(face, decision).with(viewer)).andExpect(status().isNoContent());
+        mvc.perform(decide(face, decision).with(viewer)).andExpect(status().isConflict());
+        mvc.perform(decide(next, decision).with(viewer)).andExpect(status().isConflict());
+        assertThat(matchedRevision(face)).isZero();
+        assertThat(count("face_candidates")).isOne();
+        mvc.perform(get(queue).with(viewer))
+                .andExpect(jsonPath("$.revision").value(1))
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(next))
+                .andExpect(jsonPath("$.items[0].candidates[0].count").value(2));
+        var manual =
+                Map.of("action", "CONFIRM", "revision", 1, "personId", second, "groupRevision", 1);
+        mvc.perform(decide(next, manual).with(viewer)).andExpect(status().isNoContent());
+        mvc.perform(get(path + "/face-tags?assetId=" + other).with(viewer))
+                .andExpect(jsonPath("$[0].person.id").value(second));
+        assertThat(count("face_candidates")).isZero();
+    }
+
+    @Test
+    void manualCorrectionAndTrashRetireOnlyCandidatesLosingExamples() throws Exception {
+        var moved = group("person", "Тарас", false);
+        var trashed = group("person", "Олена", false);
+        var unchanged = group("person", "Петро", false);
+        long removed = memory;
+        scan(asset, face, "person", moved);
+        scan(other, UUID.randomUUID().toString(), "person", trashed);
+        memory = created(path + "/memories", "{\"title\":\"Winter\",\"albumId\":0}");
+        var observation = UUID.randomUUID().toString();
+        var source = UUID.randomUUID().toString();
+        image(source);
+        pending(source, observation, "person");
+        int position = 1;
+        for (String person : List.of(moved, trashed, unchanged)) {
+            var key = UUID.randomUUID().toString();
+            image(key);
+            scan(key, UUID.randomUUID().toString(), "person", person);
+            candidate(observation, person, position++);
+        }
+        mvc.perform(decide(face, Map.of("action", "DISMISS", "revision", 0)))
+                .andExpect(status().isNoContent());
+        assertThat(count("face_candidates")).isEqualTo(2);
+        mvc.perform(delete(path + "/memories/" + removed)).andExpect(status().isNoContent());
+        assertThat(count("face_people")).isEqualTo(3);
+        mvc.perform(get(path + "/face-reviews?pending=true"))
+                .andExpect(jsonPath("$.items[0].candidates.length()").value(1))
+                .andExpect(jsonPath("$.items[0].candidates[0].id").value(unchanged));
+    }
+
+    @Test
+    void queueSuppressesObsoleteSuggestionsAndRejectsDuplicateAssignmentsInOnePhoto()
+            throws Exception {
+        pending(asset, face, "dog");
+        db.update(
+                "update face_observations set person_id=?,review_pending=false where id=?",
+                group("dog", "Собака 1", true),
+                face);
+        var target = group("dog", "Рекс", false);
+        scan(other, UUID.randomUUID().toString(), "dog", target);
+        candidate(face, target, 1);
+        var queue = path + "/face-reviews?pending=true";
+        mvc.perform(get(queue)).andExpect(jsonPath("$.items[0].candidates[0].id").value(target));
+        db.update("update face_candidates set observation_revision=0 where face_id=?", face);
+        mvc.perform(get(queue)).andExpect(jsonPath("$.items[0].candidates").isEmpty());
+        db.update("update face_candidates set observation_revision=1 where face_id=?", face);
+        db.update("insert into face_rejections(face_id,person_id) values(?,?)", face, target);
+        mvc.perform(get(queue)).andExpect(jsonPath("$.items[0].candidates").isEmpty());
+        db.update("delete from face_rejections where face_id=?", face);
+        db.update("update memory_assets set face_revision=1 where id=?", other);
+        mvc.perform(get(queue)).andExpect(jsonPath("$.items[0].candidates").isEmpty());
+        db.update(
+                """
+                insert into face_observations(collection_id,id,asset_id,x,y,w,h,model,category,person_id)
+                values(?,?,?,0,0,0.1,0.1,'model','dog',?)
+                """,
+                id,
+                UUID.randomUUID().toString(),
+                asset,
+                target);
+        mvc.perform(get(queue)).andExpect(jsonPath("$.items[0].candidates").isEmpty());
+        mvc.perform(
+                        decide(
+                                face,
+                                Map.of(
+                                        "action",
+                                        "CONFIRM",
+                                        "revision",
+                                        1,
+                                        "personId",
+                                        target,
+                                        "groupRevision",
+                                        0)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(queue)).andExpect(jsonPath("$.total").value(1));
+        db.update("update memory_assets set face_revision=1 where id=?", asset);
+        mvc.perform(get(queue)).andExpect(jsonPath("$.total").value(0));
+        mvc.perform(get(path + "/people")).andExpect(jsonPath("$.reviewCount").value(0));
+    }
+
+    @Test
+    void onlyViewersCanNameOrDismissPendingAnimalsWithoutCandidates() throws Exception {
+        var queue = path + "/face-reviews?pending=true";
+        pending(asset, face, "cat");
+        String fresh = UUID.randomUUID().toString();
+        scan(other, fresh, "cat", null);
+        var outsider = user("outsider@example.org").roles("OWNER");
+        var create = Map.of("action", "NAME", "revision", 1, "name", "Кіт");
+        mvc.perform(get(queue).with(outsider)).andExpect(status().isForbidden());
+        mvc.perform(decide(face, create).with(outsider)).andExpect(status().isForbidden());
+        verify(storage, never()).createViewUrl(anyString());
+        assertThat(count("face_people")).isZero();
+        grant("guest@example.org", "VIEW");
+        var viewer = user("guest@example.org").roles("MEMBER");
+        mvc.perform(get(queue).with(viewer))
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].candidates").isEmpty());
+        mvc.perform(decide(face, create).with(viewer)).andExpect(status().isNoContent());
+        mvc.perform(get(path + "/people"))
+                .andExpect(jsonPath("$.reviewCount").value(0))
+                .andExpect(jsonPath("$.people[0].placeholder").value(false))
+                .andExpect(jsonPath("$.people[0].name").value("Кіт"));
+        assertThat(matchedRevision(face)).isZero();
+        db.update("update face_observations set review_pending=true where id=?", fresh);
+        mvc.perform(decide(fresh, Map.of("action", "DISMISS", "revision", 0)).with(viewer))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(queue)).andExpect(jsonPath("$.total").value(0));
+        assertThat(count("face_observations")).isOne();
     }
 
     @Test

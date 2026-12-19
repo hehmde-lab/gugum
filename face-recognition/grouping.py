@@ -1,16 +1,17 @@
 """Group previously unassigned detections, including ones from earlier runs."""
 
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from uuid import uuid4
 
 from animal_groups import comparison_score, merge_batches, rescore
 from animal_matches import AUTO, LEAD
 from duplicates import deduplicate
 from queue_store import ACTIVE_IMAGE, SOURCES, lock_collection, vectors
-from recognition import MIN_LEAD, identify
+from recognition import MIN_LEAD
+from group_plan import Detection, people, animals, remove_singletons, candidates
 
 # Bump only when existing assignments need another historical pass.
-GROUPING_ALGORITHM_VERSION = 3
+GROUPING_ALGORITHM_VERSION = 4
 
 # Category is an internal matching boundary. Only individual groups get labels.
 LABELS = {
@@ -36,63 +37,37 @@ OBSERVATIONS = (
 
 
 class Groups:
-    def __init__(self, db, collection, include_named):
+    def __init__(self, db, collection, rows, named, include_named):
         self.db = db
         self.collection = collection
-        people = db.execute(
-            "select id,name,placeholder,grouping_version from face_people where collection_id=%s",
-            (collection,),
-        ).fetchall()
-        self.names = {name for _, name, _, _ in people}
-        self.named = {key for key, _, placeholder, _ in people if not placeholder}
-        self.pending = {
-            key
-            for key, _, placeholder, version in people
-            if placeholder and version < GROUPING_ALGORITHM_VERSION
+        self.named = named if include_named else set()
+        self.provisional = set()
+        self.samples = defaultdict(lambda: deque(maxlen=5))
+        for row in rows:
+            if (
+                row.owner
+                and row.visual is not None
+                and (include_named or row.owner not in named)
+            ):
+                self.samples[row.owner].append(row.visual)
+
+    def animal(self, visual, changed):
+        scores = {
+            key: max(float(visual @ v) for v in samples)
+            for key, samples in self.samples.items()
         }
-        self.next_number = defaultdict(lambda: 1)
-        self.examples = defaultdict(lambda: defaultdict(lambda: deque(maxlen=5)))
-        rows = db.execute(
-            """select category,person_id,model,embedding,appearance_model,appearance_embedding from (
-                select f.category,f.person_id,f.model,f.embedding,f.appearance_model,f.appearance_embedding,
-                       row_number() over (partition by f.person_id order by f.created_at desc,f.id) as rank """
-            + OBSERVATIONS
-            + """ and f.collection_id=%s and f.person_id is not null
-                  and (f.embedding is not null or f.appearance_embedding is not null)
-                  and (%s or exists (select 1 from face_people p where p.id=f.person_id and p.placeholder))
-                ) refs where rank<=5 order by rank desc""",
-            (collection, include_named),
-        )
-        for category, person, *data in rows:
-            self.examples[category][person].append(vectors(*data))
-
-    def placeholder(self, category):
-        while True:
-            name = f"{LABELS[category]} {self.next_number[category]}"
-            self.next_number[category] += 1
-            if name not in self.names:
-                self.names.add(name)
-                return name
-
-    def animal(self, visual, references, changed):
-        scores = defaultdict(lambda: -1.0)
-        for key, _, sample in references:
-            if sample is not None:
-                scores[key] = max(scores[key], float(visual @ sample))
         ranked = sorted(scores, key=lambda key: (-scores[key], key))
         if not ranked or scores[ranked[0]] < AUTO:
-            # Include unresolved new groups in the joint ranking after commit.
             return None, 0
         target = ranked[0]
         gap = scores[target] - scores[ranked[1]] if len(ranked) > 1 else 1
         if target in self.named:
-            # A named pet still needs the normal lead. Never promote a runner-up.
             return (target if gap >= MIN_LEAD else None), GROUPING_ALGORITHM_VERSION
         if len(ranked) > 1 and scores[ranked[1]] >= AUTO and gap < LEAD:
-            if all(key in self.pending for key in ranked if scores[key] >= AUTO):
+            if all(key in self.provisional for key in ranked if scores[key] >= AUTO):
                 return None, 0
             return None, GROUPING_ALGORITHM_VERSION
-        if target in self.pending:
+        if target in self.provisional:
             return None, 0
         score = comparison_score(
             self.db,
@@ -104,105 +79,242 @@ class Groups:
             changed.get(target, []),
         )
         if score is None:
-            # The leading candidate is protected or missing evidence.
             return None, GROUPING_ALGORITHM_VERSION
         if score < AUTO:
             return None, 0
         return target, GROUPING_ALGORITHM_VERSION
 
-    def assign(self, rows):
-        decisions = []
-        used = defaultdict(set)
-        changed = defaultdict(list)
-        for asset, face, category, *data, rejected, present, single in rows:
-            facial, visual = vectors(*data)
-            examples = self.examples[category]
-            used[asset].update(present)
-            references = [
-                (person, f, a)
-                for person, samples in examples.items()
-                if person not in used[asset]
-                for f, a in samples
-            ]
-            person = None
-            version = GROUPING_ALGORITHM_VERSION
-            if category == "person":
-                person = identify(facial, visual, references, rejected).suggestion
-            elif single and not rejected and visual is not None:
-                person, version = self.animal(visual, references, changed)
-            name = None
-            if person is None:
-                person = str(uuid4())
-                name = self.placeholder(category)
-                if version == 0:
-                    self.pending.add(person)
-            elif category != "person" and person not in self.named:
-                changed[person].append(visual)
-            used[asset].add(person)
-            # Make each new group usable immediately, even within the first batch.
-            if facial is not None or visual is not None:
-                examples[person].append((facial, visual))
-            decisions.append((face, category, person, name, version))
-        return decisions, changed
+
+def load_rows(db, collection, category):
+    raw = db.execute(
+        """select f.asset_id,f.id,f.person_id,f.revision,f.review_pending,f.fallback_face,
+        array(select person_id from face_rejections where face_id=f.id),
+        not exists(select 1 from face_observations other where other.asset_id=f.asset_id
+                   and other.category=f.category and other.id<>f.id),
+        p.placeholder,p.grouping_version,f.matched_revision,
+        (select count(*) from face_observations all_rows where all_rows.collection_id=f.collection_id and all_rows.person_id=f.person_id),
+        exists(select 1 from face_rejections r where r.person_id=p.id)
+        or exists(select 1 from animal_group_rejections r where r.person_id=p.id or r.target_id=p.id)
+        or exists(select 1 from face_observations s2 where s2.collection_id=f.collection_id and s2.suggested_person_id=p.id),
+        f.model,f.embedding,f.appearance_model,f.appearance_embedding """
+        + SOURCES
+        + """ join face_observations f on f.asset_id=s.asset_id and f.collection_id=s.collection_id
+        left join face_people p on p.id=f.person_id """
+        + ACTIVE_IMAGE
+        + """ and s.status='DONE' and f.collection_id=%s and f.category=%s order by f.created_at,f.asset_id,f.id""",
+        (collection, category),
+    )
+    rows = []
+    named = set()
+    protected = set()
+    totals = {}
+    for (
+        asset,
+        key,
+        owner,
+        revision,
+        pending,
+        fallback,
+        rejected,
+        single,
+        placeholder,
+        version,
+        marker,
+        count,
+        referenced,
+        *data,
+    ) in raw:
+        facial, visual = vectors(*data)
+        if owner:
+            totals[owner] = count
+            if not placeholder:
+                named.add(owner)
+            if (
+                not placeholder
+                or version > GROUPING_ALGORITHM_VERSION
+                or revision <= 0
+                or marker != -revision
+                or rejected
+                or referenced
+                or (
+                    category == "person"
+                    and count > 1
+                    and facial is None
+                    and visual is None
+                )
+            ):
+                protected.add(owner)
+        rows.append(
+            Detection(
+                asset,
+                key,
+                owner,
+                revision,
+                pending,
+                fallback,
+                rejected,
+                single,
+                False,
+                facial,
+                visual,
+                automatic=bool(placeholder and revision > 0 and marker == -revision),
+            )
+        )
+    active = Counter(r.owner for r in rows)
+    for row in rows:
+        row.protected = bool(
+            row.owner
+            and (row.owner in protected or active[row.owner] != totals[row.owner])
+        )
+    return rows, named
 
 
 def group_observations(db, batch, remaining, include_named):
-    collections = db.execute(
-        "select distinct c.id,c.face_generation,c.face_revision "
+    # Revisit unresolved detections only when new evidence arrives. A trash
+    # or move can also leave a previously valid automatic group with one photo.
+    work = db.execute(
+        """select distinct f.collection_id,f.category """
         + OBSERVATIONS
-        + " and f.person_id is null and c.grouping_version<=%s order by c.id",
-        (GROUPING_ALGORITHM_VERSION,),
+        + """
+      and c.grouping_version<=%s and (
+        (f.person_id is null and not f.review_pending)
+        or exists(select 1 from face_people p where p.id=f.person_id and p.placeholder
+            and p.grouping_version<=%s and (
+             (p.category='person' and p.grouping_version<%s)
+             or (not f.review_pending and f.revision>0 and f.matched_revision=-f.revision
+                 and not exists(select 1 from face_rejections r where r.face_id=f.id or r.person_id=p.id)
+                 and not exists(select 1 from animal_group_rejections r where r.person_id=p.id or r.target_id=p.id)
+                 and not exists(select 1 from face_observations r where r.suggested_person_id=p.id)
+                 and not exists
+                 (select 1 from face_observations o where o.collection_id=p.collection_id and o.person_id=p.id and o.id<>f.id))
+            ))) order by 1,2""",
+        (GROUPING_ALGORITHM_VERSION,) * 3,
     ).fetchall()
-    for collection, generation, revision in collections:
+    for collection, category in work:
         if not remaining():
             return
-        groups = Groups(db, collection, include_named)
-        while remaining():
-            rows = db.execute(
-                """select f.asset_id,f.id,f.category,f.model,f.embedding,
-                          f.appearance_model,f.appearance_embedding,
-                          array(select person_id from face_rejections where face_id=f.id),
-                          array(select person_id from face_observations other
-                                where other.asset_id=f.asset_id and other.person_id is not null),
-                          not exists (select 1 from face_observations other
-                                      where other.asset_id=f.asset_id and other.category=f.category
-                                        and other.id<>f.id) """
-                + OBSERVATIONS
-                + """ and f.collection_id=%s and f.person_id is null
-                      order by f.created_at,f.asset_id,f.id limit %s""",
-                (collection, batch),
-            ).fetchall()
-            if not rows:
-                break
-            decisions, changed = groups.assign(rows)
+        state = db.execute(
+            "select face_generation,face_revision from memory_collections where id=%s",
+            (collection,),
+        ).fetchone()
+        if not state:
+            continue
+        rows, named = load_rows(db, collection, category)
+        targets = {r.key: r.owner for r in rows}
+        refresh, offers = [], []
+        if category == "person":
+            people(rows, targets, named, include_named, remaining)
+        else:
+            groups = Groups(db, collection, rows, named, include_named)
+            changed = animals(rows, targets, groups, remaining)
             refresh, offers = rescore(
                 db, collection, GROUPING_ALGORITHM_VERSION, changed, []
             )
-            with db.transaction():
-                # A rename, manual correction or trash can invalidate the examples.
-                # Discard the entire stale plan and reload on a later pass.
-                if lock_collection(db, collection) != (generation, revision):
-                    break
-                store_suggestions(db, collection, refresh, offers)
-                for face, category, person, name, version in decisions:
-                    if name is not None:
-                        db.execute(
-                            """insert into face_people(collection_id,id,name,category,placeholder,grouping_version)
-                               values (%s,%s,%s,%s,true,%s)""",
-                            (collection, person, name, category, version),
-                        )
-                    db.execute("delete from face_candidates where face_id=%s", (face,))
-                    db.execute(
-                        """update face_observations
-                           set person_id=%s,suggested_person_id=null,revision=revision+1
-                           where collection_id=%s and id=%s and person_id is null""",
-                        (person, collection, face),
-                    )
-                db.execute(
-                    "update memory_collections set face_revision=face_revision+1 where id=%s",
-                    (collection,),
+        # Keep the internal identity for future matches. Only visible groups
+        # can supply portraits or be offered as manual assignment targets.
+        visible = targets.copy()
+        remove_singletons(rows, visible)
+        choices = candidates(rows, visible, named, include_named, remaining)
+        pending = {k for k, v in visible.items() if v is None}
+        reserved = set(targets.values())
+        for row in rows:
+            if not targets[row.key]:
+                owner = (
+                    row.owner
+                    if row.owner and row.owner not in reserved
+                    else str(uuid4())
                 )
-                revision += 1
+                targets[row.key] = owner
+                reserved.add(owner)
+        if not remaining():
+            return
+        with db.transaction():
+            if lock_collection(db, collection) != state:
+                continue
+            store_suggestions(db, collection, refresh, offers)
+            publish_groups(db, collection, category, rows, targets, choices, pending)
+
+
+def publish_groups(db, collection, category, rows, targets, choices, pending):
+    existing = {r.owner for r in rows if r.owner}
+    planned = {p for p in targets.values() if p}
+    names = {
+        r[0]
+        for r in db.execute(
+            "select name from face_people where collection_id=%s", (collection,)
+        )
+    }
+    number = 1
+    new = []
+    blocked = {
+        targets[r.key]
+        for r in rows
+        if r.key in pending and (not r.single or r.rejected or not r.allow_merge)
+    }
+    for person in sorted(planned - existing):
+        while f"{LABELS[category]} {number}" in names:
+            number += 1
+        new.append(
+            (
+                collection,
+                person,
+                f"{LABELS[category]} {number}",
+                category,
+                GROUPING_ALGORITHM_VERSION
+                if category == "person" or person in blocked
+                else 0,
+            )
+        )
+        number += 1
+    updates = []
+    suggestions = []
+    for row in rows:
+        target = targets[row.key]
+        if target == row.owner and not row.pending and row.key not in pending:
+            continue
+        updates.append((target, row.key in pending, collection, row.key))
+        for pos, key in enumerate(choices.get(row.key, []), 1):
+            suggestions.append(
+                (collection, row.key, key, category, pos, row.revision + 1)
+            )
+    if category == "person":
+        db.execute(
+            """update face_people set grouping_version=%s where collection_id=%s
+            and placeholder and category='person' and grouping_version<%s""",
+            (GROUPING_ALGORITHM_VERSION, collection, GROUPING_ALGORITHM_VERSION),
+        )
+    if not updates:
+        return
+    with db.cursor() as cursor:
+        cursor.executemany(
+            """insert into face_people(collection_id,id,name,category,placeholder,grouping_version)
+            values(%s,%s,%s,%s,true,%s)""",
+            new,
+        )
+        db.execute(
+            "delete from face_candidates where face_id=any(%s)",
+            ([r[-1] for r in updates],),
+        )
+        cursor.executemany(
+            """update face_observations set person_id=%s,review_pending=%s,
+            suggested_person_id=null,revision=revision+1,matched_revision=-(revision+1)
+            where collection_id=%s and id=%s""",
+            updates,
+        )
+        db.execute(
+            """delete from face_people where collection_id=%s and placeholder and id=any(%s)
+               and not exists(select 1 from face_observations f where f.collection_id=face_people.collection_id and f.person_id=face_people.id)""",
+            (collection, list(existing - planned)),
+        )
+        cursor.executemany(
+            """insert into face_candidates(collection_id,face_id,person_id,category,
+             position_index,level,observation_revision) values(%s,%s,%s,%s,%s,'UNCERTAIN',%s)""",
+            suggestions,
+        )
+    db.execute(
+        "update memory_collections set face_revision=face_revision+1 where id=%s",
+        (collection,),
+    )
 
 
 def reconcile_animals(db, batch, remaining):
@@ -280,10 +392,21 @@ def store_suggestions(db, collection, refresh, offers):
 
 
 def apply_moves(db, collection, moves):
+    affected = list({key for target, _, source in moves for key in (target, source)})
+    db.execute(
+        """delete from face_candidates where collection_id=%s and face_id in
+               (select id from face_observations where collection_id=%s and person_id=any(%s))""",
+        (collection, collection, affected),
+    )
+    db.execute(
+        """update face_observations set review_pending=false,revision=revision+1,matched_revision=-(revision+1)
+                   where collection_id=%s and review_pending and person_id=any(%s)""",
+        (collection, [target for target, _, _ in moves]),
+    )
     with db.cursor() as cursor:
         cursor.executemany(
             """update face_observations
-               set person_id=%s,revision=revision+1,matched_revision=-(revision+1)
+               set person_id=%s,review_pending=false,revision=revision+1,matched_revision=-(revision+1)
                where collection_id=%s and person_id=%s""",
             moves,
         )

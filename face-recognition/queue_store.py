@@ -73,13 +73,16 @@ def expire_collection(db, collection):
         """
         with expired as (
             update face_observations f set embedding=null, appearance_embedding=null,
-                appearance_model=null,suggested_person_id=null,revision=revision+1
+                appearance_model=null,suggested_person_id=null,revision=revision+1,
+                matched_revision=case when revision>0 and matched_revision=-revision
+                                      then -(revision+1) else matched_revision end
             where f.collection_id=%s and """
         + EXPIRED
         + """
             returning id,person_id
         ), cleared as (
             delete from face_candidates where face_id in (select id from expired)
+                or person_id in (select person_id from expired)
         ), forgotten as (
             delete from face_rejections where face_id in (select id from expired)
         ), invalidated as (
@@ -89,9 +92,9 @@ def expire_collection(db, collection):
             returning collection_id
         )
         update memory_collections set face_revision=face_revision+1
-        where id in (select collection_id from invalidated)
+        where id=%s and exists(select 1 from expired)
     """,
-        (collection, collection),
+        (collection, collection, collection),
     )
 
 
@@ -168,8 +171,8 @@ def publish(db, job, results):
         for subject in results or []:
             db.execute(
                 """insert into face_observations
-                   (collection_id,id,asset_id,x,y,w,h,model,embedding,category,appearance_model,appearance_embedding)
-                   values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                   (collection_id,id,asset_id,x,y,w,h,model,embedding,category,appearance_model,appearance_embedding,fallback_face)
+                   values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                 (
                     collection,
                     str(uuid4()),
@@ -180,6 +183,7 @@ def publish(db, job, results):
                     subject.category,
                     APPEARANCE_FORMAT if subject.appearance is not None else None,
                     encode_vector(subject.appearance),
+                    subject.fallback,
                 ),
             )
 

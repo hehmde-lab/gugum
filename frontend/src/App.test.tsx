@@ -1180,6 +1180,7 @@ function openPeople(
   owner: boolean,
   request: (path: string, init: RequestInit) => Response,
   global = false,
+  albumId?: number,
 ) {
   const user = userEvent.setup();
   vi.mocked(api.listCollections).mockResolvedValue([
@@ -1190,6 +1191,7 @@ function openPeople(
     JSON.stringify({
       email: session.email,
       collectionId: 7,
+      albumId,
       memoryView: 'ALL',
       mediaTypeFilter: 'VIDEO',
     }),
@@ -1285,6 +1287,153 @@ const dog = {
 const placeholder = { ...pet, id: 'dog2', name: 'Собака 1', placeholder: true, count: 2 };
 const grouped = { ...withPet, people: [grandma, pet, placeholder] };
 const member = { ...dog, person: placeholder };
+
+async function openPending(status = 204) {
+  vi.mocked(api.listAlbumSummaries).mockResolvedValue({
+    items: [beach],
+    totalItems: 1,
+    page: 0,
+    size: 4,
+    hasMore: false,
+  });
+  const items = [
+    { ...dog, id: 'a', assetId: 'asset-a', candidates: [placeholder, pet] },
+    { ...dog, id: 'b', assetId: 'asset-b', category: 'person', candidates: [] },
+    { ...dog, id: 'c', candidates: [] },
+  ];
+  const writes: unknown[] = [];
+  const { user, fetch } = openPeople(
+    false,
+    (path, init) => {
+      if (init.method === 'PUT') {
+        writes.push([path, JSON.parse(String(init.body))]);
+        if (status === 204)
+          items.splice(
+            items.findIndex((item) => path.includes('/' + item.id + '/decision')),
+            1,
+          );
+        return new Response(null, { status });
+      }
+      const revision = 15 + writes.length;
+      if (path.includes('/face-reviews?pending=true')) {
+        if (status === 403) return new Response(null, { status });
+        const start = path.endsWith('page=1') ? 2 : 0;
+        return Response.json({
+          revision,
+          items: items.slice(start, start + 2),
+          total: items.length,
+          hasMore: items.length > start + 2,
+        });
+      }
+      if (path.includes('/face-tags')) return Response.json([member]);
+      if (path.includes('albumId='))
+        return Response.json({
+          ...grouped,
+          revision,
+          people: [],
+          categories: [],
+          reviewCount: items.length,
+        });
+      return Response.json({
+        ...grouped,
+        revision,
+        reviewCount: items.length,
+      });
+    },
+    false,
+    beach.id,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Знайомі' }));
+  const open = await screen.findByRole('button', { name: 'Без групи · 3' });
+  open.focus();
+  await user.keyboard('{Enter}');
+  return { user, fetch, writes };
+}
+
+it('reviews ranked pending matches, creates a group and confirms a dismissal without skipping the next photo', async () => {
+  const { user, writes } = await openPending();
+  const dialog = within(await screen.findByRole('dialog', { name: 'Позначки без групи' }));
+  const matches = within(await dialog.findByRole('group', { name: 'Найближчі збіги' }));
+  const options = matches.getAllByRole('button');
+  expect(options.map((btn) => btn.textContent)).toEqual([
+    expect.stringContaining('Собака 1'),
+    expect.stringContaining('Рекс'),
+  ]);
+  await user.click(options[0]);
+  expect(writes).toHaveLength(0);
+  expect(document.activeElement).toBe(dialog.getByRole('button', { name: 'Скасувати' }));
+  await user.click(dialog.getByRole('button', { name: 'Додати до групи' }));
+  await dialog.findByText('Уся колекція · 1 із 2');
+  expect(dialog.getByText('Хто в рамці?')).toBeTruthy();
+  await user.click(dialog.getByRole('button', { name: 'Нова група' }));
+  await user.type(dialog.getByLabelText('Ім’я для нової групи'), ' Олена {Enter}');
+  await dialog.findByText('Уся колекція · 1 із 1');
+  await user.click(dialog.getByRole('button', { name: 'Хибна позначка' }));
+  expect(writes).toHaveLength(2);
+  await user.click(dialog.getByRole('button', { name: 'Видалити хибну позначку' }));
+  await screen.findByText('Усі позначки перевірено.');
+  expect(writes).toEqual([
+    [
+      '/api/collections/7/faces/a/decision',
+      { action: 'CONFIRM', revision: 7, groupRevision: 15, personId: 'dog2' },
+    ],
+    [
+      '/api/collections/7/faces/b/decision',
+      { action: 'NAME', revision: 7, groupRevision: 16, name: 'Олена' },
+    ],
+    ['/api/collections/7/faces/c/decision', { action: 'DISMISS', revision: 7, groupRevision: 17 }],
+  ]);
+  expect(screen.queryByRole('button', { name: /Без групи/ })).toBeNull();
+});
+
+it('chooses only compatible groups absent from the photo and returns from a depleted last page', async () => {
+  const { user, writes, fetch } = await openPending();
+  expect(fetch.mock.calls.some(([path]) => path.endsWith('/people?albumId=8'))).toBe(true);
+  expect(screen.queryByRole('group', { name: 'Фільтр за іменем' })).toBeNull();
+  const dialog = within(await screen.findByRole('dialog'));
+  for (let i = 0; i < 2; i++)
+    await user.click(await dialog.findByRole('button', { name: 'Наступна позначка' }));
+  await dialog.findByText('Уся колекція · 3 із 3');
+  await user.click(dialog.getByRole('button', { name: 'Вибрати групу' }));
+  const groups = within(await dialog.findByRole('group', { name: 'Вибрати групу' }));
+  expect(groups.getAllByRole('button')).toHaveLength(1);
+  await user.click(groups.getByRole('button', { name: /Рекс/ }));
+  await user.click(dialog.getByRole('button', { name: 'Додати до групи' }));
+  await dialog.findByText('Уся колекція · 2 із 2');
+  expect(writes).toEqual([
+    [
+      '/api/collections/7/faces/c/decision',
+      { action: 'CONFIRM', revision: 7, groupRevision: 15, personId: 'dog1' },
+    ],
+  ]);
+  await user.click(dialog.getByRole('button', { name: 'Попередня позначка' }));
+  await user.click(dialog.getByRole('button', { name: /Рекс/ }));
+  await user.click(dialog.getByRole('button', { name: 'Додати до групи' }));
+  await dialog.findByText('Уся колекція · 1 із 1');
+  expect(writes[1]).toEqual([
+    '/api/collections/7/faces/a/decision',
+    { action: 'CONFIRM', revision: 7, groupRevision: 16, personId: 'dog1' },
+  ]);
+});
+
+it.each([404, 409])('blocks stale pending assignments on %s', async (status) => {
+  const { user, writes } = await openPending(status);
+  const dialog = within(await screen.findByRole('dialog'));
+  await user.click(await dialog.findByRole('button', { name: /Рекс/ }));
+  await user.click(dialog.getByRole('button', { name: 'Додати до групи' }));
+  await dialog.findByText(/Дані змінилися/);
+  expect(dialog.queryByRole('button', { name: 'Додати до групи' })).toBeNull();
+  await user.click(dialog.getByRole('button', { name: 'Оновити позначки' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(writes).toHaveLength(1);
+});
+
+it('removes the pending review dialog after access is revoked', async () => {
+  const { writes } = await openPending(403);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByText('Собака 1')).toBeNull();
+  expect(writes).toHaveLength(0);
+});
 
 async function openAnimalPairs(status = 204) {
   const other = { ...placeholder, id: 'dog3', name: 'Собака 2', count: 1 };

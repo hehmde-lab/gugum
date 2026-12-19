@@ -73,10 +73,12 @@ class FaceController {
     ReviewPage reviews(
             @PathVariable long collectionId,
             @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "false") boolean pending,
             @RequestParam(required = false) String personId,
             @RequestParam(required = false) Long albumId,
             Authentication auth) {
-        return queries.reviews(collectionId, page, personId, albumId, RequestActor.from(auth));
+        return queries.reviews(
+                collectionId, page, pending, personId, albumId, RequestActor.from(auth));
     }
 
     @GetMapping("/face-tags")
@@ -161,7 +163,8 @@ record Face(
         float h,
         Person person,
         String category,
-        boolean hasFace) {}
+        boolean hasFace,
+        List<Person> candidates) {}
 
 record People(
         boolean enabled,
@@ -171,11 +174,12 @@ record People(
         List<Category> categories,
         List<GroupSuggestion> suggestions,
         long pending,
+        long reviewCount,
         long queued,
         long failed,
         long completed) {}
 
-record ReviewPage(long generation, List<Face> items, boolean hasMore, long total) {}
+record ReviewPage(long generation, long revision, List<Face> items, boolean hasMore, long total) {}
 
 class StaleFaceException extends RuntimeException {}
 

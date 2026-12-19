@@ -33,6 +33,7 @@ class Observation:
     category: str = "person"
     face: np.ndarray | None = None
     appearance: np.ndarray | None = None
+    fallback: bool = False
 
 
 def decode(outputs, padding, dimensions):

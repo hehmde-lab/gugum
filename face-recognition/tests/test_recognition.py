@@ -7,67 +7,12 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from queue_store import APPEARANCE_FORMAT, FACE_FORMAT, vectors
-from recognition import Encoder, MAX_BYTES, Match, identify
+from recognition import Encoder, MAX_BYTES
 from subjects import Observation, associate, decode
 from worker import main, read_preview
 
 
 class RecognitionTest(unittest.TestCase):
-    def test_strong_agreement_and_no_weak_or_rejected_candidates(self):
-        target, other = np.eye(2)
-        strong = ("a", target, target)
-        weak = ("b", other, np.array([0.7, 0.714]))
-        for face, appearance in [(target, target), (target, None), (None, target)]:
-            self.assertEqual(
-                identify(face, appearance, [strong, strong, weak], []),
-                Match("STRONG", ("a",)),
-            )
-            self.assertEqual(
-                identify(face, appearance, [strong, weak], ["a"]), Match("UNKNOWN")
-            )
-        for examples in ([], [weak]):
-            self.assertEqual(identify(target, target, examples, []), Match("UNKNOWN"))
-
-    def test_conflicting_models_are_reviewed_without_automatic_winner(self):
-        target, other = np.eye(2)
-        refs = [("a", other, target), ("b", target, other)]
-        conflict = identify(target, target, refs, [])
-        self.assertEqual(conflict, Match("UNCERTAIN", ("b", "a")))
-        self.assertIsNone(conflict.suggestion)
-        self.assertEqual(
-            identify(target, target, refs, ["b"]), Match("UNCERTAIN", ("a",))
-        )
-        self.assertEqual(identify(target, target, refs, ["b", "a"]), Match("UNKNOWN"))
-        self.assertEqual(
-            identify(target, target, refs[:1], []), Match("UNCERTAIN", ("a",))
-        )
-        self.assertEqual(
-            identify(target, target, [("a", None, target)], []), Match("STRONG", ("a",))
-        )
-
-    def test_close_appearances_keep_alternatives_without_promoting_a_runner_up(self):
-        target = np.array([1, 0])
-        refs = [("a", None, target), ("b", None, np.array([0.95, 0.312]))]
-        self.assertEqual(
-            identify(None, target, refs, []), Match("UNCERTAIN", ("a", "b"))
-        )
-        self.assertEqual(
-            identify(None, target, refs, ["a"]), Match("UNCERTAIN", ("b",))
-        )
-        refs[1] = ("b", None, np.array([0.81, 0.586]))
-        self.assertEqual(identify(None, target, refs, ["a"]), Match("UNKNOWN"))
-
-    def test_ties_are_stable_bounded_and_include_each_model_lead(self):
-        target, other = np.eye(2)
-        refs = [(p, target, other) for p in ("c", "a", "a", "b")] + [
-            ("z", other, target)
-        ]
-        for examples in (refs, refs[::-1]):
-            self.assertEqual(
-                identify(target, target, examples, []),
-                Match("UNCERTAIN", ("a", "z", "b")),
-            )
-
     def test_associate_body_once_without_guessing_among_faces(self):
         face = Observation((0.25, 0.1, 0.2, 0.2), face=np.ones(2))
         body = (0.1, 0.05, 0.5, 0.9)

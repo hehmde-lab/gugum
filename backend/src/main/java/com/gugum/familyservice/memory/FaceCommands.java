@@ -68,7 +68,7 @@ class FaceCommands {
         // matched_revision = -revision marker, even at the first assignment.
         db.update(
                 """
-                update face_observations set person_id=?,revision=revision+1,matched_revision=0
+                update face_observations set person_id=?,revision=revision+1,matched_revision=0,review_pending=false
                 where collection_id=? and person_id=?
                 """,
                 target,
@@ -77,19 +77,30 @@ class FaceCommands {
         referencesChanged(id);
     }
 
-    private record CurrentFace(long revision, String person, String category) {}
+    private record CurrentFace(
+            long revision, String person, String category, boolean pending, String asset) {}
 
     void decide(long id, String face, FaceDecision decision, RequestActor actor) {
         var state = access.review(id, actor);
+        // Review membership can change without revising this face when another
+        // photo is removed. Check the queue snapshot for all three decisions.
+        if (decision.groupRevision() != null && decision.groupRevision() != state.revision())
+            throw new StaleFaceException();
         var current =
                 db
                         .query(
-                                "select f.revision,f.person_id,f.category"
+                                "select f.revision,f.person_id,f.category,"
+                                        + FaceQueries.NEEDS_REVIEW
+                                        + ",f.asset_id"
                                         + FaceQueries.ACTIVE
                                         + " and f.id=? for update",
                                 (r, n) ->
                                         new CurrentFace(
-                                                r.getLong(1), r.getString(2), r.getString(3)),
+                                                r.getLong(1),
+                                                r.getString(2),
+                                                r.getString(3),
+                                                r.getBoolean(4),
+                                                r.getString(5)),
                                 id,
                                 face)
                         .stream()
@@ -97,6 +108,13 @@ class FaceCommands {
                         .orElseThrow(FaceNotFound::new);
         if (current.revision() != decision.revision()) throw new StaleFaceException();
         suggestions.invalidate(id, current.person());
+        // The removed example may have been the only evidence for this candidate.
+        if (current.person() != null) {
+            db.update(
+                    "delete from face_candidates where collection_id=? and person_id=?",
+                    id,
+                    current.person());
+        }
 
         if (decision.action() == FaceDecision.Action.DISMISS) {
             db.update("delete from face_observations where collection_id=? and id=?", id, face);
@@ -112,14 +130,22 @@ class FaceCommands {
                         current.category());
             } else {
                 if (decision.groupRevision() == null) throw new InvalidFaceRequest();
-                if (decision.groupRevision() != state.revision()) throw new StaleFaceException();
                 target = decision.personId();
                 requireCompatible(id, target, current.category(), current.person());
+                if (current.pending()
+                        && db.queryForObject(
+                                        "select count(*) from face_observations where collection_id=? and asset_id=? and person_id=?",
+                                        Long.class,
+                                        id,
+                                        current.asset(),
+                                        target)
+                                != 0) throw new InvalidFaceRequest();
                 suggestions.invalidate(id, target);
             }
+            db.update("delete from face_candidates where collection_id=? and face_id=?", id, face);
             db.update(
                     """
-update face_observations set person_id=?,suggested_person_id=null,revision=revision+1,matched_revision=0
+update face_observations set person_id=?,suggested_person_id=null,review_pending=false,revision=revision+1,matched_revision=0
 where collection_id=? and id=?
 """,
                     target,
@@ -145,7 +171,10 @@ where collection_id=? and id=?
     private String requirePerson(long id, String person) {
         return db
                 .queryForList(
-                        "select f.category" + FaceQueries.ACTIVE + " and f.person_id=? limit 1",
+                        "select f.category"
+                                + FaceQueries.ACTIVE
+                                + FaceQueries.VISIBLE_GROUP
+                                + " and f.person_id=? limit 1",
                         String.class,
                         id,
                         person)
@@ -173,6 +202,13 @@ where collection_id=? and id=?
         suggestions.invalidateMemories(id, memoryIds);
         var params = Map.of("collectionId", id, "ids", memoryIds);
         named.update(
+                """
+                delete from face_candidates where collection_id=:collectionId and person_id in (
+                    select f.person_id from face_observations f join memory_assets a on a.id=f.asset_id
+                    where f.collection_id=:collectionId and a.memory_id in (:ids))
+                """,
+                params);
+        named.update(
                 "update memory_assets set face_revision=face_revision+1 where memory_id in (:ids)",
                 params);
         int removed =
@@ -198,7 +234,8 @@ where collection_id=? and id=?
                 where collection_id=? and suggested_person_id is not null
                 """,
                 id);
-        db.update("delete from face_candidates where collection_id=?", id);
+        // V17 foreign keys remove candidates for deleted detections and empty targets.
+        // Keep the rest of the queue available after each manual decision.
         db.update(
                 """
                 delete from face_people where collection_id=? and not exists
