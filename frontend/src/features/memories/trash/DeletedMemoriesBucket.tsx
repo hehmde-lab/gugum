@@ -3,7 +3,7 @@ import { DeletedPage } from '../../../api';
 import { DeleteIcon, RestoreIcon } from '../icons';
 import { previewAsset, browseUrl } from '../previews';
 import { formatDate } from '../../../shared/format';
-import { capture } from '../capture';
+import { creationDate } from '../capture';
 import type { TrashEntry } from './applyTrashAction';
 
 function TrashPages({
@@ -141,7 +141,7 @@ export function DeletedMemoriesBucket({
           const checked = selected.get(memory.id) === memory.deletedAt;
           const entry = pageEntries[index];
           const asset = previewAsset(memory);
-          const { capturedAt, unzoned } = capture(memory);
+          const { date, unzoned } = creationDate(memory);
           return (
             <article
               className={checked ? 'deleted-memory-card selected' : 'deleted-memory-card'}
@@ -166,7 +166,7 @@ export function DeletedMemoriesBucket({
               </div>
               <div className="deleted-memory-details">
                 <h3>{memory.title}</h3>
-                {capturedAt && <p>Створено {formatDate(capturedAt, unzoned)}</p>}
+                <p>Створено {formatDate(date, unzoned)}</p>
                 <p>
                   Видалив(-ла): <strong>{accountName(memory.deletedByEmail)}</strong>
                 </p>

@@ -349,7 +349,10 @@ it('creates a separate memory per supported folder file, including duplicate nam
   const { user, request, folder, props } = await openDialog('NEW');
   expect(folder.hasAttribute('webkitdirectory')).toBe(true);
   const photo = new File(['photo'], '1.jpg', { type: 'image/jpeg' });
-  const nested = new File(['nested'], '1.jpg', { type: 'image/jpeg' });
+  const nested = new File(['nested'], '1.jpg', {
+    type: 'image/jpeg',
+    lastModified: Date.parse('2019-04-08T03:39:18Z'),
+  });
   Object.defineProperty(nested, 'webkitRelativePath', { value: 'Trip/Subfolder/1.jpg' });
   const video = new File(['video'], '2.mp4', { type: 'video/mp4' });
   await user.upload(folder, [
@@ -375,6 +378,7 @@ it('creates a separate memory per supported folder file, including duplicate nam
       filename: file.name,
       contentType: file.type,
       sizeBytes: file.size,
+      fileModifiedAt: new Date(file.lastModified).toISOString(),
     });
     expect(calls.find(([url]) => url.endsWith(path + '/asset/upload'))?.[1].body).toBe(file);
     expect(calls.some(([url]) => url.endsWith(path + '/asset/complete'))).toBe(false);
@@ -439,7 +443,10 @@ async function reviewMatch(album: number | 'NEW' = 8, matches: Match[] = [match]
   return { ...dialog, choice };
 }
 it('skips an existing original by default without creating an album or draft', async () => {
-  const { user, request, props } = await reviewMatch('NEW');
+  const { user, request, props } = await reviewMatch('NEW', [
+    { ...match, fileModifiedAt: '2019-04-08T03:39:18Z' },
+  ]);
+  expect(screen.getByText(/2019/)).toBeTruthy();
   expect(screen.getByText('Усі файли вже є в колекції.')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Закрити' }));
   await waitFor(() => expect(props.setActiveDialog).toHaveBeenCalledWith(undefined));

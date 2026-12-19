@@ -46,6 +46,16 @@ public class MemoryAsset {
     @Column(nullable = false)
     private Instant createdAt;
 
+    private Instant fileModifiedAt;
+
+    Instant getFileModifiedAt() {
+        return fileModifiedAt;
+    }
+
+    void setFileModifiedAt(Instant time) {
+        fileModifiedAt = CaptureMetadata.validMediaTime(time);
+    }
+
     @Embedded private CaptureMetadata metadata;
 
     CaptureMetadata getMetadata() {

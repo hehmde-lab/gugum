@@ -46,6 +46,8 @@ public class Memory extends org.springframework.data.domain.AbstractAggregateRoo
     @Column(nullable = false)
     private Instant createdAt;
 
+    private Instant fileModifiedAt;
+
     private Instant capturedAt;
 
     private boolean captureTimeUnzoned;
@@ -116,6 +118,15 @@ public class Memory extends org.springframework.data.domain.AbstractAggregateRoo
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Instant getFileModifiedAt() {
+        return fileModifiedAt;
+    }
+
+    void setInitialFileDates(MemoryAsset asset) {
+        fileModifiedAt = asset.getFileModifiedAt();
+        if (asset.getMetadata() != null) setCaptureTime(asset.getMetadata());
     }
 
     public Instant getCapturedAt() {

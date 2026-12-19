@@ -144,12 +144,13 @@ public class MemoryService {
                         request.description(),
                         actor);
         MemoryAsset asset =
-                assetRepository.save(
-                        MemoryAsset.initialUpload(
-                                memory.getId(),
-                                request.filename(),
-                                request.contentType(),
-                                request.sizeBytes()));
+                MemoryAsset.initialUpload(
+                        memory.getId(),
+                        request.filename(),
+                        request.contentType(),
+                        request.sizeBytes());
+        asset.setFileModifiedAt(request.fileModifiedAt());
+        assetRepository.save(asset);
         return new InitialUploadResponse(memory.getId(), asset.getId());
     }
 
@@ -229,6 +230,7 @@ public class MemoryService {
                                         memory.getDescription(),
                                         memory.getCreatedByEmail(),
                                         memory.getCreatedAt(),
+                                        memory.getFileModifiedAt(),
                                         memory.getCapturedAt(),
                                         memory.getCaptureTimeUnzoned(),
                                         previewAsset(previews.get(memory.getMemoryId()))))
@@ -326,6 +328,7 @@ public class MemoryService {
                                                         item.getDescription(),
                                                         item.getCreatedByEmail(),
                                                         item.getCreatedAt(),
+                                                        item.getFileModifiedAt(),
                                                         item.getCapturedAt(),
                                                         item.getCaptureTimeUnzoned(),
                                                         previewAsset(item)),
@@ -454,18 +457,18 @@ public class MemoryService {
     }
 
     public UploadUrlResponse initiateUpload(
-            Long collectionId,
-            Long memoryId,
-            String filename,
-            String contentType,
-            long sizeBytes,
-            RequestActor actor) {
+            Long collectionId, Long memoryId, UploadRequest request, RequestActor actor) {
         collectionAccess.requireContribute(collectionId, actor);
         Memory memory = memoryInCollection(collectionId, memoryId);
-        ensureSupportedMedia(contentType, sizeBytes);
+        ensureSupportedMedia(request.contentType(), request.sizeBytes());
         MemoryAsset asset =
-                assetRepository.save(
-                        new MemoryAsset(memory.getId(), filename, contentType, sizeBytes));
+                new MemoryAsset(
+                        memory.getId(),
+                        request.filename(),
+                        request.contentType(),
+                        request.sizeBytes());
+        asset.setFileModifiedAt(request.fileModifiedAt());
+        assetRepository.save(asset);
         Instant issuedAt = Instant.now();
         String path =
                 "/api/collections/"
@@ -513,11 +516,8 @@ public class MemoryService {
                     throw new InvalidAssetStateException(
                             "Upload body does not match the expected size");
                 }
-                CaptureMetadata metadata = bounded.sample.extract();
-                if (metadata != null) {
-                    asset.setMetadata(metadata);
-                    if (asset.isInitialDraft()) memory.setCaptureTime(metadata);
-                }
+                asset.setMetadata(bounded.sample.extract());
+                if (asset.isInitialDraft()) memory.setInitialFileDates(asset);
                 asset.setObjectKey(finalKey);
                 asset.markReady(contentLength, asset.getContentType());
                 assetRepository.save(asset);
@@ -824,6 +824,7 @@ public class MemoryService {
                 memory.getDescription(),
                 memory.getCreatedByEmail(),
                 memory.getCreatedAt(),
+                memory.getFileModifiedAt(),
                 memory.getCapturedAt(),
                 memory.getCaptureTimeUnzoned(),
                 assets.stream()
@@ -845,6 +846,7 @@ public class MemoryService {
                 memory.getDescription(),
                 memory.getCreatedByEmail(),
                 memory.getCreatedAt(),
+                memory.getFileModifiedAt(),
                 memory.getCapturedAt(),
                 memory.getCaptureTimeUnzoned(),
                 assets.stream().map(this::toBrowseAssetResponse).toList());
@@ -875,6 +877,7 @@ public class MemoryService {
                 previewStatus,
                 issuedAt.plusSeconds(urlExpirySeconds),
                 previewUrl == null ? null : issuedAt.plusSeconds(urlExpirySeconds),
+                asset.getFileModifiedAt(),
                 asset.getMetadata());
     }
 
@@ -901,6 +904,7 @@ public class MemoryService {
                 previewStatus,
                 null,
                 previewUrl == null ? null : Instant.now().plusSeconds(urlExpirySeconds),
+                asset.getFileModifiedAt(),
                 asset.getMetadata());
     }
 
@@ -928,6 +932,7 @@ public class MemoryService {
                         status,
                         null,
                         previewUrl == null ? null : Instant.now().plusSeconds(urlExpirySeconds),
+                        null,
                         null));
     }
 
@@ -954,6 +959,7 @@ public class MemoryService {
                         status,
                         null,
                         previewUrl == null ? null : Instant.now().plusSeconds(urlExpirySeconds),
+                        null,
                         null));
     }
 
@@ -982,6 +988,7 @@ public class MemoryService {
                 memory.getDescription(),
                 memory.getCreatedByEmail(),
                 memory.getCreatedAt(),
+                memory.getFileModifiedAt(),
                 memory.getCapturedAt(),
                 memory.getCaptureTimeUnzoned(),
                 memory.getDeletedByEmail(),
@@ -1069,7 +1076,7 @@ public class MemoryService {
             Instant createdAt, long memoryId, Instant assetCreatedAt, String assetId) {
         static PreviewCursor from(MemoryRepository.MemoryPreviewProjection item) {
             return new PreviewCursor(
-                    item.getCapturedAt() == null ? item.getCreatedAt() : item.getCapturedAt(),
+                    Instant.from(item.getMemoryDateUtc()),
                     item.getMemoryId(),
                     item.getAssetCreatedAt(),
                     item.getAssetId() == null ? "" : item.getAssetId());

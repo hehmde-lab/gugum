@@ -119,7 +119,7 @@ A collection contains albums and memories. Each new memory needs an album ID. Th
 
 ### Media lifecycle
 
-1. After [duplicate review](#exact-duplicate-detection), the browser submits the memory details, album, filename, MIME type and byte count together for each new upload. The backend accepts images and videos up to 5 GiB by default. It creates a draft and its first `PENDING_UPLOAD` asset in one transaction. Text-only memories use the ordinary creation endpoint.
+1. After [duplicate review](#exact-duplicate-detection), the browser submits the memory details, album, filename, MIME type, byte count and file modification time when available. The backend accepts images and videos up to 5 GiB by default. It creates a draft and its first `PENDING_UPLOAD` asset in one transaction. Text-only memories use the ordinary creation endpoint.
 2. The browser sends an authenticated `PUT` with exactly that `Content-Length`. Chunked transfer encoding is rejected. The backend streams to a new server-generated key and marks the asset `READY`. Three uploads can run per backend instance. HTTP 204 confirms success. If the response is lost, the client checks the asset with `/complete` before resending bytes.
 3. After commit, FFmpeg workers generate private 480 px and 1280 px WebP previews or video posters. Browsing uses small previews. Opening a memory requests an original. Missing previews do not prevent access to originals.
 4. After checking access, the backend signs reads for the matching configured host. Links last 15 minutes by default. The gateway removes only `/signed-media/gugum` before Silo validates the signature. ZIP downloads stream through the backend.
@@ -127,7 +127,9 @@ A collection contains albums and memories. Each new memory needs an album ID. Th
 
 During upload the backend samples up to 512 KiB from each end of the stream. For JPEG, PNG and WebP it looks for EXIF `DateTimeOriginal`, then `DateTimeDigitized`, with the corresponding offset. It also reads camera make and model from EXIF, creation time and duration from MP4 or MOV headers, and dimensions for JPEG, PNG, GIF and those video formats. Missing or unreadable fields do not block the upload. The database omits GPS coordinates and device serial numbers. The original file retains its embedded metadata.
 
-The memory API keeps `createdAt` as the addition time. Each memory created through the combined upload endpoint gets its optional `capturedAt` from its initial file. Later attachments retain their own metadata without changing the memory's position. Browsing, date filters and album selection use the capture date first. When it is unknown, they use the addition date. The viewer keeps the two dates separate.
+Browsing, date filters and album selection use the first available time in this order: embedded capture time (`capturedAt`), file modification time (`fileModifiedAt`) and addition time (`createdAt`). The browser sends `File.lastModified` as an optional ISO 8601 instant in `fileModifiedAt` when starting an upload. Earlier uploads lack this value because the original filesystem timestamp was never sent.
+
+The initial file determines the dates of a memory created through the combined upload endpoint. Later attachments retain their own metadata without changing the memory's position. The viewer labels the selected file's best available date **Створено** and shows **Додано** with the memory's addition time and contributor, even when the two dates coincide.
 
 When EXIF includes an offset, the backend uses it to determine the capture instant. When the offset is missing, it treats the camera time as UTC for ordering and marks it with `captureTimeUnzoned`. The browser displays the original clock time and filters by the camera's calendar date. For other timestamps the date follows the viewer's time zone.
 

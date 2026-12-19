@@ -491,7 +491,16 @@ values(?,?,?,0.2,0.2,0.3,0.3,'model',?,?)
         mvc.perform(get(endpoint + "/previews" + filter + "&personId=" + person))
                 .andExpect(jsonPath("$.items[0].memory.capturedAt").value("2024-03-11T03:59:59Z"))
                 .andExpect(jsonPath("$.totalItems").value(1));
-        db.update("update memories set capture_time_unzoned=true where id=?", memory);
+        db.update(
+                "update memories set file_modified_at=captured_at, captured_at=null where id=?",
+                memory);
+        mvc.perform(get(endpoint + "/previews" + filter + "&personId=" + person))
+                .andExpect(
+                        jsonPath("$.items[0].memory.fileModifiedAt").value("2024-03-11T03:59:59Z"))
+                .andExpect(jsonPath("$.totalItems").value(1));
+        db.update(
+                "update memories set captured_at=file_modified_at, capture_time_unzoned=true where id=?",
+                memory);
         mvc.perform(get(endpoint + "/previews" + filter + "&personId=" + person))
                 .andExpect(jsonPath("$.totalItems").value(0));
         mvc.perform(get(endpoint + "/previews" + filter))

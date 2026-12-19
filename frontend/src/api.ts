@@ -68,6 +68,7 @@ export type Asset = {
   contentType: string;
   sizeBytes: number;
   capturedAt?: string | null;
+  fileModifiedAt?: string | null;
   captureTimeUnzoned?: boolean | null;
   width?: number | null;
   height?: number | null;
@@ -91,6 +92,7 @@ export type Memory = {
   createdByEmail: string;
   createdAt: string;
   capturedAt?: string | null;
+  fileModifiedAt?: string | null;
   captureTimeUnzoned?: boolean | null;
   assets: Asset[];
 };
@@ -133,7 +135,13 @@ export type MemoryUpload = { memoryId: number; assetId: string };
 export type MemoryDraft = { title: string; description?: string; albumId: number };
 
 function uploadMetadata(file: File) {
-  return { filename: file.name, contentType: mediaType(file), sizeBytes: file.size };
+  const modified = new Date(file.lastModified);
+  return {
+    filename: file.name,
+    contentType: mediaType(file),
+    sizeBytes: file.size,
+    fileModifiedAt: Number.isFinite(modified.getTime()) ? modified.toISOString() : undefined,
+  };
 }
 type DownloadUrl = { downloadUrl: string; expiresAt: string };
 

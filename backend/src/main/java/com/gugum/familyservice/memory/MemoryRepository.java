@@ -19,11 +19,11 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
               and (:#{#dates.start == null} = true or
                    case when memory.capture_time_unzoned and memory.captured_at is not null
                         then memory.captured_at >= :#{#dates.wallStart}
-                        else coalesce(memory.captured_at, memory.created_at) >= :#{#dates.start} end)
+                        else coalesce(memory.captured_at, memory.file_modified_at, memory.created_at) >= :#{#dates.start} end)
               and (:#{#dates.end == null} = true or
                    case when memory.capture_time_unzoned and memory.captured_at is not null
                         then memory.captured_at < :#{#dates.wallEnd}
-                        else coalesce(memory.captured_at, memory.created_at) < :#{#dates.end} end)
+                        else coalesce(memory.captured_at, memory.file_modified_at, memory.created_at) < :#{#dates.end} end)
             """;
 
     // Existing memories may have pending attachments. Only an initial upload is unpublished.
@@ -45,7 +45,7 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             where memory.collection_id = :collectionId and memory.deleted_at is null
             """
                             + BROWSEABLE_MEMORY
-                            + "order by coalesce(memory.captured_at, memory.created_at) desc, memory.id desc",
+                            + "order by coalesce(memory.captured_at, memory.file_modified_at, memory.created_at) desc, memory.id desc",
             nativeQuery = true)
     List<Memory> findActiveByCollectionOrderByMemoryDate(@Param("collectionId") Long collectionId);
 
@@ -54,8 +54,8 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
             value =
                     """
             select (memory.capture_time_unzoned and memory.captured_at is not null) as "wall",
-                   min(coalesce(memory.captured_at, memory.created_at)) at time zone 'UTC' as "earliest",
-                   max(coalesce(memory.captured_at, memory.created_at)) at time zone 'UTC' as "latest"
+                   min(coalesce(memory.captured_at, memory.file_modified_at, memory.created_at)) at time zone 'UTC' as "earliest",
+                   max(coalesce(memory.captured_at, memory.file_modified_at, memory.created_at)) at time zone 'UTC' as "latest"
             from memories memory
             where memory.collection_id = :collectionId and memory.deleted_at is null
             """
@@ -158,6 +158,8 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                     """
             select item.memory_id as "memoryId", item.title as title, item.description as description,
                    item.created_by_email as "createdByEmail", item.created_at at time zone 'UTC' as "createdUtc",
+                   item.file_modified_at at time zone 'UTC' as "fileModifiedUtc",
+                   item.memory_date at time zone 'UTC' as "memoryDateUtc",
                    item.captured_at at time zone 'UTC' as "capturedUtc",
                    item.capture_time_unzoned as "captureTimeUnzoned",
                    item.asset_id as "assetId", item.filename as filename, item.content_type as "contentType",
@@ -166,8 +168,8 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                    item.preview_status as "previewStatus"
             from (
                 select memory.id as memory_id, memory.title, memory.content as description,
-                       memory.created_by_email, memory.created_at, memory.captured_at, memory.capture_time_unzoned,
-                       coalesce(memory.captured_at, memory.created_at) as memory_date, asset.id as asset_id,
+                       memory.created_by_email, memory.created_at, memory.file_modified_at, memory.captured_at, memory.capture_time_unzoned,
+                       coalesce(memory.captured_at, memory.file_modified_at, memory.created_at) as memory_date, asset.id as asset_id,
                        asset.original_filename as filename, asset.content_type,
                        coalesce(asset.uploaded_size_bytes, asset.expected_size_bytes) as size_bytes,
                        asset.created_at as asset_created_at, asset.preview_small_object_key as preview_object_key, asset.preview_status
@@ -182,8 +184,8 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                             + """
                 union all
                 select memory.id as memory_id, memory.title, memory.content as description,
-                       memory.created_by_email, memory.created_at, memory.captured_at, memory.capture_time_unzoned,
-                       coalesce(memory.captured_at, memory.created_at) as memory_date, null as asset_id, null as filename,
+                       memory.created_by_email, memory.created_at, memory.file_modified_at, memory.captured_at, memory.capture_time_unzoned,
+                       coalesce(memory.captured_at, memory.file_modified_at, memory.created_at) as memory_date, null as asset_id, null as filename,
                        null as content_type, null as size_bytes, timestamp '1970-01-01 00:00:00' as asset_created_at,
                        null as preview_object_key, null as preview_status
                 from memories memory
@@ -223,6 +225,7 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                     """
             select memory.id as "memoryId", memory.title as title, memory.content as description,
                    memory.created_by_email as "createdByEmail", memory.created_at at time zone 'UTC' as "createdUtc",
+                   memory.file_modified_at at time zone 'UTC' as "fileModifiedUtc",
                    memory.captured_at at time zone 'UTC' as "capturedUtc",
                    memory.capture_time_unzoned as "captureTimeUnzoned"
             from memories memory
@@ -233,7 +236,7 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                             + BROWSEABLE_MEMORY
                             + DATE_FILTER
                             + """
-            order by coalesce(memory.captured_at, memory.created_at) desc, memory.id desc
+            order by coalesce(memory.captured_at, memory.file_modified_at, memory.created_at) desc, memory.id desc
             limit 5
             """,
             nativeQuery = true)
@@ -288,7 +291,7 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
                             + BROWSEABLE_MEMORY
                             + DATE_FILTER
                             + """
-            order by coalesce(memory.captured_at, memory.created_at) desc, memory.id desc
+            order by coalesce(memory.captured_at, memory.file_modified_at, memory.created_at) desc, memory.id desc
             """,
             nativeQuery = true)
     List<Long> findActiveIdsByCollection(
@@ -320,7 +323,14 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
         // PostgreSQL projects timestamp with time zone as Instant, H2 as OffsetDateTime.
         TemporalAccessor getCreatedUtc();
 
+        TemporalAccessor getFileModifiedUtc();
+
         TemporalAccessor getCapturedUtc();
+
+        default Instant getFileModifiedAt() {
+            var modified = getFileModifiedUtc();
+            return modified == null ? null : Instant.from(modified);
+        }
 
         default Instant getCreatedAt() {
             return Instant.from(getCreatedUtc());
@@ -342,6 +352,8 @@ public interface MemoryRepository extends JpaRepository<Memory, Long> {
         String getContentType();
 
         Long getSizeBytes();
+
+        TemporalAccessor getMemoryDateUtc();
 
         TemporalAccessor getAssetCreatedUtc();
 

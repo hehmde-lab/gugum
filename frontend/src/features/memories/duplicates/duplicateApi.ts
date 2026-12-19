@@ -7,6 +7,7 @@ export type Match = {
   title: string;
   createdAt: string;
   capturedAt: string | null;
+  fileModifiedAt?: string | null;
   captureTimeUnzoned: boolean;
   albumIds: number[];
   assetCount: number;

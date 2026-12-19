@@ -108,6 +108,18 @@ it('accepts confirmation for the original asset', async () => {
   await expect(api.completeUpload(member, 7, 1, 'sample')).resolves.toEqual(asset);
 });
 
+it('sends the original file timestamp on attachment uploads when available', async () => {
+  const fileModifiedAt = '2019-04-08T03:39:18.123Z';
+  const file = new File(['ok'], 'sample.jpg', { lastModified: Date.parse(fileModifiedAt) });
+  fetchMock.mockImplementation(async () => Response.json({ assetId: 'sample' }));
+  await api.createUpload(member.accessToken, 7, 1, file);
+  expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({ fileModifiedAt });
+
+  Object.defineProperty(file, 'lastModified', { value: NaN });
+  await api.createUpload(member.accessToken, 7, 1, file);
+  expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).not.toHaveProperty('fileModifiedAt');
+});
+
 it('binds each platform write in a batch to the original subject', async () => {
   const file = new File(['ok'], 'sample.jpg');
   fetchMock

@@ -9,6 +9,17 @@ import { useFocusedMemory } from './useFocusedMemory';
 import type { People } from '../people/usePeople';
 import { MemoryViewer } from './MemoryViewer';
 
+function personMemory(memory: Memory, assetId?: string | null): Memory {
+  // Filtering to one matching asset must not give it a different attachment's dates.
+  const single = memory.assets.length === 1;
+  return {
+    ...memory,
+    capturedAt: single ? memory.capturedAt : null,
+    fileModifiedAt: single ? memory.fileModifiedAt : null,
+    assets: memory.assets.filter((asset) => asset.id === assetId),
+  };
+}
+
 export function FocusedMemory({
   viewer,
   people,
@@ -99,10 +110,7 @@ export function FocusedMemory({
     memoryView === 'LATEST'
       ? latestMemories
       : people.active
-        ? cache.previewItems.map(({ memory, assetId }) => ({
-            ...memory,
-            assets: memory.assets.filter((a) => a.id === assetId),
-          }))
+        ? cache.previewItems.map(({ memory, assetId }) => personMemory(memory, assetId))
         : allMemories;
   const current = people.active
     ? memories.findIndex((m) => m.assets[0]?.id === memoryToView.assetId) + 1
@@ -123,12 +131,7 @@ export function FocusedMemory({
       people={people}
       memory={
         people.active
-          ? {
-              ...memoryToView.memory,
-              capturedAt:
-                memoryToView.memory.assets.length === 1 ? memoryToView.memory.capturedAt : null,
-              assets: memoryToView.memory.assets.filter((a) => a.id === memoryToView.assetId),
-            }
+          ? personMemory(memoryToView.memory, memoryToView.assetId)
           : memoryToView.memory
       }
       memories={memories}

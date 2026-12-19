@@ -114,7 +114,7 @@ public interface AlbumRepository extends JpaRepository<Album, Long> {
                                          when asset.preview_small_object_key is null then 3
                                          when asset.content_type like 'image/%' then 1
                                          else 2 end,
-                                    coalesce(memory.captured_at, memory.created_at) desc, memory.id desc,
+                                    coalesce(memory.captured_at, memory.file_modified_at, memory.created_at) desc, memory.id desc,
                                     asset.created_at asc, asset.id asc
                        ) as preview_position
                 from memory_albums membership

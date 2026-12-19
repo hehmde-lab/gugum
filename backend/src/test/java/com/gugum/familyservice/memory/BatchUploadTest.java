@@ -218,6 +218,92 @@ class BatchUploadTest {
         assertVisible(text, first, second, legacy);
     }
 
+    @Test
+    @Transactional
+    void fileModificationSurvivesUploadsWithoutReplacingCaptureOrAdditionTimes() throws Exception {
+        doAnswer(
+                        invocation -> {
+                            invocation
+                                    .getArgument(1, InputStream.class)
+                                    .transferTo(OutputStream.nullOutputStream());
+                            return null;
+                        })
+                .when(storage)
+                .put(any(), any(), eq(3L), eq("image/jpeg"));
+        var collection = collections.create("File dates", null, USER).id();
+        String path = "/api/collections/" + collection + "/memories";
+        String metadata =
+                """
+                {"title":"Photo","albumId":0,"filename":"photo.jpg","contentType":"image/jpeg",
+                 "sizeBytes":3,"fileModifiedAt":"2019-04-08T02:39:18.123Z"}
+                """;
+        var draft =
+                json.readTree(
+                        mvc.perform(
+                                        post(path + "/uploads")
+                                                .contentType(MediaType.APPLICATION_JSON)
+                                                .content(metadata))
+                                .andExpect(status().isCreated())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsByteArray());
+        long id = draft.required("memoryId").asLong();
+        memories.upload(
+                collection,
+                id,
+                draft.required("assetId").asText(),
+                3,
+                new ByteArrayInputStream(new byte[3]),
+                USER);
+        mvc.perform(get(path + "/" + id))
+                .andExpect(jsonPath("$.fileModifiedAt").value("2019-04-08T02:39:18.123Z"))
+                .andExpect(jsonPath("$.assets[0].fileModifiedAt").value("2019-04-08T02:39:18.123Z"))
+                .andExpect(jsonPath("$.capturedAt").doesNotExist())
+                .andExpect(jsonPath("$.createdAt").isNotEmpty());
+        String day = "?zone=America/New_York&from=2019-04-07&to=2019-04-07";
+        mvc.perform(get(path + "/date-bounds?zone=America/New_York"))
+                .andExpect(jsonPath("$.from").value("2019-04-07"))
+                .andExpect(jsonPath("$.to").value("2019-04-07"));
+        mvc.perform(get(path + "/previews" + day))
+                .andExpect(jsonPath("$.totalItems").value(1))
+                .andExpect(
+                        jsonPath("$.items[0].memory.fileModifiedAt")
+                                .value("2019-04-08T02:39:18.123Z"));
+        mvc.perform(get(path + "/latest" + day))
+                .andExpect(jsonPath("$[0].fileModifiedAt").value("2019-04-08T02:39:18.123Z"));
+        mvc.perform(get(path + "/selection" + day + "&albumId=0"))
+                .andExpect(jsonPath("$[0]").value(id));
+        mvc.perform(get(path + "/previews?from=2019-04-08&zone=America/New_York"))
+                .andExpect(jsonPath("$.totalItems").value(0));
+    }
+
+    @Test
+    @Transactional
+    void laterAttachmentsKeepTheirOwnValidatedModificationTime() throws Exception {
+        long id = create("Existing");
+        String path = "/api/collections/1/memories/" + id;
+        for (String date :
+                new String[] {
+                    "2019-04-08T03:39:18Z", "1601-01-01T00:00:00Z", "9999-12-31T00:00:00Z"
+                }) {
+            String request =
+                    """
+                    {"filename":"attachment.jpg","contentType":"image/jpeg","sizeBytes":3,"fileModifiedAt":"%s"}
+                    """
+                            .formatted(date);
+            mvc.perform(
+                            post(path + "/assets")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(request))
+                    .andExpect(status().isCreated());
+        }
+        var memory = memories.get(1L, id, USER);
+        assertThat(memory.fileModifiedAt()).isNull();
+        assertThat(memory.assets())
+                .extracting(MemoryAssetResponse::fileModifiedAt)
+                .containsExactlyInAnyOrder(Instant.parse("2019-04-08T03:39:18Z"), null, null);
+    }
+
     @ParameterizedTest
     @CsvSource({"+03:00,2020-07-01T08:22:33Z,false", "'      ',2020-07-01T11:22:33Z,true"})
     void onlyAuthorizedViewersCanReadSavedCaptureDetails(
@@ -228,7 +314,13 @@ class BatchUploadTest {
                 memories.initiateMemoryUpload(
                         collection,
                         new InitialUploadRequest(
-                                "Photo", null, 0L, "photo.jpg", "image/jpeg", data.length),
+                                "Photo",
+                                null,
+                                0L,
+                                "photo.jpg",
+                                "image/jpeg",
+                                data.length,
+                                Instant.parse("2019-04-08T03:39:18Z")),
                         USER);
         doAnswer(
                         invocation -> {
@@ -261,6 +353,7 @@ class BatchUploadTest {
         assertThat(preview.captureTimeUnzoned()).isEqualTo(unzoned);
         mvc.perform(get(path, collection, draft.memoryId()))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fileModifiedAt").value("2019-04-08T03:39:18Z"))
                 .andExpect(jsonPath("$.capturedAt").value(expected))
                 .andExpect(jsonPath("$.createdAt").isNotEmpty())
                 .andExpect(jsonPath("$.assets[0].capturedAt").value(expected))
@@ -278,6 +371,7 @@ class BatchUploadTest {
                                                         "outsider@example.test")
                                                 .roles("MEMBER")))
                 .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.fileModifiedAt").doesNotExist())
                 .andExpect(jsonPath("$.capturedAt").doesNotExist())
                 .andExpect(jsonPath("$.assets").doesNotExist());
     }
@@ -287,7 +381,9 @@ class BatchUploadTest {
     }
 
     private String initiate(long memory) {
-        return memories.initiateUpload(1L, memory, "photo.jpg", "image/jpeg", 3L, USER).assetId();
+        return memories.initiateUpload(
+                        1L, memory, new UploadRequest("photo.jpg", "image/jpeg", 3L, null), USER)
+                .assetId();
     }
 
     private void put(long memory, String asset) throws IOException {

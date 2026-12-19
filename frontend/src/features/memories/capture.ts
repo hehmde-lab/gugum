@@ -1,16 +1,17 @@
 import type { Asset, Memory } from '../../api';
 
-export function capture(memory: Memory, asset?: Asset) {
-  // The memory's original timestamp may belong to a different attachment.
-  const onlyFile = memory.assets.length === 1 ? memory.assets[0] : undefined;
-  const source =
-    asset && (asset.capturedAt || !onlyFile)
-      ? asset
-      : memory.capturedAt || !onlyFile
-        ? memory
-        : onlyFile;
+type MemoryDates = Pick<
+  Memory,
+  'createdAt' | 'capturedAt' | 'fileModifiedAt' | 'captureTimeUnzoned'
+>;
+
+export function creationDate(memory: MemoryDates & { assets?: Asset[] }, asset?: Asset) {
+  // Feed dates belong to the memory. In the viewer another attachment may have its own date.
+  const original = !asset || memory.assets?.length === 1 ? memory : undefined;
+  const capture = asset?.capturedAt ? asset : original;
   return {
-    capturedAt: source.capturedAt,
-    unzoned: Boolean(source.capturedAt && source.captureTimeUnzoned),
+    date:
+      capture?.capturedAt ?? asset?.fileModifiedAt ?? original?.fileModifiedAt ?? memory.createdAt,
+    unzoned: Boolean(capture?.capturedAt && capture.captureTimeUnzoned),
   };
 }

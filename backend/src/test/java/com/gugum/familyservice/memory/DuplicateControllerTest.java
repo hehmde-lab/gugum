@@ -20,6 +20,7 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
@@ -81,7 +82,13 @@ class DuplicateControllerTest {
                 memories.initiateMemoryUpload(
                         collection,
                         new InitialUploadRequest(
-                                "Original", null, 0L, "original.jpg", "image/jpeg", bytes.length),
+                                "Original",
+                                null,
+                                0L,
+                                "original.jpg",
+                                "image/jpeg",
+                                bytes.length,
+                                Instant.parse("2019-04-08T03:39:18Z")),
                         USER);
         memories.upload(
                 collection,
@@ -130,6 +137,9 @@ class DuplicateControllerTest {
                         .andExpect(jsonPath("$.matches[0].id").value("renamed"))
                         .andExpect(jsonPath("$.matches[0].albumIds[0]").value(0))
                         .andExpect(jsonPath("$.matches[0].assetId").value(original.assetId()))
+                        .andExpect(
+                                jsonPath("$.matches[0].fileModifiedAt")
+                                        .value("2019-04-08T03:39:18Z"))
                         .andExpect(jsonPath("$.matches[0].assetCount").value(1))
                         .andExpect(jsonPath("$.hasMore").value(false))
                         .andReturn()
@@ -138,7 +148,11 @@ class DuplicateControllerTest {
         assertThat(response).doesNotContain("sha256", "objectKey", exact.sha256());
         var text = memories.create(1L, 0L, "Text", null, USER);
         String asset =
-                memories.initiateUpload(1L, text.id(), "new.jpg", "image/jpeg", bytes.length, USER)
+                memories.initiateUpload(
+                                1L,
+                                text.id(),
+                                new UploadRequest("new.jpg", "image/jpeg", bytes.length, null),
+                                USER)
                         .assetId();
         var recheck = new RecheckRequest(List.of(original.assetId()), 0);
         postJson(1, "recheck", recheck).andExpect(jsonPath("$.matches").isEmpty());
@@ -158,7 +172,8 @@ class DuplicateControllerTest {
         var draft =
                 memories.initiateMemoryUpload(
                         1L,
-                        new InitialUploadRequest("Photo", null, 0L, "a.jpg", "image/jpeg", 4L),
+                        new InitialUploadRequest(
+                                "Photo", null, 0L, "a.jpg", "image/jpeg", 4L, null),
                         USER);
         assertThatThrownBy(
                         () ->

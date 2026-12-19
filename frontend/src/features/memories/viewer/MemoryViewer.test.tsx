@@ -52,6 +52,7 @@ it('retains the camera clock when there is no time zone', () => {
   const photo = {
     ...first.assets[0],
     capturedAt: '2020-12-31T23:30:00Z',
+    fileModifiedAt: '2021-03-01T00:00:00Z',
     captureTimeUnzoned: true,
   };
   render(<MemoryViewer {...viewerProps()} memory={{ ...first, assets: [photo] }} />);
@@ -64,6 +65,16 @@ it('uses a known memory creation date for a single photo without its own date', 
   const capturedAt = '2016-02-29T23:00:00Z';
   render(<MemoryViewer {...viewerProps()} memory={{ ...first, capturedAt }} />);
   expect(screen.getByText(/^Створено/).querySelector('time')?.dateTime).toBe(capturedAt);
+  expect(screen.getByText(/^Додано/).querySelector('time')?.dateTime).toBe(first.createdAt);
+});
+
+it('shows the selected file modification time when it lacks a capture date', () => {
+  const fileModifiedAt = '2019-04-08T03:39:18Z';
+  const photo = { ...first.assets[0], fileModifiedAt };
+  const other = { ...first.assets[0], id: 'b', capturedAt: '2018-01-01T00:00:00Z' };
+  const memory = { ...first, assets: [other, photo], capturedAt: other.capturedAt };
+  render(<MemoryViewer {...viewerProps()} memory={memory} selectedAssetId={photo.id} />);
+  expect(screen.getByText(/^Створено/).querySelector('time')?.dateTime).toBe(fileModifiedAt);
   expect(screen.getByText(/^Додано/).querySelector('time')?.dateTime).toBe(first.createdAt);
 });
 
@@ -91,8 +102,7 @@ it('shows both dates and only the selected file’s metadata', () => {
   expect(screen.getByText(/^Додано/).querySelector('time')?.dateTime).toBe(first.createdAt);
   expect(screen.getByText('4000 × 3000 пікс. · Canon EOS')).toBeTruthy();
   rerender(<MemoryViewer {...props} selectedAssetId={video.id} />);
-  expect(screen.queryByText(/^Створено/)).toBeNull();
-  expect(screen.getByText('Дата створення невідома')).toBeTruthy();
+  expect(screen.getByText(/^Створено/).querySelector('time')?.dateTime).toBe(first.createdAt);
   expect(screen.queryByText(/Canon/)).toBeNull();
   expect(screen.getByText('Тривалість 1:02:03')).toBeTruthy();
   expect(screen.getByText(/^Додано/).querySelector('time')?.dateTime).toBe(first.createdAt);

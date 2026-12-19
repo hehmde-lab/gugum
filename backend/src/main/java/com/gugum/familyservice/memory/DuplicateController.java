@@ -154,6 +154,7 @@ record DuplicateMatch(
         String assetId,
         String title,
         Instant createdAt,
+        Instant fileModifiedAt,
         Instant capturedAt,
         boolean captureTimeUnzoned,
         List<Long> albumIds,

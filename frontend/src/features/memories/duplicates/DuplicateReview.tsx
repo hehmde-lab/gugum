@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Album } from '../../../api';
 import { Dialog } from '../../../shared/Dialog';
 import { formatCardDate, formatSize } from '../../../shared/format';
+import { creationDate } from '../capture';
 import { folderPath } from '../droppedMedia';
+import type { Match } from './duplicateApi';
 import { Group } from './checkDuplicates';
 import { Choice, canLink, defaultChoice, PendingReview, Plan, plan } from './plan';
 import type { CheckResult } from './useDuplicateCheck';
@@ -39,6 +41,11 @@ function Thumbnail({ file, url }: { file: File; url?: string | null }) {
   );
 }
 
+function matchDate(match: Match) {
+  const { date, unzoned } = creationDate(match);
+  return formatCardDate(date, unzoned);
+}
+
 function ReviewRow({
   group,
   album,
@@ -64,8 +71,7 @@ function ReviewRow({
         <strong>{match?.title ?? name}</strong>
         {match && <span>{name}</span>}
         <span>
-          {match &&
-            formatCardDate(match.capturedAt ?? match.createdAt, match.captureTimeUnzoned) + ' · '}
+          {match && matchDate(match) + ' · '}
           {formatSize(file.size)}
           {count > 1 && ' · Вибрано разів: ' + count}
         </span>
@@ -92,8 +98,7 @@ function ReviewRow({
             >
               {group.matches.map((m, i) => (
                 <option key={m.assetId} value={m.assetId}>
-                  {i + 1}. {m.title} ·{' '}
-                  {formatCardDate(m.capturedAt ?? m.createdAt, m.captureTimeUnzoned)}
+                  {i + 1}. {m.title} · {matchDate(m)}
                 </option>
               ))}
             </select>
@@ -241,8 +246,7 @@ export function RaceNotice({ result, title }: { result: CheckResult; title: stri
             <strong>Завантажено «{title}»</strong>
             <span>{file.name}</span>
             <span>
-              У колекції є «{match.title}» ·{' '}
-              {formatCardDate(match.capturedAt ?? match.createdAt, match.captureTimeUnzoned)}
+              У колекції є «{match.title}» · {matchDate(match)}
             </span>
           </div>
         </div>

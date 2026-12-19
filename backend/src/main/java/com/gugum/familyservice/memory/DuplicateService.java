@@ -33,7 +33,8 @@ class DuplicateService {
             select files.file_id, memory.id, a.id, memory.title, memory.created_at at time zone 'UTC',
                    memory.captured_at at time zone 'UTC', memory.capture_time_unzoned,
                    (select count(*) from memory_assets s where s.memory_id=memory.id and s.status='READY'),
-                   case when a.preview_status='READY' then a.preview_small_object_key end
+                   case when a.preview_status='READY' then a.preview_small_object_key end,
+                   memory.file_modified_at at time zone 'UTC'
             from {source} files(file_id,size_bytes,sha256)
             join memory_assets a on a.sha256 is not null and a.sha256=files.sha256
                 and coalesce(a.uploaded_size_bytes,a.expected_size_bytes)=files.size_bytes
@@ -134,12 +135,14 @@ class DuplicateService {
                             long memoryId = row.getLong(2);
                             var timestamp = row.getObject(6, OffsetDateTime.class);
                             String key = row.getString(9);
+                            var modified = row.getObject(10, OffsetDateTime.class);
                             return new DuplicateMatch(
                                     row.getString(1),
                                     memoryId,
                                     row.getString(3),
                                     row.getString(4),
                                     row.getObject(5, OffsetDateTime.class).toInstant(),
+                                    modified == null ? null : modified.toInstant(),
                                     timestamp == null ? null : timestamp.toInstant(),
                                     row.getBoolean(7),
                                     memberships.computeIfAbsent(memoryId, id -> new ArrayList<>()),

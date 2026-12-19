@@ -204,12 +204,7 @@ public class MemoryController {
             @Valid @RequestBody UploadRequest request,
             Authentication authentication) {
         return memoryService.initiateUpload(
-                collectionId,
-                memoryId,
-                request.filename(),
-                request.contentType(),
-                request.sizeBytes(),
-                RequestActor.from(authentication));
+                collectionId, memoryId, request, RequestActor.from(authentication));
     }
 
     @PostMapping("/{memoryId}/assets/{assetId}/complete")
@@ -309,7 +304,8 @@ enum AlbumMembershipOperation {
 record UploadRequest(
         @NotBlank @Size(max = 512) String filename,
         @NotBlank @Size(max = 255) String contentType,
-        @jakarta.validation.constraints.Positive long sizeBytes) {}
+        @Positive long sizeBytes,
+        Instant fileModifiedAt) {}
 
 record InitialUploadRequest(
         @NotBlank @Size(max = 255) String title,
@@ -317,7 +313,8 @@ record InitialUploadRequest(
         @NotNull Long albumId,
         @NotBlank @Size(max = 512) String filename,
         @NotBlank @Size(max = 255) String contentType,
-        @Positive long sizeBytes) {}
+        @Positive long sizeBytes,
+        Instant fileModifiedAt) {}
 
 record InitialUploadResponse(Long memoryId, String assetId) {}
 
@@ -328,6 +325,7 @@ record MemoryResponse(
         String description,
         String createdByEmail,
         Instant createdAt,
+        Instant fileModifiedAt,
         Instant capturedAt,
         boolean captureTimeUnzoned,
         List<MemoryAssetResponse> assets) {}
@@ -344,6 +342,7 @@ record DeletedMemoryResponse(
         String description,
         String createdByEmail,
         Instant createdAt,
+        Instant fileModifiedAt,
         Instant capturedAt,
         boolean captureTimeUnzoned,
         String deletedByEmail,
@@ -363,6 +362,7 @@ record MemoryAssetResponse(
         PreviewStatus previewStatus,
         Instant viewUrlExpiresAt,
         Instant previewUrlExpiresAt,
+        Instant fileModifiedAt,
         @com.fasterxml.jackson.annotation.JsonUnwrapped CaptureMetadata metadata) {}
 
 record MemoryPreviewItemResponse(MemoryResponse memory, String assetId) {}

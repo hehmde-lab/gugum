@@ -86,29 +86,35 @@ async function openFirst() {
   return user;
 }
 
-it('dates both feeds and the grid slider by capture time with an addition fallback', async () => {
+it('dates both feeds and the grid slider by capture, modification, then addition time', async () => {
   const capturedAt = '2020-12-31T23:30:00Z';
+  const fileModifiedAt = '2019-04-08T03:39:18Z';
   const memories = [
-    { ...first, capturedAt, captureTimeUnzoned: true },
-    { ...second, capturedAt: null },
+    { ...first, capturedAt, captureTimeUnzoned: true, fileModifiedAt },
+    { ...second, capturedAt: null, fileModifiedAt },
+    { ...first, id: 3, title: 'Гори' },
   ];
   vi.mocked(api.listLatestMemories).mockResolvedValue(memories);
   vi.mocked(api.listMemoryPreviews).mockResolvedValue({
     items: memories.map((memory) => ({ memory, assetId: null })),
     nextCursor: null,
     hasMore: false,
-    totalItems: 2,
+    totalItems: memories.length,
   });
   render(<App />);
   const checkDates = async () => {
     const cards = await screen.findAllByRole('article');
     expect(cards.map((card) => card.querySelector('time')?.dateTime)).toEqual([
       '2020-12-31T23:30:00',
-      second.createdAt,
+      fileModifiedAt,
+      first.createdAt,
     ]);
+    for (const card of cards) expect(card.querySelector('time')?.title).toMatch(/^Створено /);
     expect(cards[0].querySelector('time')?.textContent).toContain('2020');
     expect(cards[0].dataset.memoryCreatedAt).toBe(capturedAt);
     expect(cards[0].dataset.memoryUnzoned).toBe('true');
+    expect(cards[1].dataset.memoryCreatedAt).toBe(fileModifiedAt);
+    expect(cards[1].dataset.memoryUnzoned).toBeUndefined();
   };
   await checkDates();
   await userEvent.click(screen.getByRole('tab', { name: 'Усі спогади' }));

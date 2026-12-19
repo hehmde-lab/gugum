@@ -46,7 +46,7 @@ class MemoryDateOrderTest {
                 id);
         service.initiateMemoryUpload(
                 id,
-                new InitialUploadRequest("Draft", null, 0L, "pending.jpg", "image/jpeg", 10),
+                new InitialUploadRequest("Draft", null, 0L, "pending.jpg", "image/jpeg", 10, null),
                 actor);
         var hidden = service.create(id, 0L, "Deleted", null, actor).id();
         service.delete(id, hidden, actor);
@@ -82,7 +82,7 @@ class MemoryDateOrderTest {
     }
 
     @Test
-    void tiedCaptureDatesAndTextFallbackStayInOrderAcrossPageBoundaries() {
+    void tiedCaptureAndFileDatesAndTextFallbackStayInOrderAcrossPageBoundaries() {
         var actor = new RequestActor("member@example.test", UserRole.MEMBER);
         db.update(
                 """
@@ -110,6 +110,9 @@ class MemoryDateOrderTest {
                 from (values ('a',902), ('c',903), ('b',903), ('d',904)) files(id,memory_id)
                 """);
 
+        db.update(
+                "update memories set captured_at=null, file_modified_at='2020-01-01' where id=902");
+        db.update("update memories set file_modified_at='2025-03-01' where id=904");
         assertThat(service.selectionIds(1L, 9001L, actor)).containsExactly(903L, 902L, 901L, 904L);
         var latest = service.latest(1L, 9001L, actor);
         assertThat(latest).extracting(MemoryResponse::id).containsExactly(903L, 902L, 901L, 904L);

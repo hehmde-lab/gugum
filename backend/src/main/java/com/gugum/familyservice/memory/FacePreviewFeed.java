@@ -59,7 +59,7 @@ class FacePreviewFeed {
                     """
                      and case when m.capture_time_unzoned and m.captured_at is not null
                              then ? <= (m.captured_at at time zone 'UTC')
-                             else ? <= (coalesce(m.captured_at,m.created_at) at time zone 'UTC') end
+                             else ? <= (coalesce(m.captured_at,m.file_modified_at,m.created_at) at time zone 'UTC') end
                     """;
             params.add(dates.wallStart().atOffset(ZoneOffset.UTC));
             params.add(dates.start().atOffset(ZoneOffset.UTC));
@@ -69,7 +69,7 @@ class FacePreviewFeed {
                     """
                      and case when m.capture_time_unzoned and m.captured_at is not null
                              then ? > (m.captured_at at time zone 'UTC')
-                             else ? > (coalesce(m.captured_at,m.created_at) at time zone 'UTC') end
+                             else ? > (coalesce(m.captured_at,m.file_modified_at,m.created_at) at time zone 'UTC') end
                     """;
             params.add(dates.wallEnd().atOffset(ZoneOffset.UTC));
             params.add(dates.end().atOffset(ZoneOffset.UTC));
@@ -87,16 +87,17 @@ class FacePreviewFeed {
                         """
 select m.id,m.title,m.content,m.created_by_email,m.created_at at time zone 'UTC',a.id,a.original_filename,
     a.content_type,coalesce(a.uploaded_size_bytes,a.expected_size_bytes),a.preview_small_object_key,
-    m.captured_at at time zone 'UTC',m.capture_time_unzoned
+    m.captured_at at time zone 'UTC',m.capture_time_unzoned,m.file_modified_at at time zone 'UTC'
 from memory_assets a join memories m on m.id=a.memory_id
 where a.id in (
 """
                                 + matches
-                                + ") order by coalesce(m.captured_at,m.created_at) desc,m.id desc,a.created_at,a.id limit ?"
+                                + ") order by coalesce(m.captured_at,m.file_modified_at,m.created_at) desc,m.id desc,a.created_at,a.id limit ?"
                                 + " offset ?",
                         (r, n) -> {
                             long memory = r.getLong(1);
                             var captured = r.getObject(11, OffsetDateTime.class);
+                            var modified = r.getObject(13, OffsetDateTime.class);
                             var asset =
                                     new MemoryAssetResponse(
                                             r.getString(6),
@@ -110,6 +111,7 @@ where a.id in (
                                             PreviewStatus.READY,
                                             null,
                                             Instant.now().plusSeconds(expiry),
+                                            null,
                                             null);
                             return new MemoryPreviewItemResponse(
                                     new MemoryResponse(
@@ -120,6 +122,7 @@ where a.id in (
                                             r.getString(3),
                                             r.getString(4),
                                             r.getObject(5, OffsetDateTime.class).toInstant(),
+                                            modified == null ? null : modified.toInstant(),
                                             captured == null ? null : captured.toInstant(),
                                             r.getBoolean(12),
                                             List.of(asset)),

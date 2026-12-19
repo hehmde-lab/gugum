@@ -48,9 +48,7 @@ class MemoryServiceTest {
                 service.initiateUpload(
                         1L,
                         42L,
-                        "holiday.jpg",
-                        "image/jpeg",
-                        500L,
+                        new UploadRequest("holiday.jpg", "image/jpeg", 500L, null),
                         new RequestActor("owner@gugum.local", UserRole.OWNER));
 
         assertThat(response.assetId()).isNotBlank();

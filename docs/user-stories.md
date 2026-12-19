@@ -96,14 +96,14 @@ As a family member, I can open a memory in a focused viewer, so I can enjoy its 
 
 ### Acceptance criteria
 
-- **Latest** and **All memories** display and sort by capture date, newest first, including within albums. The scroll label follows the same date. When the capture date is unknown, the addition date determines both the label and the order.
+- **Latest** and **All memories** show the newest memories first, including within albums. The displayed date, scroll label, sort order and date filter use the capture date when available, then the original file's last modification date, then the date the memory was added.
 - The date filter shows only a small calendar icon and the current start and end dates in small text on its right. Opening it reveals a horizontal slider with each date under its handle. The full span covers the collection's browsable memories, including dates outside the loaded pages. When the collection is empty, the calendar icon appears alone.
 - A date range limits results and counts to the displayed calendar days, including both endpoints. Either endpoint can be left open. Clearing the range restores all dates.
 - The **Latest** tab shows up to five recent memories as a vertical update list with media preview, title, date, creator, and a short description when provided.
 - The compact count in the memories header reflects the active tab: the displayed Latest entries or the current filtered All memories result, rather than the collection-wide total.
 - The **All memories** tab shows three memories per row on phones, with up to four rows visible. Each card shows a media preview, title and creation date. A thin edge slider and date label appear during scrolling and disappear when movement ends. A horizontal finger swipe or mouse drag anywhere in the grid changes the page.
 - Opening a preview shows a photocard with the description on a yellow note. The full-display control hides the details to fill the viewport with the media. The reader can return to the same card.
-- The viewer shows the memory description when provided, creator, attached media, and relevant download and deletion actions. It shows the selected file's creation date or marks it unknown, and labels the addition date separately. It also shows dimensions, camera and video duration when available.
+- The viewer shows the memory description when provided, creator, attached media, and relevant download and deletion actions. It labels the selected file's capture date, file modification date or memory addition date **Створено**, in that order of preference. It shows **Додано** separately with the addition date and contributor. It also shows dimensions, camera and video duration when available.
 - A contributor can update the memory name and optional description directly in the viewer. Changes save when a field loses focus, and a view-only user cannot edit them.
 - The viewer uses left/right navigation controls for neighbouring memories on desktop and a seamless horizontal finger swipe on mobile. Mobile does not show navigation arrows. Blurred previews of neighbouring memories appear beside the current media while swiping.
 - When the viewer is opened from an album, it shows the focused memory's ordered position and the album total (for example, `65 / 120`), including in immersive view.
