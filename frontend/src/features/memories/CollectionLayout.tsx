@@ -1,5 +1,6 @@
 import { useAccountName } from '../../shared/accountNames';
-import { ReactNode } from 'react';
+import { ReactNode, useContext } from 'react';
+import { PhoneAction } from '../../shared/PhoneAction';
 import { Session } from '../../api';
 import { Navigation } from './useCollectionNavigation';
 import { ActiveDialog } from './dialogs';
@@ -27,6 +28,8 @@ export function CollectionLayout({
   children: ReactNode;
 }) {
   const accountName = useAccountName();
+  const mobile = useContext(PhoneAction);
+  const Action = mobile?.Action;
   const { collections, selected, setSelectedCollectionId, loadingCollections } = navigation;
   return (
     <main className="workspace">
@@ -41,6 +44,12 @@ export function CollectionLayout({
               {accountName(session.email, session.subject)}
               <small>{session.role === 'OWNER' ? 'Власник' : 'Учасник'}</small>
             </div>
+            {mobile && (
+              <button type="button" role="menuitem" tabIndex={-1} onClick={mobile.switchApp}>
+                <ShellIcon name="ALL" />
+                Застосунки
+              </button>
+            )}
             {selected && (
               <button type="button" role="menuitem" tabIndex={-1} onClick={onRefresh}>
                 <ShellIcon name="refresh" />
@@ -58,7 +67,10 @@ export function CollectionLayout({
             onSelect={setSelectedCollectionId}
             onCreate={() => setActiveDialog('COLLECTION')}
           />
-          {selected?.canManage && (
+          {selected?.phone && Action && (
+            <Action key={selected.id} collectionId={selected.id} onRefresh={onRefresh} />
+          )}
+          {selected?.canManage && !selected.phone && (
             <button
               type="button"
               className="family-access"
@@ -73,7 +85,7 @@ export function CollectionLayout({
               <span>Доступ</span>
             </button>
           )}
-          {platform && (
+          {platform && !Action && (
             <a
               className="family-home"
               href="/"

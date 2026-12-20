@@ -1,0 +1,65 @@
+.phone-sync :is(h3, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.phone-sync section {
+  border-top: 1px solid #47264330;
+  padding-top: 1rem;
+}
+.phone-sync section + section {
+  margin-top: 1rem;
+}
+.phone-sync .sync-folder {
+  margin: 0.85rem 0;
+}
+.phone-sync .sync-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 44px;
+}
+.phone-sync .sync-choice input {
+  margin: 0;
+  width: 1.2rem;
+  height: 1.2rem;
+  accent-color: var(--hot);
+}
+.phone-sync .dialog-actions {
+  flex-wrap: wrap;
+}
+.phone-sync select {
+  min-width: 0;
+  max-width: 100%;
+}
+.phone-sync button {
+  white-space: normal;
+  min-height: 44px;
+}
+.phone-sync .sync-folder button,
+.phone-sync .sync-folder p {
+  margin-top: 0.4rem;
+}
+.phone-sync .sync-folder button + button {
+  margin-left: 0.5rem;
+}
+.phone-sync .sync-folder p {
+  font-size: 0.95rem;
+}
+.phone-sync .form-stack {
+  grid-template-columns: minmax(0, 1fr);
+}
+.phone-sync .dialog-close {
+  flex: 0 0 44px;
+}
+@media (max-width: 600px), (max-height: 820px) {
+  .phone-sync .dialog-header {
+    padding-block: 0.5rem;
+  }
+  .phone-sync .dialog-form {
+    padding-block: 0.75rem;
+  }
+  .phone-sync .form-stack,
+  .phone-sync .dialog-actions {
+    gap: 0.4rem;
+  }
+}

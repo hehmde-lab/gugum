@@ -20,28 +20,38 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenService tokens;
     private final AppUserDetailsService users;
+    private final AccountProvisioning provisioning;
 
-    public JwtAuthenticationFilter(JwtTokenService tokens, AppUserDetailsService users) {
+    public JwtAuthenticationFilter(
+            JwtTokenService tokens, AppUserDetailsService users, AccountProvisioning provisioning) {
+        this.provisioning = provisioning;
         this.tokens = tokens;
         this.users = users;
     }
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+    protected void doFilterInternal(
+            HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         String authorization = request.getHeader("Authorization");
-        if (authorization != null && authorization.startsWith("Bearer ")
+        if (authorization != null
+                && authorization.startsWith("Bearer ")
                 && SecurityContextHolder.getContext().getAuthentication() == null) {
             try {
-                AppUserPrincipal user = (AppUserPrincipal) users.loadUserByUsername(tokens.getSubject(authorization.substring(7)));
+                AppUserPrincipal user =
+                        (AppUserPrincipal)
+                                users.loadUserByUsername(
+                                        tokens.getSubject(authorization.substring(7)));
                 if (!user.isEnabled()) {
                     request.setAttribute(INVALID_TOKEN_ATTRIBUTE, Boolean.TRUE);
                     filterChain.doFilter(request, response);
                     return;
                 }
+                provisioning.ensurePhone(user.user());
                 UsernamePasswordAuthenticationToken authentication =
                         new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
-                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                authentication.setDetails(
+                        new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (JwtTokenService.InvalidTokenException | UsernameNotFoundException ignored) {
                 request.setAttribute(INVALID_TOKEN_ATTRIBUTE, Boolean.TRUE);

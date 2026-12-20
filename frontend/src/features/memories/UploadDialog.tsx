@@ -9,6 +9,9 @@ export function UploadDialog(props: UploadDialogProps) {
     <UploadForm
       key={JSON.stringify([props.selected.id, props.session.subject, props.session.email])}
       {...props}
+      memoryAlbumChoice={
+        props.selected.phone && props.memoryAlbumChoice === 'NEW' ? 0 : props.memoryAlbumChoice
+      }
     />
   );
 }
@@ -58,8 +61,10 @@ function UploadForm(props: UploadDialogProps) {
         className="form-stack dialog-form"
       >
         <p className="muted">
-          Спогад буде додано до колекції «{props.selected?.name}». Оберіть наявний альбом або
-          створіть новий.
+          Спогад буде додано до колекції «{props.selected?.name}».{' '}
+          {props.selected?.phone
+            ? 'Оберіть наявний альбом.'
+            : 'Оберіть наявний альбом або створіть новий.'}
         </p>
         <label>
           Альбом
@@ -73,7 +78,7 @@ function UploadForm(props: UploadDialogProps) {
               );
             }}
           >
-            <option value="NEW">Створити новий альбом</option>
+            {!props.selected?.phone && <option value="NEW">Створити новий альбом</option>}
             {props.albums.map((album) => (
               <option key={album.id} value={album.id}>
                 {album.name}

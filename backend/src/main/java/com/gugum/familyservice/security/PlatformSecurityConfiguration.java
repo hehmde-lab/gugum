@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -29,17 +30,76 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.servlet.util.matcher.MvcRequestMatcher;
 import org.springframework.security.web.session.SessionManagementFilter;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestHeaderRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.servlet.handler.HandlerMappingIntrospector;
 
 @Configuration
 @Profile("platform")
 @EnableWebSecurity
 @EnableMethodSecurity
 public class PlatformSecurityConfiguration {
+    private static final String MOBILE = "X-Platform-Mobile";
+
     @Bean
     PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    @org.springframework.core.annotation.Order(1)
+    SecurityFilterChain mobileSecurity(
+            HttpSecurity http,
+            UserAccountService users,
+            HandlerMappingIntrospector mappings,
+            @Value("${PLATFORM_MOBILE_CLIENT_ID:}") String clientId,
+            @Value("${app.security.bootstrap-owner-subject:}") String bootstrapOwner)
+            throws Exception {
+        var mvc = new MvcRequestMatcher.Builder(mappings);
+        var sync = mvc.pattern("/api/me/sync/**");
+        var operations =
+                new OrRequestMatcher(
+                        sync,
+                        mvc.pattern("/api/collections/**"),
+                        mvc.pattern(HttpMethod.GET, "/api/auth/me"),
+                        mvc.pattern(HttpMethod.GET, "/api/auth/mode"),
+                        mvc.pattern(HttpMethod.GET, "/api/users"));
+        // Match presence, even for a malformed assertion. Neither raw credentials nor sync
+        // requests may fall through to browser authentication.
+        return http.securityMatcher(
+                        new OrRequestMatcher(
+                                new RequestHeaderRequestMatcher(MOBILE),
+                                new RequestHeaderRequestMatcher("Authorization"),
+                                sync))
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(
+                        session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .exceptionHandling(
+                        errors ->
+                                errors.authenticationEntryPoint(
+                                        (req, res, ex) -> res.sendError(401)))
+                .authorizeHttpRequests(
+                        auth ->
+                                auth.dispatcherTypeMatchers(DispatcherType.ERROR)
+                                        .permitAll()
+                                        .requestMatchers(operations)
+                                        .authenticated()
+                                        .anyRequest()
+                                        .denyAll())
+                .addFilterAfter(
+                        new PlatformIdentityFilter(
+                                users,
+                                null,
+                                bootstrapOwner,
+                                request ->
+                                        "gugum-mobile".equals(clientId)
+                                                && operations.matches(request)),
+                        SessionManagementFilter.class)
+                .build();
     }
 
     @Bean
@@ -103,9 +163,19 @@ public class PlatformSecurityConfiguration {
         private static final String ALIAS_DOMAIN = "@gugum.invalid";
         private final UserAccountService users;
         private final String origin;
+        private final RequestMatcher mobileAccess;
         private final String bootstrapOwner;
 
         PlatformIdentityFilter(UserAccountService users, String origin, String bootstrapOwner) {
+            this(users, origin, bootstrapOwner, null);
+        }
+
+        PlatformIdentityFilter(
+                UserAccountService users,
+                String origin,
+                String bootstrapOwner,
+                RequestMatcher mobileAccess) {
+            this.mobileAccess = mobileAccess;
             this.users = users;
             this.origin = origin;
             this.bootstrapOwner = bootstrapOwner;
@@ -115,7 +185,19 @@ public class PlatformSecurityConfiguration {
         protected void doFilterInternal(
                 HttpServletRequest request, HttpServletResponse response, FilterChain chain)
                 throws IOException, ServletException {
-            if (!List.of("GET", "HEAD", "OPTIONS", "TRACE").contains(request.getMethod())
+            if (mobileAccess != null) {
+                SecurityContextHolder.clearContext();
+                if (!mobileAccess.matches(request)
+                        || !Collections.list(request.getHeaders(MOBILE))
+                                .equals(List.of("gugum-mobile"))
+                        || request.getHeader("Origin") != null
+                        || request.getHeader("Cookie") != null
+                        || request.getCookies() != null
+                        || request.getHeader("Authorization") != null) {
+                    response.sendError(401);
+                    return;
+                }
+            } else if (!List.of("GET", "HEAD", "OPTIONS", "TRACE").contains(request.getMethod())
                     && (Collections.list(request.getHeaders("Origin")).size() != 1
                             || !origin.equals(request.getHeader("Origin")))) {
                 response.sendError(403);

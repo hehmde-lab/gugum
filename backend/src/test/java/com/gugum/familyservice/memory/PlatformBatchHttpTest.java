@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gugum.familyservice.media.MediaStorage;
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
@@ -19,6 +20,7 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Executors;
+import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -33,6 +35,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
             "spring.datasource.url=jdbc:h2:mem:platform_batch;DB_CLOSE_DELAY=-1;MODE=PostgreSQL",
             "app.security.public-origin=https://lab.example.test",
             "app.security.logout-url=https://lab.example.test/logout",
+            "PLATFORM_MOBILE_CLIENT_ID=gugum-mobile",
             "app.security.bootstrap-owner-subject=9999999999999999999999999999999999999999999999999999999999999999"
         })
 @ActiveProfiles({"test", "platform"})
@@ -54,6 +57,34 @@ class PlatformBatchHttpTest {
     @MockitoBean MediaPreviewService previews;
 
     @Test
+    void gatewayAssertionsStaySeparateFromTheBrowserCookie() throws Exception {
+        String marker = "X-Platform-Mobile";
+        String client = "gugum-mobile";
+        String sync = "/api/me/sync";
+        String path = BASE + "duplicate-candidates";
+        try (var http = HttpClient.newHttpClient()) {
+            String token = csrfToken(http);
+            String cookie = "XSRF-TOKEN=" + token;
+            send(http, request(sync).header(marker, client).header(marker, client), 401);
+            send(http, request(sync).header(marker, client).header("Cookie", cookie), 401);
+            send(http, request(sync).header(marker, client), 200);
+            send(
+                    http,
+                    request(path)
+                            .header(marker, client)
+                            .header("Content-Type", "application/json")
+                            .POST(BodyPublishers.ofString("{\"sizes\":[123]}")),
+                    200);
+            send(
+                    http,
+                    write(path, cookie, token)
+                            .header("Content-Type", "application/json")
+                            .POST(BodyPublishers.ofString("{\"sizes\":[123]}")),
+                    200);
+        }
+    }
+
+    @Test
     void twoParallelWorkersCanReuseOneCsrfCookieAcrossAFullBatch() throws Exception {
         doAnswer(
                         call -> {
@@ -69,9 +100,27 @@ class PlatformBatchHttpTest {
             String cookie = "XSRF-TOKEN=" + token;
             var first = workers.submit(() -> runBatch(http, cookie, token, true));
             var second = workers.submit(() -> runBatch(http, cookie, token, false));
-            first.get();
+            long memoryId = first.get();
             second.get();
+            downloadWithMobileGrant(http, memoryId);
             send(http, request("/api/auth/me").header("Cookie", cookie).GET(), 200);
+        }
+    }
+
+    private void downloadWithMobileGrant(HttpClient http, long memoryId) throws Exception {
+        doAnswer(call -> new ByteArrayInputStream(PHOTO)).when(storage).open(any());
+        var archive =
+                request(BASE + "download-archive")
+                        .header("X-Platform-Mobile", "gugum-mobile")
+                        .header("Content-Type", "application/json")
+                        .POST(BodyPublishers.ofString("{\"memoryIds\":[" + memoryId + "]}"))
+                        .build();
+        var response = http.send(archive, BodyHandlers.ofByteArray());
+        assertThat(response.statusCode()).isEqualTo(200);
+        try (var zip = new ZipInputStream(new ByteArrayInputStream(response.body()))) {
+            assertThat(zip.getNextEntry().getName()).isEqualTo("001-photo.jpg");
+            assertThat(zip.readAllBytes()).isEqualTo(PHOTO);
+            assertThat(zip.getNextEntry()).isNull();
         }
     }
 
@@ -210,13 +259,14 @@ class PlatformBatchHttpTest {
                 + item.required("assetId").asText();
     }
 
-    private Void runBatch(HttpClient http, String cookie, String token, boolean guarded)
+    private long runBatch(HttpClient http, String cookie, String token, boolean guarded)
             throws Exception {
         java.util.function.Function<String, HttpRequest.Builder> upload =
                 path -> {
                     var builder = write(path, cookie, token);
                     return guarded ? builder.header(EXPECTED_SUBJECT, SUBJECT) : builder;
                 };
+        long memoryId = 0;
         for (int i = 0; i < 8; i++) {
             var response =
                     send(
@@ -226,6 +276,7 @@ class PlatformBatchHttpTest {
                                     .POST(BodyPublishers.ofString(METADATA)),
                             201);
             String path = assetPath(response);
+            memoryId = json.readTree(response.body()).required("memoryId").asLong();
             send(
                     http,
                     upload.apply(path + "/upload")
@@ -234,7 +285,7 @@ class PlatformBatchHttpTest {
                     204);
             send(http, upload.apply(path + "/complete").POST(BodyPublishers.noBody()), 200);
         }
-        return null;
+        return memoryId;
     }
 
     private HttpResponse<String> send(HttpClient http, HttpRequest.Builder request, int status)

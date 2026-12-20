@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AuthMode, Session } from './api';
+import { endDeviceSession } from './session';
 import { Workspace } from './features/memories';
 import { sessionStorageKey, readSession } from './session';
 import { Admin } from './features/admin';
@@ -71,6 +72,7 @@ const App = () => {
     setSession(nextSession);
   }
   function logout() {
+    endDeviceSession();
     localStorage.removeItem(sessionStorageKey);
     sessionStorage.removeItem(navigationStorageKey);
     setLoginNotice(undefined);

@@ -32,6 +32,7 @@ export type Collection = {
   name: string;
   description: string | null;
   global: boolean;
+  phone?: boolean;
   createdByEmail: string;
   createdAt: string;
   canManage: boolean;
@@ -147,6 +148,20 @@ type DownloadUrl = { downloadUrl: string; expiresAt: string };
 
 export type AuthMode = { mode: 'local' | 'platform'; logoutUrl?: string };
 let platformAuth = false;
+type DeviceTransport = {
+  request(path: string, init: RequestInit, filename?: string): Promise<Response>;
+  logout(): void;
+  download(url: string, name: string): Promise<void>;
+};
+let device: DeviceTransport | undefined;
+
+export function setDeviceTransport(transport: DeviceTransport) {
+  device = transport;
+}
+
+export function endDeviceSession() {
+  device?.logout();
+}
 export function setPlatformAuth(enabled: boolean) {
   platformAuth = enabled;
 }
@@ -176,14 +191,20 @@ function csrfCookie() {
 async function requestResponse(path: string, init: RequestInit, token?: string) {
   const headers = new Headers(init.headers);
   if (token && !platformAuth) headers.set('Authorization', `Bearer ${token}`);
-  if (platformAuth && !['GET', 'HEAD', 'OPTIONS'].includes((init.method ?? 'GET').toUpperCase())) {
+  if (
+    !device &&
+    platformAuth &&
+    !['GET', 'HEAD', 'OPTIONS'].includes((init.method ?? 'GET').toUpperCase())
+  ) {
     await addCsrfHeader(headers);
   }
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
   // Feed refreshes must observe background preview completion rather than a browser-cached pending response.
   // Gugum's Workspace keeps its own per-session cache for navigation and stale-data handling.
-  const response = await fetch(`${apiBaseUrl}${path}`, { cache: 'no-store', ...init, headers });
+  const response = device
+    ? await device.request(path, { ...init, headers })
+    : await fetch(`${apiBaseUrl}${path}`, { cache: 'no-store', ...init, headers });
   if (!response.ok) {
     const sessionInvalid =
       (platformAuth && response.status === 401) ||
@@ -237,6 +258,16 @@ async function ensureCsrf() {
 }
 
 async function download(path: string, body: unknown, token: string, filename: string) {
+  if (device) {
+    const result = await device.request(
+      path,
+      { method: 'POST', body: JSON.stringify(body) },
+      filename,
+    );
+    if (!result.ok)
+      throw new ApiError(result.status, 'Не вдалося завантажити архів.', result.status === 401);
+    return;
+  }
   const headers = new Headers({ 'Content-Type': 'application/json' });
   if (platformAuth) {
     await addCsrfHeader(headers);
@@ -272,7 +303,17 @@ export function uploadHeaders(session: Session): Record<string, string> {
 }
 
 export const api = {
+  saveFile(url: string, name: string) {
+    if (device) return device.download(url, name);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  },
   authMode() {
+    if (device) return Promise.resolve<AuthMode>({ mode: 'platform' });
     return request<AuthMode>('/api/auth/mode');
   },
   async currentUser() {
@@ -574,6 +615,7 @@ export const api = {
     if (current.subject !== session.subject) return false;
     const collection = await request<Collection>(`/api/collections/${collectionId}`);
     if (collection.id !== collectionId || collection.canContribute !== true) return false;
+    if (device) return true;
     // A concurrent tab may have replaced the cookie since the failed write.
     const csrf = await request<{ token: string }>('/api/auth/csrf');
     return !!csrf.token && csrf.token === csrfCookie();

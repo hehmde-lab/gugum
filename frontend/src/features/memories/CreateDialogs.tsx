@@ -58,7 +58,7 @@ export function CreateDialogs({
   }
   async function createStandaloneAlbum(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected) return;
+    if (!selected || selected.phone) return;
     setSaving(true);
     setError(undefined);
     try {
@@ -77,7 +77,7 @@ export function CreateDialogs({
 
   return (
     <>
-      {activeDialog === 'ALBUM' && selected && (
+      {activeDialog === 'ALBUM' && selected && !selected.phone && (
         <Dialog title="Новий альбом" onClose={closeDialog}>
           <form onSubmit={createStandaloneAlbum} className="form-stack dialog-form">
             <p className="muted">

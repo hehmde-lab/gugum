@@ -46,6 +46,18 @@ class PlatformEmailTest {
     @Autowired ObjectMapper json;
 
     @Test
+    void disabledMobileRejectsGatewayMarkerInsteadOfUsingBrowserIdentity() throws Exception {
+        String subject = "16".repeat(32);
+        String marker = "X-Platform-Mobile: gugum-mobile\r\n";
+        for (String path : List.of("/api/auth/me", "/api/me/sync")) {
+            assertThat(gatewayRequest(subject, "GET " + path, marker, ""))
+                    .as(path)
+                    .startsWith("HTTP/1.1 401");
+        }
+        assertThat(users.findByExternalSubject(subject)).isEmpty();
+    }
+
+    @Test
     void tomcatAcceptsUtf8GatewayProfileWithoutLooseningIdentityChecks() throws Exception {
         String subject = "3".repeat(64);
         for (String path : List.of("/api/auth/me", "/api/collections/1/memories/previews")) {

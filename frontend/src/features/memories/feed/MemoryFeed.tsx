@@ -29,7 +29,7 @@ function gridKey({
 }
 
 function emptyMessage(
-  { memoryView, mediaTypeFilter, selectedAlbumId, range }: Navigation,
+  { memoryView, mediaTypeFilter, selectedAlbumId, range, selected, people }: Navigation,
   choosing: boolean,
 ) {
   if (choosing) return 'В альбомі ще немає готових фото чи відео для обкладинки.';
@@ -37,6 +37,8 @@ function emptyMessage(
   const filter = memoryView === 'LATEST' ? 'ALL' : mediaTypeFilter;
   if (filter === 'IMAGE') return 'За цим фільтром фото немає.';
   if (filter === 'VIDEO') return 'За цим фільтром відео немає.';
+  if (selected?.phone && selectedAlbumId === undefined && !people.active)
+    return 'Тут з’являться фото з телефона';
   return selectedAlbumId === undefined
     ? 'У колекції ще немає спогадів.'
     : 'У вибраному альбомі ще немає спогадів.';

@@ -16,3 +16,4 @@ export async function readSession() {
 
   return { mode, existing };
 }
+export { endDeviceSession } from './api';

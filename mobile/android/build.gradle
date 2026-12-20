@@ -1,0 +1,24 @@
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+}
+group = 'lab.hehmde.gugum'
+android.namespace = 'lab.hehmde.gugum'
+ext.publishedArtifactId = 'mobile'
+apply from: rootProject.file('gradle/publish.gradle')
+def assets = layout.buildDirectory.dir('generated/assets')
+tasks.register('packageWeb', Sync) {
+    into assets
+    from('../../frontend/dist-mobile') { into 'apps/gugum' }
+    from('../module.json') { into 'apps/gugum' }
+    doFirst {
+        if (!file('../../frontend/dist-mobile/index.html').exists()) throw new GradleException('Run npm run build:mobile in frontend')
+    }
+}
+android.sourceSets.main.assets.srcDir assets
+preBuild.dependsOn packageWeb
+dependencies {
+    api project(':sdk')
+    testImplementation 'junit:junit:4.13.2'
+    implementation project(':photo-sync')
+}

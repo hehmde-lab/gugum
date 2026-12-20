@@ -1,0 +1,96 @@
+name: Publish Android libraries
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.ref_protected && github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: gugum
+          persist-credentials: false
+      - id: sdk
+        run: |
+          revision=$(cat gugum/mobile/sdk.commit)
+          [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
+          echo "sha=$revision" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: hehmde-lab/hehmde-lab-mobile
+          ref: ${{ steps.sdk.outputs.sha }}
+          token: ${{ secrets.MOBILE_SDK_READ_TOKEN }}
+          path: host
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.22.2'
+          package-manager-cache: false
+      - name: Verify both frontend entries
+        working-directory: gugum/frontend
+        run: |
+          npm ci
+          npm run format:check
+          npm run lint
+          npm test -- --reporter=default --reporter=json --outputFile=frontend-tests.json
+          npm run build
+          npm run build:mobile
+          if grep -rEq 'sync\.(available|pick|list|confirm)|Синхронізація' dist/assets; then exit 1; fi
+          grep -rEq 'sync\.available' dist-mobile/assets
+      - uses: ./host/.github/actions/android
+      - name: Build SDK integration and both libraries from this revision
+        working-directory: host
+        env:
+          ORG_GRADLE_PROJECT_localModules: ${{ github.workspace }}/gugum/mobile/local.json
+        run: |
+          bash gradlew :gugum:lint :photo-sync:lint :photo-sync:test :gugum:test :app:assembleDebug :gugum:publish :photo-sync:publish
+          python3 tools/apk.py --debug android/app/build/outputs/apk/debug/app-debug.apk
+          cp ../gugum/mobile/module.json ../gugum/frontend/frontend-tests.json build/maven/
+          git rev-parse HEAD > build/maven/sdk.commit
+          cd build/maven
+          echo "$GITHUB_SHA" > revision
+          find lab -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum revision sdk.commit frontend-tests.json module.json >> SHA256SUMS
+      - uses: ./host/.github/actions/emulator
+        env:
+          ORG_GRADLE_PROJECT_localModules: ${{ github.workspace }}/gugum/mobile/local.json
+        with:
+          script: cd host && bash gradlew :app:connectedDebugAndroidTest :photo-sync:connectedDebugAndroidTest
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: libraries
+          path: host/build/maven/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: android-packages
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: libraries
+      - name: Publish versioned Maven files from this run
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          shopt -s nullglob
+          for lib in mobile photo-sync; do
+            files=(lab/hehmde/gugum/"$lib"/*/*.aar)
+            [[ ${#files[@]} == 1 ]]
+            version=$(basename "$(dirname "${files[0]}")")
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            base="lab/hehmde/gugum/$lib/$version/$lib-$version"
+            for suffix in .pom .module .aar -sources.jar; do
+              curl -fsS --user "$GITHUB_ACTOR:$TOKEN" --upload-file "$base$suffix" \
+                "https://maven.pkg.github.com/$GITHUB_REPOSITORY/$base$suffix"
+            done
+          done

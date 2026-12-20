@@ -1,0 +1,13 @@
+{
+  "hostApi": 1,
+  "modules": [
+    {
+      "id": "gugum",
+      "manifest": "module.json",
+      "projects": { "gugum": "android", "photo-sync": "photo-sync" },
+      "version": "1.0.0",
+      "capabilities": ["folder.read", "background.work", "gugum.sync.upload"],
+      "workers": ["gugum.photo-sync"]
+    }
+  ]
+}

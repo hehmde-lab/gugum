@@ -175,6 +175,7 @@ export function ShellMenu({
 }
 
 const paths = {
+  lock: 'M6 10h12q2 0 2 2v8q0 2-2 2H6q-2 0-2-2v-8q0-2 2-2ZM7 10V7a5 5 0 0 1 10 0v3M12 15v2',
   edit: 'M15 5l4 4M4 16 17 3a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L8 20l-5 1z',
   home: 'm2 11 9-8a1.5 1.5 0 0 1 2 0l9 8M5 9v10a2 2 0 0 0 2 2h3v-7h4v7h3a2 2 0 0 0 2-2V9',
   down: 'm6 9 6 6 6-6',

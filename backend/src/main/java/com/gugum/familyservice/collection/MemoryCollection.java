@@ -1,5 +1,6 @@
 package com.gugum.familyservice.collection;
 
+import com.gugum.familyservice.security.AppUser;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -33,7 +34,26 @@ public class MemoryCollection {
     @Column(nullable = false)
     private Instant createdAt;
 
-    protected MemoryCollection() { }
+    @Column(name = "phone_owner_id", updatable = false)
+    private Long phoneOwnerId;
+
+    public static MemoryCollection phone(AppUser owner) {
+        var phone =
+                new MemoryCollection(
+                        "З телефона", null, owner.getEmail(), owner.getExternalSubject());
+        phone.phoneOwnerId = java.util.Objects.requireNonNull(owner.getId());
+        return phone;
+    }
+
+    public boolean isPhone() {
+        return phoneOwnerId != null;
+    }
+
+    public boolean isPhoneOwner(RequestActor actor) {
+        return isPhone() && phoneOwnerId.equals(actor.accountId());
+    }
+
+    protected MemoryCollection() {}
 
     public MemoryCollection(String name, String description, String createdByEmail) {
         this.name = name;
@@ -42,16 +62,37 @@ public class MemoryCollection {
         this.createdAt = Instant.now();
     }
 
-    public MemoryCollection(String name, String description, String createdByEmail, String createdBySubject) {
+    public MemoryCollection(
+            String name, String description, String createdByEmail, String createdBySubject) {
         this(name, description, createdByEmail);
         this.createdBySubject = createdBySubject;
     }
 
-    public Long getId() { return id; }
-    public String getName() { return name; }
-    public String getDescription() { return description; }
-    public String getCreatedByEmail() { return createdByEmail; }
-    public String getCreatedBySubject() { return createdBySubject; }
-    public boolean isGlobal() { return global; }
-    public Instant getCreatedAt() { return createdAt; }
+    public Long getId() {
+        return id;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public String getCreatedByEmail() {
+        return createdByEmail;
+    }
+
+    public String getCreatedBySubject() {
+        return createdBySubject;
+    }
+
+    public boolean isGlobal() {
+        return global;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
 }

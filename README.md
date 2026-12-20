@@ -104,10 +104,10 @@ flowchart LR
 
 | Behavior | Local development | Home Platform |
 | --- | --- | --- |
-| Sign-in | Email and BCrypt password. A signed bearer token lasts one hour by default. | Authentik session. The gateway supplies UID, groups and optional email and profile name. |
+| Sign-in | Email and BCrypt password. A signed bearer token lasts one hour by default. | Authentik browser session or an approved Android grant. The gateway supplies UID, groups and optional email and profile name. |
 | Membership | The owner creates members at `/admin` in Vite. A temporary password appears once. | Authentik manages users. Every user needs `gugum-users`. Members of `gugum-admins` and the configured bootstrap UID get `OWNER`. |
 | Sharing | Direct grants use email. | Direct grants use stable subjects. The picker lists enabled accounts after their first successful visit. There is no live directory lookup. |
-| Writes | Bearer token | Exact HTTPS Origin and CSRF cookie/header pair. The client fetches `/api/auth/csrf` and sends `X-XSRF-TOKEN`. |
+| Writes | Bearer token | Browsers send the exact HTTPS Origin and CSRF cookie/header pair from `/api/auth/csrf` using `X-XSRF-TOKEN`. Android sends a [bearer token to the gateway](docs/mobile-api.md) for approved operations. |
 
 Gugum identifies platform accounts by their Authentik UID. On the first visit without email, Gugum assigns a stable, non-deliverable label under `@gugum.invalid`. The label stays with the account if an email is added later. The gateway must still supply a valid UID and `gugum-users` membership.
 
@@ -159,6 +159,7 @@ Paths below are relative to `/api` locally or `/gugum/api` through the gateway. 
 | --- | --- |
 | `/health`, `/auth/mode`, `/auth/me` | GET health, authentication mode or current account |
 | `/auth/login`, `/users` | Local POST login and owner-only member creation. GET users lists accounts. |
+| `/me/sync` and descendants | [Android photo sync](docs/mobile-api.md#sync) requires a verified mobile grant, including for GET. Gugum enables mobile registration by default. |
 | `/collections`, `C/access/users`, `C/access/roles` | List or create collections. Managers can add grants and DELETE `C/access/{grantId}`. Use `C/eligible-users` for platform sharing. |
 | `C/albums`, `C/albums/summaries` | List or create albums and page through summaries |
 | `C/albums/{albumId}` | Contributors can [PATCH a named album](frontend/src/features/memories/albums/albumApi.ts) with `name` or `coverAssetId`, or DELETE the album while keeping its memories. |

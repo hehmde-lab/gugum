@@ -1,0 +1,19 @@
+{
+  "id": "gugum",
+  "title": "Gugum",
+  "version": "1.0.0",
+  "minSdk": 29,
+  "hostApi": 1,
+  "backendApi": 1,
+  "entry": "apps/gugum/index.html",
+  "route": "gugum",
+  "androidLibrary": "lab.hehmde.gugum:mobile:1.0.0",
+  "adapter": "lab.hehmde.gugum.Gugum",
+  "features": [
+    {
+      "id": "gugum.photo-sync",
+      "androidLibrary": "lab.hehmde.gugum:photo-sync:1.0.0",
+      "requires": ["folder.read", "background.work", "gugum.sync.upload"]
+    }
+  ]
+}

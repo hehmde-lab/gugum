@@ -12,9 +12,14 @@ public class UserAccountService {
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final AppUserRepository users;
+    private final AccountProvisioning provisioning;
     private final PasswordEncoder passwordEncoder;
 
-    public UserAccountService(AppUserRepository users, PasswordEncoder passwordEncoder) {
+    public UserAccountService(
+            AppUserRepository users,
+            PasswordEncoder passwordEncoder,
+            AccountProvisioning provisioning) {
+        this.provisioning = provisioning;
         this.users = users;
         this.passwordEncoder = passwordEncoder;
     }
@@ -26,7 +31,7 @@ public class UserAccountService {
         }
         String temporaryPassword = generateTemporaryPassword();
         AppUser user =
-                users.save(
+                provisioning.create(
                         new AppUser(
                                 normalizedEmail,
                                 passwordEncoder.encode(temporaryPassword),
@@ -49,23 +54,25 @@ public class UserAccountService {
                 }
                 user.setDisplayName(displayName);
             }
-            return user;
+            return provisioning.ensurePhone(user);
         }
         String normalized = AppUserDetailsService.normalizeEmail(email);
         if (users.findByEmailIgnoreCase(normalized).isPresent()) {
             return users.findByExternalSubject(subject)
                     .filter(found -> subject.equals(found.getExternalSubject()))
+                    .map(provisioning::ensurePhone)
                     .orElseThrow(DuplicateEmailException::new);
         }
         AppUser user = new AppUser(normalized, "!", UserRole.MEMBER);
         user.setExternalSubject(subject);
         user.setDisplayName(displayName);
         try {
-            return users.saveAndFlush(user);
+            return provisioning.create(user);
         } catch (org.springframework.dao.DataIntegrityViolationException ex) {
             // A different replica may have inserted the same subject. Never recover by email.
             return users.findByExternalSubject(subject)
                     .filter(found -> subject.equals(found.getExternalSubject()))
+                    .map(provisioning::ensurePhone)
                     .orElseThrow(() -> ex);
         }
     }
@@ -77,9 +84,10 @@ public class UserAccountService {
     public AppUser createOwnerIfMissing(String email, String password) {
         String normalizedEmail = AppUserDetailsService.normalizeEmail(email);
         return users.findByEmailIgnoreCase(normalizedEmail)
+                .map(provisioning::ensurePhone)
                 .orElseGet(
                         () ->
-                                users.save(
+                                provisioning.create(
                                         new AppUser(
                                                 normalizedEmail,
                                                 passwordEncoder.encode(password),

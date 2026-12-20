@@ -35,6 +35,8 @@ class AlbumEditor {
     @Transactional
     public void delete(Long collectionId, Long albumId, RequestActor actor) {
         Album album = requireEditable(collectionId, albumId, actor);
+        if (albums.isAssigned(albumId))
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.CONFLICT);
         Long noAlbumId =
                 albums.findFirstByCollectionIdAndNoAlbumTrueOrderByIdAsc(collectionId)
                         .orElseThrow(AlbumService.AlbumNotFoundException::new)

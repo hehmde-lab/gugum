@@ -12,6 +12,11 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface AlbumRepository extends JpaRepository<Album, Long> {
+    @Query(
+            value = "select exists(select 1 from sync_assignments where album_id=:id)",
+            nativeQuery = true)
+    boolean isAssigned(@Param("id") Long id);
+
     // FOR UPDATE also blocks new foreign-key references during membership reassignment.
     @Query(
             value =

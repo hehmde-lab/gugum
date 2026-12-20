@@ -5,7 +5,17 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', 'VITE_');
   return {
     base: mode === 'production' ? '/gugum/' : '/',
-    plugins: [react()],
+    build: { outDir: mode === 'mobile' ? 'dist-mobile' : 'dist' },
+    plugins: [
+      react(),
+      mode === 'mobile' && {
+        name: 'mobile-entry',
+        transformIndexHtml: {
+          order: 'pre',
+          handler: (html) => html.replace('/src/main.tsx', '/src/mobile.tsx'),
+        },
+      },
+    ],
     server: {
       port: 5173,
       proxy: {

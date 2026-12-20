@@ -47,6 +47,7 @@ infrastructure:
 
 gateway:
   registration: { enabled: true }
+  mobile: { enabled: true }
   routes:
     - { path: /, component: frontend, type: ui }
     - { path: /api, component: backend, type: api }

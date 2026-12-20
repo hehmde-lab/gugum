@@ -21,7 +21,7 @@ export function CollectionSwitch({
       label={selected ? `Змінити колекцію · ${name}` : name}
       trigger={
         <>
-          <CollectionIcon />
+          {selected?.phone ? <ShellIcon name="lock" /> : <CollectionIcon />}
           <span>{name}</span>
           <ShellIcon name="down" />
         </>
@@ -39,7 +39,13 @@ export function CollectionSwitch({
           <span>
             {collection.name}
             <small>
-              {collection.global ? 'Сімейна' : collection.canManage ? 'Ваша' : 'Надано доступ'}
+              {collection.phone
+                ? 'Лише для вас'
+                : collection.global
+                  ? 'Сімейна'
+                  : collection.canManage
+                    ? 'Ваша'
+                    : 'Надано доступ'}
               {collection.description && ` · ${collection.description}`}
             </small>
           </span>

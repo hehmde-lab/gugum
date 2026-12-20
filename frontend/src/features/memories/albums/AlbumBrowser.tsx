@@ -76,7 +76,7 @@ export function AlbumBrowser({
             'Альбоми'
           )}
         </h2>
-        {!viewingPeople && selected.canContribute && (
+        {!viewingPeople && selected.canContribute && !selected.phone && (
           <button
             type="button"
             className="album-add-action"

@@ -67,6 +67,8 @@ public class SecurityConfiguration {
                                                 "/api/auth/login",
                                                 "/api/auth/mode")
                                         .permitAll()
+                                        .requestMatchers("/api/me/sync", "/api/me/sync/**")
+                                        .denyAll()
                                         .requestMatchers(HttpMethod.POST, "/api/users")
                                         .hasRole("OWNER")
                                         .anyRequest()

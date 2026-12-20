@@ -79,6 +79,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('keeps the phone collection private in the browser and identifies it by kind', async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.listCollections).mockResolvedValue([
+    { ...collection, id: 1, name: 'З телефона', canManage: true },
+    { ...collection, phone: true, name: 'З телефона' },
+  ]);
+  vi.mocked(api.listLatestMemories).mockResolvedValue([]);
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: 'Змінити колекцію · З телефона' }));
+  expect(screen.getByRole('button', { name: 'Доступ до колекції' })).toBeTruthy();
+  await user.click(screen.getByRole('menuitemradio', { name: /Лише для вас/ }));
+  expect(await screen.findByText('Тут з’являться фото з телефона')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Створити альбом' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Доступ до колекції' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Синхронізація' })).toBeNull();
+});
+
 async function openFirst() {
   const user = userEvent.setup();
   render(<App />);

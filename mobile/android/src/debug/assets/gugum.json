@@ -1,0 +1,13 @@
+{
+    "/auth/me": {"email":"demo@example.invalid","subject":"demo","role":"MEMBER","displayName":"Демо"},
+    "/collections": [
+        {"id":1,"name":"Сімейні спогади","global":true,"canManage":false,"canContribute":false,"accessList":[]},
+        {"id":2,"name":"З телефона","phone":true,"global":false,"canManage":false,"canContribute":false,"accessList":[]}
+    ],
+    "/collections/1/memories/date-bounds": {"from":null,"to":null},
+    "/collections/2/memories/date-bounds": {"from":null,"to":null},
+    "/collections/1/albums/summaries": {"items":[],"page":0,"totalItems":0,"size":4,"hasMore":false},
+    "/collections/2/albums/summaries": {"items":[],"page":0,"totalItems":0,"size":4,"hasMore":false},
+    "/collections/1/memories/previews": {"items":[],"totalItems":0,"hasMore":false,"nextCursor":null},
+    "/collections/2/memories/previews": {"items":[],"totalItems":0,"hasMore":false,"nextCursor":null}
+}

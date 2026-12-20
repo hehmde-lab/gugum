@@ -10,6 +10,7 @@ As a family member, I can create a collection and control who can view or contri
 
 - A global **Family memories** collection exists and all authenticated family members can view and contribute to it.
 - Any authenticated user can create a private collection and becomes its owner.
+- Every user also has one **З телефона** collection. Only its owner can access it. This collection cannot be shared or removed. Its lock and **Лише для вас** distinguish it from ordinary collections with the same name.
 - A collection owner can grant `VIEW` or `CONTRIBUTE` access to a person or to an application role. The picker shows account names and distinguishes people with the same name. Grants still use local email addresses or stable platform subjects.
 - Only collection owners can manage a private collection's access list. Application owners can manage the global collection.
 - The access-management view shows the current owner and every explicit user or role grant. It prevents adding a duplicate grant or a permission already covered by a stronger effective permission. The API enforces the same rule.
@@ -44,7 +45,7 @@ As a family member, I can open a focused dialog to add a memory, create a collec
 ### Acceptance criteria
 
 - The collection name opens a menu for switching collections or creating a new one. The creation form opens in a floating dialog and the newly created collection becomes selected after success.
-- A contributor opens the **Add memory** dialog from the selected collection. The dialog clearly states the target collection and contains an existing/new album choice, title, optional description, and media-picker fields.
+- A contributor opens the **Add memory** dialog from the selected collection. The dialog clearly states the target collection and contains an album choice, title, optional description, and media-picker fields. **З телефона** permits existing albums only, including **Спогади без альбому**.
 - A collection manager uses one **Access** action at the top right to review existing access and grant a user or role `VIEW` or `CONTRIBUTE` access.
 - Dialogs visually separate an action from the browse view with a dimmed background, have a visible close control, close with `Escape` or a click outside, and use explicit cancel/complete actions.
 - Forms and their validation errors remain inside the relevant dialog. The collection page does not contain permanently expanded create or access forms, and the overview header does not repeat the active “Latest”/“All memories” tab label.
@@ -69,6 +70,7 @@ Every collection includes the system album **Спогади без альбом�
 
 - An album belongs to one collection. Every memory belongs to one or more albums in that collection. Album access always inherits the collection’s access rules. A memory with no named album belongs only to the system no-album album.
 - A user with `CONTRIBUTE` access must select an existing album or create a new album while adding a memory, including a text-only memory or a package of multiple media files.
+- In **З телефона**, new named albums are created only when confirming a folder assignment in the Android sync feature. Assigned albums must be disconnected before deletion. Disconnecting keeps the album and memories. Existing photos require explicit opt-in. A browser has no folder or device controls.
 - Contributors can add individual files and multiple folders to one batch. They can select folders in succession or drop several together. Gugum includes photos and videos from subfolders and skips unsupported files. If a folder has no supported media, Gugum explains this and keeps earlier selections. An empty batch cannot create an album or memory. Clearing the selection allows a text-only memory.
 - Each file selected for upload after [duplicate review](#us-duplicates-01--review-repeated-files-before-upload) becomes its own memory in the selected or newly created album. Each new memory uses the entered memory title. The upload dialog identifies selected files by name. While browsing, the original filename appears only in the focused viewer beside the download action.
 - The collection view shows an album grid before the memory views. Desktop displays four albums per page with previous/next controls. On mobile, the two-column album grid shows four albums at a time and exposes its compact drag slider only when additional album pages are available. Albums are ordered from the largest number of memories to the smallest. The separate **All albums** action returns to the unfiltered collection view. It is active by default and visibly marks every displayed album as selected.

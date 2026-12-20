@@ -21,9 +21,11 @@ class ApplicationChartTest(unittest.TestCase):
             "face-recognition": "sha256:" + "c" * 64,
         }
         values = ROOT / "platform-values.yaml"
-        cls.components = yaml.safe_load(values.read_text())["components"]
+        declaration = yaml.safe_load(values.read_text())
+        cls.components = declaration["components"]
+        cls.gateway = declaration["gateway"]
         backend = cls.components["backend"]
-        # Keep all application requirements except the protected cluster lookup.
+        # Offline workload rendering excludes registration and its mobile client.
         uses = backend["config"]["uses"].copy()
         uses.remove("bootstrap")
         cmd = [
@@ -36,7 +38,7 @@ class ApplicationChartTest(unittest.TestCase):
             "-f",
             str(values),
             "--set",
-            "gateway.registration.enabled=false",
+            "gateway.registration.enabled=false,gateway.mobile.enabled=false",
             "--set-json",
             f"components.backend.config.uses={json.dumps(uses)}",
             "--set-string",
@@ -58,6 +60,14 @@ class ApplicationChartTest(unittest.TestCase):
         cls.pod = cls.cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]
         [cls.worker] = cls.pod["containers"]
         cls.containers[cls.cron["metadata"]["name"]] = cls.worker
+
+    def test_mobile_defaults_to_the_backend_api(self):
+        self.assertIs(self.gateway["mobile"]["enabled"], True)
+        self.assertIs(self.gateway["registration"]["enabled"], True)
+        apis = [r for r in self.gateway["routes"] if r["type"] == "api"]
+        self.assertEqual(
+            apis, [{"path": "/api", "component": "backend", "type": "api"}]
+        )
 
     def test_pinned_release_images(self):
         self.assertEqual(
@@ -208,4 +218,7 @@ class ApplicationChartTest(unittest.TestCase):
         self.assertTrue(
             {"gugum-credentials-1", "gugum-postgres-1", "gugum-silo-1"} <= jobs
         )
-        self.assertFalse({"HTTPRoute", "Ingress"} & {r["kind"] for r in self.resources})
+        self.assertFalse(
+            {"HTTPRoute", "Ingress", "IngressRoute"}
+            & {r["kind"] for r in self.resources}
+        )

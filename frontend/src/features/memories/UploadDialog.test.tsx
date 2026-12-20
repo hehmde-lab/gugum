@@ -76,6 +76,21 @@ function photoIn(folder: string) {
   return file;
 }
 
+it('limits phone uploads to existing albums even with a stale new-album choice', async () => {
+  const { props, rerender } = await openDialog();
+  rerender(
+    <UploadDialog
+      {...props}
+      activeDialog="MEMORY"
+      selected={{ ...props.selected, phone: true }}
+      memoryAlbumChoice="NEW"
+    />,
+  );
+  expect(screen.queryByRole('option', { name: 'Створити новий альбом' })).toBeNull();
+  expect(screen.queryByLabelText('Назва нового альбому')).toBeNull();
+  expect(screen.getByRole('option', { name: 'Пляж' })).toBeTruthy();
+});
+
 it('resumes only unconfirmed work after a partial batch and waits for in-flight uploads', async () => {
   const { user, request, files, props } = await openDialog('NEW');
   let finish!: () => void;

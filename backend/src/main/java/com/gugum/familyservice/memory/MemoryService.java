@@ -551,6 +551,22 @@ public class MemoryService {
         }
     }
 
+    record UploadedPhoto(CaptureMetadata metadata, byte[] digest) {}
+
+    UploadedPhoto streamPhoto(String key, String type, long size, InputStream input)
+            throws IOException {
+        if (!uploadSlots.tryAcquire()) throw new UploadCapacityException();
+        try {
+            BoundedUploadStream bounded = new BoundedUploadStream(input, size);
+            mediaStorage.put(key, bounded, size, type);
+            if (bounded.remaining != 0 || input.read() != -1)
+                throw new InvalidAssetStateException("Unexpected upload length");
+            return new UploadedPhoto(bounded.sample.extract(), bounded.digest.digest());
+        } finally {
+            uploadSlots.release();
+        }
+    }
+
     private static final class BoundedUploadStream extends FilterInputStream {
         private long remaining;
         private final UploadSample sample;

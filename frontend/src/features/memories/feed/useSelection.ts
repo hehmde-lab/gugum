@@ -121,14 +121,7 @@ export function useSelection(
     if (!selected || asset.status !== 'READY') return;
     void api
       .downloadUrl(session.accessToken, selected.id, memory.id, asset.id)
-      .then(({ downloadUrl }) => {
-        const link = document.createElement('a');
-        link.href = downloadUrl;
-        link.download = asset.filename;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-      })
+      .then(({ downloadUrl }) => api.saveFile(downloadUrl, asset.filename))
       .catch((reason) =>
         handleRequestError(reason, 'Не вдалося підготувати файл до завантаження.'),
       );

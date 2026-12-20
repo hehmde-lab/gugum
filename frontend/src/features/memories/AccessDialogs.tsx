@@ -120,7 +120,7 @@ export function AccessDialogs({
 
   return (
     <>
-      {activeDialog === 'ACCESS' && selected && (
+      {activeDialog === 'ACCESS' && selected && !selected.phone && (
         <Dialog className="account-access" title="Доступ до колекції" onClose={closeDialog}>
           <div className="dialog-form">
             <p className="muted">
