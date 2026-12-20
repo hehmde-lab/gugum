@@ -1,0 +1,14 @@
+name: Publish Gugum Android libraries
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    uses: hehmde-lab/hehmde-lab-mobile/.github/workflows/publish-mobile.yml@55556f6920f317315fbbfc8f9bbac8497e6d40f2
+    secrets:
+      MOBILE_SDK_READ_TOKEN: ${{ secrets.MOBILE_SDK_READ_TOKEN }}
