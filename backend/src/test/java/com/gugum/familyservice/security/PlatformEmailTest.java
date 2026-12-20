@@ -2,9 +2,11 @@ package com.gugum.familyservice.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -18,6 +20,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -40,32 +43,99 @@ class PlatformEmailTest {
 
     @LocalServerPort int port;
     @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
 
     @Test
     void tomcatAcceptsUtf8GatewayProfileWithoutLooseningIdentityChecks() throws Exception {
         String subject = "3".repeat(64);
-        String name = "Марія Коваль";
+        for (String path : List.of("/api/auth/me", "/api/collections/1/memories/previews")) {
+            assertThat(gatewayRequest(subject, "GET " + path, "", ""))
+                    .as(path)
+                    .startsWith("HTTP/1.1 200");
+        }
+        assertThat(users.findByExternalSubject(subject).orElseThrow().getDisplayName())
+                .isEqualTo("Марія Коваль");
+    }
+
+    @Test
+    void tomcatPreservesCsrfDenialWithUtf8GatewayProfile() throws Exception {
+        String headers = "Origin: https://lab.example.test\r\nContent-Type: application/json\r\n";
+        String body = "{\"name\":\"Private\"}";
+        assertThat(gatewayRequest("7".repeat(64), "POST /api/collections", headers, body))
+                .startsWith("HTTP/1.1 403");
+    }
+
+    private String gatewayRequest(String subject, String target, String headers, String body)
+            throws Exception {
         String request =
-                "GET /api/auth/me HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
+                target
+                        + " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
                         + "X-authentik-uid: "
                         + subject
                         + "\r\nX-authentik-groups: gugum-users\r\n"
-                        + "X-authentik-name: "
-                        + name
-                        + "\r\n\r\n";
+                        + "X-authentik-name: Марія Коваль\r\n"
+                        + headers
+                        + "Content-Length: "
+                        + body.getBytes(StandardCharsets.UTF_8).length
+                        + "\r\n\r\n"
+                        + body;
         try (Socket socket = new Socket("127.0.0.1", port)) {
             socket.setSoTimeout(10000);
             socket.getOutputStream().write(request.getBytes(StandardCharsets.UTF_8));
-            String response =
-                    new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            assertThat(response).startsWith("HTTP/1.1 200");
+            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         }
-        assertThat(users.findByExternalSubject(subject).orElseThrow().getDisplayName())
-                .isEqualTo(name);
     }
 
     @Autowired TestRestTemplate http;
     @Autowired AppUserRepository users;
+
+    @Test
+    void utf8ProfileAllowsCreationAndDoesNotGrantAnotherSubjectAccess() throws Exception {
+        String subject = "4".repeat(64);
+        var created =
+                mvc.perform(createCollection(subject))
+                        .andExpect(status().isCreated())
+                        .andReturn()
+                        .getResponse();
+        long id = json.readTree(created.getContentAsByteArray()).get("id").asLong();
+        mvc.perform(
+                        get("/api/collections/{id}/memories/previews", id)
+                                .headers(profileHeaders("5".repeat(64))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void firewallStillRejectsControlBytesInOtherHeaders() throws Exception {
+        mvc.perform(createCollection("6".repeat(64)).header("X-Other", "a\u0090b"))
+                .andExpect(status().isBadRequest());
+    }
+
+    private MockHttpServletRequestBuilder createCollection(String subject) throws Exception {
+        HttpHeaders headers = profileHeaders(subject);
+        var csrf =
+                mvc.perform(get("/api/auth/csrf").headers(headers))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getCookie("XSRF-TOKEN");
+        return post("/api/collections")
+                .headers(headers)
+                .header("Origin", "https://lab.example.test")
+                .cookie(csrf)
+                .header("X-XSRF-TOKEN", csrf.getValue())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Private\"}");
+    }
+
+    private HttpHeaders profileHeaders(String subject) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-authentik-uid", subject);
+        headers.set("X-authentik-groups", "gugum-users");
+        headers.set(
+                "X-Authentik-Name",
+                new String("Марія".getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1));
+        return headers;
+    }
 
     @Test
     void memberCannotManageGlobalAccessAndErrorDispatchPreservesForbidden() {

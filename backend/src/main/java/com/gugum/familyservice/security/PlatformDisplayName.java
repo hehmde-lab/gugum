@@ -1,37 +1,90 @@
 package com.gugum.familyservice.security;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.List;
 import org.springframework.boot.autoconfigure.security.SecurityProperties;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Profile;
-import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /** Optional profile text from the gateway. Never use it for identity or permissions. */
 @Component
 @Profile("platform")
-@Order(SecurityProperties.DEFAULT_FILTER_ORDER - 1)
 final class PlatformDisplayName extends OncePerRequestFilter {
+    private static final String HEADER = "X-authentik-name";
     private static final String ATTRIBUTE = PlatformDisplayName.class.getName();
+
+    @Bean
+    FilterRegistrationBean<PlatformDisplayName> platformDisplayNameRegistration() {
+        var registration = new FilterRegistrationBean<>(this);
+        registration.setOrder(SecurityProperties.DEFAULT_FILTER_ORDER - 1);
+        registration.setDispatcherTypes(DispatcherType.REQUEST, DispatcherType.ERROR);
+        return registration;
+    }
+
+    @Override
+    protected boolean shouldNotFilterErrorDispatch() {
+        // Tomcat starts error dispatch with the original headers, even after a CSRF denial.
+        return false;
+    }
 
     @Override
     protected void doFilterInternal(
             HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws IOException, ServletException {
-        // Decode only this optional header before the firewall sees UTF-8 bytes as C1 controls.
-        // Keep the original request and all of Spring Security's header checks intact.
-        request.setAttribute(
-                ATTRIBUTE, fromHeaders(Collections.list(request.getHeaders("X-authentik-name"))));
-        chain.doFilter(request, response);
+        var values = Collections.list(request.getHeaders(HEADER));
+        request.setAttribute(ATTRIBUTE, fromHeaders(values));
+        // MVC enumerates headers during model and JSON binding. Consume the optional name here
+        // so its raw UTF-8 bytes cannot look like C1 controls to Spring Security's firewall.
+        chain.doFilter(values.isEmpty() ? request : new WithoutDisplayName(request), response);
+    }
+
+    private static final class WithoutDisplayName extends HttpServletRequestWrapper {
+        WithoutDisplayName(HttpServletRequest request) {
+            super(request);
+        }
+
+        @Override
+        public String getHeader(String name) {
+            return HEADER.equalsIgnoreCase(name) ? null : super.getHeader(name);
+        }
+
+        @Override
+        public Enumeration<String> getHeaders(String name) {
+            return HEADER.equalsIgnoreCase(name)
+                    ? Collections.emptyEnumeration()
+                    : super.getHeaders(name);
+        }
+
+        @Override
+        public Enumeration<String> getHeaderNames() {
+            var names = Collections.list(super.getHeaderNames());
+            names.removeIf(HEADER::equalsIgnoreCase);
+            return Collections.enumeration(names);
+        }
+
+        @Override
+        public long getDateHeader(String name) {
+            return HEADER.equalsIgnoreCase(name) ? -1 : super.getDateHeader(name);
+        }
+
+        @Override
+        public int getIntHeader(String name) {
+            return HEADER.equalsIgnoreCase(name) ? -1 : super.getIntHeader(name);
+        }
     }
 
     static String get(HttpServletRequest request) {
