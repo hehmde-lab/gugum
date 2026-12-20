@@ -9,6 +9,6 @@ permissions:
 
 jobs:
   publish:
-    uses: hehmde-lab/hehmde-lab-mobile/.github/workflows/publish-mobile.yml@55556f6920f317315fbbfc8f9bbac8497e6d40f2
+    uses: hehmde-lab/hehmde-lab-mobile/.github/workflows/publish-mobile.yml@5c5280f07c294c24e448af0101ea4e8cb0928bdd
     secrets:
       MOBILE_SDK_READ_TOKEN: ${{ secrets.MOBILE_SDK_READ_TOKEN }}
