@@ -2,11 +2,18 @@ name: Publish Gugum Android libraries
 
 on:
   workflow_dispatch:
+    inputs:
+      published_run:
+        description: Initial migration only. Leave blank for normal publication.
+        type: string
 
 permissions:
+  actions: read
   contents: read
   packages: write
 
 jobs:
   publish:
-    uses: hehmde-lab/hehmde-lab-mobile/.github/workflows/publish-mobile.yml@62e2407f33b5faffd581a010cd218ed2c7b69503
+    uses: hehmde-lab/hehmde-lab-mobile/.github/workflows/publish-mobile.yml@a78c3f31847f62333c5d8c0a223ea1de82b6295c
+    with:
+      published_run: ${{ inputs.published_run }}
